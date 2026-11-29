@@ -1,63 +1,43 @@
 
-/**
- * ============================================================
- * TARBIYAH — MODULE MANAGER
- * File    : js/module.js
- * Version : 1.1.0
- *
- * Fungsi:
- * - Registrasi dan pengelolaan modul
- * - Normalisasi nama dan alias modul
- * - Deteksi modul berdasarkan URL, metadata, dan nama file
- * - Pengaturan judul, deskripsi, dan breadcrumb
- * - Pemeriksaan hak akses dasar
- * - Pengelolaan status modul
- * - API refresh modul
- * - Event pencarian dan tombol aksi modul
- *
- * Catatan:
- * File ini tidak membuat data dummy dan tidak mengasumsikan
- * struktur tabel Supabase tertentu.
- *
- * Pemeriksaan hak akses di sini adalah pemeriksaan sisi UI.
- * Keamanan data tetap wajib ditegakkan melalui Supabase RLS.
- * ============================================================
- */
+/* ============================================================
+   TARBIYAH — MODULE INTEGRATION ENGINE
+   File    : js/module.js
+   Version : 2.0.0
+
+   Tanggung jawab:
+   - Registrasi dan metadata modul
+   - Deteksi identitas halaman
+   - Integrasi handler setiap modul
+   - Pemeriksaan akses berbasis role
+   - Status loading, success, error, empty
+   - Pencarian konten modul
+   - Refresh dan lifecycle modul
+   - Event komunikasi antarmodul
+
+   CATATAN:
+   Engine tidak mengarang tabel, kolom, RPC,
+   Storage bucket, maupun data dummy.
+============================================================ */
 
 (function (window, document) {
   "use strict";
 
-  if (window.TARBIYAH_MODULE) {
-    console.info("[TARBIYAH MODULE] Manager sudah tersedia.");
+  if (window.TARBIYAH_MODULE?.version === "2.0.0") {
+    console.info("[TARBIYAH MODULE] Engine v2 sudah aktif.");
     return;
   }
 
-  const VERSION = "1.1.0";
-
-  /* ==========================================================
-     1. KONFIGURASI MODUL
-  ========================================================== */
+  const VERSION = "2.0.0";
 
   const MODULES = {
-    module: {
-      id: "module",
-      title: "Modul TARBIYAH",
-      description:
-        "Ruang untuk belajar, bertumbuh, berbagi ilmu, dan mempererat ukhuwah Islamiyah.",
-      icon: "layout-grid",
-      url: "./module.html",
-      access: "member"
-    },
-
     dashboard: {
       id: "dashboard",
       title: "Dashboard",
       description: "Ringkasan aktivitas dan informasi TARBIYAH.",
       icon: "layout-dashboard",
-      url: "./tarbiyah.html",
+      url: "./dashboard.html",
       access: "member"
     },
-
     profil: {
       id: "profil",
       title: "Profil Anggota",
@@ -66,7 +46,6 @@
       url: "./profil-anggota.html",
       access: "member"
     },
-
     agenda: {
       id: "agenda",
       title: "Agenda TARBIYAH",
@@ -75,26 +54,6 @@
       url: "./agenda-tarbiyah.html",
       access: "member"
     },
-
-    "agenda-kajian": {
-      id: "agenda-kajian",
-      title: "Agenda Kajian",
-      description: "Informasi dan jadwal kegiatan kajian TARBIYAH.",
-      icon: "calendar-check",
-      url: "./agenda-kajian.html",
-      access: "member"
-    },
-
-    "agenda-kajian-manage": {
-      id: "agenda-kajian-manage",
-      title: "Kelola Agenda Kajian",
-      description:
-        "Membuat, mengubah, mengarsipkan, dan memulihkan agenda kajian.",
-      icon: "calendar-cog",
-      url: "./agenda-kajian.html",
-      access: "admin"
-    },
-
     pembelajaran: {
       id: "pembelajaran",
       title: "Pembelajaran",
@@ -103,7 +62,6 @@
       url: "./pembelajaran.html",
       access: "member"
     },
-
     materi: {
       id: "materi",
       title: "Materi Pembelajaran",
@@ -112,7 +70,6 @@
       url: "./materi-pembelajaran.html",
       access: "member"
     },
-
     kajian: {
       id: "kajian",
       title: "Kajian Islam",
@@ -121,7 +78,6 @@
       url: "./pembelajaran.html",
       access: "member"
     },
-
     berita: {
       id: "berita",
       title: "Berita dan Pengumuman",
@@ -130,7 +86,6 @@
       url: "./berita-pengumuman.html",
       access: "member"
     },
-
     galeri: {
       id: "galeri",
       title: "Galeri Foto dan Video",
@@ -139,7 +94,6 @@
       url: "./galeri-foto-video.html",
       access: "member"
     },
-
     diskusi: {
       id: "diskusi",
       title: "Diskusi TARBIYAH",
@@ -148,7 +102,6 @@
       url: "./diskusi-tarbiyah.html",
       access: "member"
     },
-
     donasi: {
       id: "donasi",
       title: "Donasi dan Infaq",
@@ -157,7 +110,6 @@
       url: "./donasi-infaq.html",
       access: "member"
     },
-
     presensi: {
       id: "presensi",
       title: "Presensi TARBIYAH",
@@ -166,7 +118,6 @@
       url: "./presensi-tarbiyah.html",
       access: "member"
     },
-
     kehadiran: {
       id: "kehadiran",
       title: "Riwayat Kehadiran",
@@ -175,7 +126,6 @@
       url: "./kehadiran.html",
       access: "member"
     },
-
     catatan: {
       id: "catatan",
       title: "Catatan dan Refleksi",
@@ -184,7 +134,6 @@
       url: "./catatan-refleksi.html",
       access: "member"
     },
-
     notifikasi: {
       id: "notifikasi",
       title: "Notifikasi",
@@ -193,7 +142,6 @@
       url: "./notifikasi.html",
       access: "member"
     },
-
     riwayat: {
       id: "riwayat",
       title: "Riwayat Aktivitas",
@@ -202,7 +150,6 @@
       url: "./riwayat-aktivitas.html",
       access: "member"
     },
-
     administrasi: {
       id: "administrasi",
       title: "Administrasi dan Pengaturan",
@@ -210,107 +157,53 @@
       icon: "settings",
       url: "./administrasi-pengaturan.html",
       access: "admin"
-    },
-
-    "anggota-binaan": {
-      id: "anggota-binaan",
-      title: "Anggota Binaan",
-      description: "Daftar anggota yang berada dalam pembinaan mentor.",
-      icon: "users",
-      url: "./anggota-binaan.html",
-      access: "mentor"
-    },
-
-    pembinaan: {
-      id: "pembinaan",
-      title: "Pembinaan",
-      description: "Pengelolaan kegiatan pembinaan anggota.",
-      icon: "graduation-cap",
-      url: "./pembinaan.html",
-      access: "mentor"
-    },
-
-    "presensi-mentor": {
-      id: "presensi-mentor",
-      title: "Presensi Binaan",
-      description: "Pemantauan kehadiran anggota binaan.",
-      icon: "clipboard-check",
-      url: "./presensi-mentor.html",
-      access: "mentor"
     }
   };
 
-  /* ==========================================================
-     2. ALIAS MODUL
-  ========================================================== */
-
   const ALIASES = {
-    module: "module",
-    modul: "module",
-
     tarbiyah: "dashboard",
     home: "dashboard",
     beranda: "dashboard",
-    dashboard: "dashboard",
-
     "profil-anggota": "profil",
     anggota: "profil",
-
     "agenda-tarbiyah": "agenda",
     jadwal: "agenda",
-
-    "kelola-agenda-kajian": "agenda-kajian-manage",
-    "kelola-kajian": "agenda-kajian-manage",
-    "agenda-kajian-admin": "agenda-kajian-manage",
-
     "materi-pembelajaran": "materi",
     "materi-tarbiyah": "materi",
-
     "berita-pengumuman": "berita",
     pengumuman: "berita",
-
     "galeri-foto-video": "galeri",
     dokumentasi: "galeri",
-
     "diskusi-tarbiyah": "diskusi",
-
     "donasi-infaq": "donasi",
     infaq: "donasi",
-
     "presensi-tarbiyah": "presensi",
     presensi_tarbiyah: "presensi",
-
     "riwayat-kehadiran": "kehadiran",
     "catatan-refleksi": "catatan",
     "notifikasi-tarbiyah": "notifikasi",
     "riwayat-aktivitas": "riwayat",
-
     "administrasi-pengaturan": "administrasi",
-    pengaturan: "administrasi",
-
-    "presensi-binaan": "presensi-mentor"
+    pengaturan: "administrasi"
   };
-
-  /* ==========================================================
-     3. STATUS INTERNAL
-  ========================================================== */
 
   const state = {
     initialized: false,
     currentModule: null,
+    currentUser: null,
+    currentRoles: [],
     modules: { ...MODULES },
     refreshHandlers: new Map(),
-    accessHandlers: new Map()
+    accessHandlers: new Map(),
+    searchHandlers: new Map(),
+    activeRequest: null
   };
 
-  /* ==========================================================
-     4. UTILITAS
-  ========================================================== */
+  const $ = (selector, root = document) =>
+    root.querySelector(selector);
 
   function normalizeName(value) {
-    if (!value || typeof value !== "string") {
-      return "";
-    }
+    if (!value || typeof value !== "string") return "";
 
     return value
       .trim()
@@ -325,22 +218,14 @@
 
     if (!normalized) return null;
 
-    if (state.modules[normalized]) {
-      return normalized;
-    }
+    if (state.modules[normalized]) return normalized;
 
     return ALIASES[normalized] || null;
   }
 
-  function getElement(selector, root) {
-    return (root || document).querySelector(selector);
-  }
-
-  function dispatch(name, detail) {
+  function dispatch(name, detail = {}) {
     document.dispatchEvent(
-      new CustomEvent(name, {
-        detail: detail || {}
-      })
+      new CustomEvent(name, { detail })
     );
   }
 
@@ -353,53 +238,19 @@
         : String(value);
   }
 
-  function getUrlModule() {
-    try {
-      const params = new URLSearchParams(window.location.search);
+  function getModule(value) {
+    const id = resolveModuleId(value);
 
-      const candidates = [
-        params.get("module"),
-        params.get("modul"),
-        params.get("page")
-      ];
-
-      for (const candidate of candidates) {
-        const id = resolveModuleId(candidate);
-        if (id) return id;
-      }
-    } catch (error) {
-      console.warn(
-        "[TARBIYAH MODULE] Parameter URL tidak dapat dibaca:",
-        error
-      );
-    }
-
-    return null;
+    return id
+      ? { ...state.modules[id] }
+      : null;
   }
 
-  function getStatusElement() {
-    let element = getElement("[data-module-status]");
-
-    if (element) return element;
-
-    const content = getElement("[data-module-content]");
-
-    if (!content) return null;
-
-    element = document.createElement("div");
-    element.className = "module-status";
-    element.dataset.moduleStatus = "";
-    element.hidden = true;
-    element.setAttribute("role", "status");
-
-    content.insertBefore(element, content.firstChild);
-
-    return element;
+  function getAllModules() {
+    return Object.values(state.modules).map(item => ({
+      ...item
+    }));
   }
-
-  /* ==========================================================
-     5. REGISTRASI MODUL
-  ========================================================== */
 
   function registerModule(config) {
     if (!config || typeof config !== "object") {
@@ -409,7 +260,9 @@
       };
     }
 
-    const id = normalizeName(config.id);
+    const id =
+      resolveModuleId(config.id) ||
+      normalizeName(config.id);
 
     if (!id) {
       return {
@@ -433,7 +286,7 @@
     };
 
     dispatch("tarbiyah:module-registered", {
-      module: { ...state.modules[id] }
+      module: state.modules[id]
     });
 
     return {
@@ -442,38 +295,15 @@
     };
   }
 
-  function getModule(value) {
-    const id = resolveModuleId(value);
-
-    if (!id || !state.modules[id]) return null;
-
-    return { ...state.modules[id] };
-  }
-
-  function getAllModules() {
-    return Object.values(state.modules).map(module => ({
-      ...module
-    }));
-  }
-
-  /* ==========================================================
-     6. DETEKSI IDENTITAS HALAMAN
-  ========================================================== */
-
   function detectCurrentModule() {
-    // Parameter URL memiliki prioritas untuk module.html.
-    const fromUrl = getUrlModule();
-
-    if (fromUrl) return fromUrl;
-
-    const body = document.body;
-
     const candidates = [
-      body?.dataset?.module,
+      document.body?.dataset?.module,
       document.documentElement?.dataset?.module,
-      getElement("[data-module-page]")?.dataset?.modulePage,
-      getElement('meta[name="tarbiyah-module"]')?.content,
-      getElement('meta[name="module"]')?.content
+      document.body?.dataset?.currentModule,
+      document.documentElement?.dataset?.currentModule,
+      $("[data-module-page]")?.dataset?.modulePage,
+      $('meta[name="tarbiyah-module"]')?.content,
+      $('meta[name="module"]')?.content
     ];
 
     for (const candidate of candidates) {
@@ -481,81 +311,46 @@
       if (id) return id;
     }
 
-    const pathname = window.location.pathname;
-    const filename = pathname.split("/").pop();
+    const filename =
+      window.location.pathname.split("/").pop();
 
     return resolveModuleId(filename);
   }
 
   function getCurrentModule() {
-    if (!state.currentModule) return null;
-
-    return getModule(state.currentModule);
+    return state.currentModule
+      ? getModule(state.currentModule)
+      : null;
   }
 
-  /* ==========================================================
-     7. METADATA HALAMAN
-  ========================================================== */
-
   function updatePageMetadata(module) {
-    if (!module) return false;
+    if (!module) return;
 
-    if (module.title) {
-      document.title = `${module.title} | TARBIYAH`;
+    document.title = `${module.title} | TARBIYAH`;
 
-      safeText(
-        getElement("[data-module-title]"),
-        module.title
-      );
+    safeText($("[data-module-title]"), module.title);
+    safeText($("[data-page-title]"), module.title);
+    safeText($("[data-module-description]"), module.description);
+    safeText($("[data-page-description]"), module.description);
+    safeText($("[data-module-breadcrumb]"), module.title);
 
-      safeText(
-        getElement("[data-page-title]"),
-        module.title
-      );
-
-      safeText(
-        getElement("[data-module-breadcrumb]"),
-        module.title
-      );
-    }
-
-    if (module.description) {
-      safeText(
-        getElement("[data-module-description]"),
-        module.description
-      );
-
-      safeText(
-        getElement("[data-page-description]"),
-        module.description
-      );
-    }
-
-    const icon = getElement("[data-module-icon]");
+    const icon = $("[data-module-icon]");
 
     if (icon && module.icon) {
       icon.dataset.icon = module.icon;
-      icon.setAttribute("aria-label", module.title || "");
+      icon.setAttribute("aria-label", module.title);
     }
-
-    document.documentElement.dataset.currentModule = module.id;
-
-    if (document.body) {
-      document.body.dataset.currentModule = module.id;
-    }
-
-    return true;
   }
 
-  /* ==========================================================
-     8. STATUS TAMPILAN MODUL
-  ========================================================== */
+  function getContentContainer() {
+    return $("[data-module-content]");
+  }
 
   function setModuleStatus(status, message, target) {
     const container =
       typeof target === "string"
-        ? getElement(target)
-        : target || getStatusElement();
+        ? $(target)
+        : target || $("[data-module-status]");
 
     if (!container) return false;
 
@@ -567,15 +362,14 @@
       "info"
     ];
 
-    const normalizedStatus = allowed.includes(status)
+    const normalized = allowed.includes(status)
       ? status
       : "info";
 
-    container.dataset.status = normalizedStatus;
+    container.dataset.status = normalized;
     container.hidden = false;
     container.setAttribute("role", "status");
-
-    safeText(container, message || "");
+    safeText(container, message);
 
     return true;
   }
@@ -583,8 +377,8 @@
   function clearModuleStatus(target) {
     const container =
       typeof target === "string"
-        ? getElement(target)
-        : target || getElement("[data-module-status]");
+        ? $(target)
+        : target || $("[data-module-status]");
 
     if (!container) return false;
 
@@ -595,14 +389,85 @@
     return true;
   }
 
-  /* ==========================================================
-     9. PEMERIKSAAN HAK AKSES
-  ========================================================== */
+  function showContentMessage(title, message, status = "info") {
+    const container = getContentContainer();
+    if (!container) return;
+
+    const wrapper = document.createElement("div");
+    wrapper.className = `module-content-empty module-status-${status}`;
+
+    const heading = document.createElement("h2");
+    heading.textContent = title;
+
+    const paragraph = document.createElement("p");
+    paragraph.textContent = message;
+
+    wrapper.append(heading, paragraph);
+    container.replaceChildren(wrapper);
+  }
+
+  function getSupabaseClient() {
+    const client = window.tarbiyahSupabase;
+
+    if (!client) {
+      throw new Error("Supabase client belum tersedia.");
+    }
+
+    if (
+      window.TARBIYAH_BACKEND_READY === false ||
+      !client.auth ||
+      !client.from
+    ) {
+      throw new Error("Backend TARBIYAH belum siap.");
+    }
+
+    return client;
+  }
+
+  async function getAuthenticatedUser() {
+    const sessionState = window.TARBIYAH_SESSION;
+
+    if (sessionState?.ready === true && sessionState.user?.id) {
+      return sessionState.user;
+    }
+
+    const client = getSupabaseClient();
+    const { data, error } = await client.auth.getUser();
+
+    if (error) throw error;
+
+    if (!data?.user) {
+      throw new Error("Sesi login tidak ditemukan.");
+    }
+
+    return data.user;
+  }
+
+  async function loadCurrentRoles(user) {
+    const client = getSupabaseClient();
+
+    const { data, error } = await client
+      .from("user_roles")
+      .select("role_id, roles(name)")
+      .eq("user_id", user.id);
+
+    if (error) throw error;
+
+    state.currentRoles = (data || [])
+      .map(row => {
+        const role = Array.isArray(row.roles)
+          ? row.roles[0]
+          : row.roles;
+
+        return role?.name || "";
+      })
+      .filter(Boolean);
+
+    return state.currentRoles;
+  }
 
   function registerAccessHandler(name, handler) {
-    if (!name || typeof handler !== "function") {
-      return false;
-    }
+    if (!name || typeof handler !== "function") return false;
 
     state.accessHandlers.set(
       normalizeName(name),
@@ -610,21 +475,6 @@
     );
 
     return true;
-  }
-
-  function getVerifiedRoles(user) {
-    const metadata = user?.app_metadata || {};
-    const roles = [];
-
-    if (typeof metadata.role === "string") {
-      roles.push(metadata.role);
-    }
-
-    if (Array.isArray(metadata.roles)) {
-      roles.push(...metadata.roles);
-    }
-
-    return roles.map(role => normalizeName(role));
   }
 
   async function checkAccess(moduleValue, user) {
@@ -637,67 +487,51 @@
       };
     }
 
-    const access = normalizeName(module.access || "member");
-
-    if (access === "public") {
-      return { allowed: true, reason: null };
+    if (module.access === "public") {
+      return { allowed: true };
     }
 
-    const handler = state.accessHandlers.get(access);
+    const handler = state.accessHandlers.get(
+      normalizeName(module.access)
+    );
 
     if (handler) {
       try {
-        const result = await handler(user, module);
+        const result = await handler(
+          user,
+          module,
+          state.currentRoles
+        );
 
         return {
           allowed: Boolean(result),
           reason: result ? null : "Akses tidak diizinkan."
         };
       } catch (error) {
-        console.error(
-          "[TARBIYAH MODULE] Pemeriksaan akses gagal:",
-          error
-        );
+        console.error("[TARBIYAH MODULE] Access error:", error);
 
         return {
           allowed: false,
-          reason: "Gagal memeriksa hak akses."
+          reason: "Gagal memverifikasi hak akses."
         };
       }
     }
 
-    if (!user) {
+    if (module.access === "member") {
       return {
-        allowed: false,
-        reason: "Silakan login terlebih dahulu."
+        allowed: Boolean(user),
+        reason: user ? null : "Silakan login terlebih dahulu."
       };
     }
 
-    if (access === "member") {
-      return { allowed: true, reason: null };
-    }
-
-    const roles = getVerifiedRoles(user);
-
-    if (access === "admin") {
-      const allowed = roles.some(role =>
-        ["admin", "super-admin", "superadmin"].includes(role)
+    if (module.access === "admin") {
+      const allowed = state.currentRoles.some(role =>
+        ["super_admin", "admin"].includes(role)
       );
 
       return {
         allowed,
-        reason: allowed ? null : "Khusus administrator."
-      };
-    }
-
-    if (access === "mentor") {
-      const allowed = roles.some(role =>
-        ["mentor", "murabbi", "admin", "super-admin", "superadmin"].includes(role)
-      );
-
-      return {
-        allowed,
-        reason: allowed ? null : "Khusus mentor atau administrator."
+        reason: allowed ? null : "Modul khusus Admin."
       };
     }
 
@@ -707,23 +541,25 @@
     };
   }
 
-  /* ==========================================================
-     10. REFRESH MODUL
-  ========================================================== */
-
   function registerRefreshHandler(moduleValue, handler) {
     const id = resolveModuleId(moduleValue);
 
-    if (!id || typeof handler !== "function") {
-      return false;
-    }
+    if (!id || typeof handler !== "function") return false;
 
     state.refreshHandlers.set(id, handler);
-
     return true;
   }
 
-  async function refresh(moduleValue, options) {
+  function registerSearchHandler(moduleValue, handler) {
+    const id = resolveModuleId(moduleValue);
+
+    if (!id || typeof handler !== "function") return false;
+
+    state.searchHandlers.set(id, handler);
+    return true;
+  }
+
+  async function refresh(moduleValue, options = {}) {
     const id = resolveModuleId(
       moduleValue || state.currentModule
     );
@@ -731,7 +567,7 @@
     if (!id) {
       return {
         success: false,
-        message: "Modul tidak ditemukan."
+        message: "Identitas modul tidak ditemukan."
       };
     }
 
@@ -744,18 +580,52 @@
       });
 
       return {
-        success: true,
+        success: false,
         handled: false,
-        message: "Belum ada fungsi refresh untuk modul ini."
+        message: "Handler modul belum didaftarkan."
       };
     }
 
+    const requestId = Symbol(id);
+    state.activeRequest = requestId;
+
+    const container = getContentContainer();
+
+    setModuleStatus(
+      "loading",
+      "Memuat informasi...",
+      container
+    );
+
+    dispatch("tarbiyah:module-loading", {
+      moduleId: id
+    });
+
     try {
-      setModuleStatus("loading", "Memuat informasi...");
+      const result = await handler({
+        ...options,
+        module: getModule(id),
+        user: state.currentUser,
+        roles: [...state.currentRoles],
+        supabase: getSupabaseClient()
+      });
 
-      const result = await handler(options || {});
+      if (state.activeRequest !== requestId) {
+        return {
+          success: false,
+          stale: true
+        };
+      }
 
-      clearModuleStatus();
+      if (result?.empty === true) {
+        showContentMessage(
+          "Belum ada data",
+          result.message || "Belum ada informasi yang tersedia.",
+          "empty"
+        );
+      }
+
+      clearModuleStatus(container);
 
       dispatch("tarbiyah:module-refresh", {
         moduleId: id,
@@ -768,16 +638,30 @@
         handled: true,
         result
       };
+
     } catch (error) {
+      if (state.activeRequest !== requestId) {
+        return {
+          success: false,
+          stale: true
+        };
+      }
+
       console.error(
         `[TARBIYAH MODULE] Refresh ${id} gagal:`,
         error
       );
 
-      setModuleStatus(
-        "error",
-        "Informasi belum berhasil dimuat. Silakan coba kembali."
+      showContentMessage(
+        "Informasi belum berhasil dimuat",
+        error.message || "Silakan coba kembali.",
+        "error"
       );
+
+      dispatch("tarbiyah:module-error", {
+        moduleId: id,
+        error
+      });
 
       return {
         success: false,
@@ -786,150 +670,215 @@
     }
   }
 
-  /* ==========================================================
-     11. INISIALISASI
-  ========================================================== */
+  async function search(query, moduleValue) {
+    const id = resolveModuleId(
+      moduleValue || state.currentModule
+    );
 
-  function initialize(options) {
-    if (state.initialized && !(options && options.force)) {
+    if (!id) return false;
+
+    const handler = state.searchHandlers.get(id);
+
+    if (!handler) {
+      dispatch("tarbiyah:module-search", {
+        moduleId: id,
+        query,
+        handled: false
+      });
+
+      return false;
+    }
+
+    try {
+      await handler(String(query || "").trim(), {
+        module: getModule(id),
+        user: state.currentUser,
+        roles: [...state.currentRoles]
+      });
+
+      dispatch("tarbiyah:module-search", {
+        moduleId: id,
+        query,
+        handled: true
+      });
+
+      return true;
+    } catch (error) {
+      console.error("[TARBIYAH MODULE] Search error:", error);
+      return false;
+    }
+  }
+
+  function navigate(moduleValue) {
+    const module = getModule(moduleValue);
+
+    if (!module?.url) return false;
+
+    window.location.href = module.url;
+    return true;
+  }
+
+  async function initialize(options = {}) {
+    if (state.initialized && !options.force) {
       return getCurrentModule();
     }
 
-    const detected = resolveModuleId(
-      options?.module || detectCurrentModule()
+    const id = resolveModuleId(
+      options.module || detectCurrentModule()
     );
 
-    if (!detected) {
+    if (!id) {
       console.info(
-        "[TARBIYAH MODULE] Halaman ini bukan halaman modul terdaftar."
+        "[TARBIYAH MODULE] Halaman bukan halaman modul terdaftar."
       );
 
       return null;
     }
 
-    state.currentModule = detected;
+    state.currentModule = id;
 
-    const module = getModule(detected);
+    const module = getModule(id);
 
     updatePageMetadata(module);
 
-    state.initialized = true;
+    document.documentElement.dataset.currentModule = id;
 
-    dispatch("tarbiyah:module-ready", {
-      module
-    });
-
-    return module;
-  }
-
-  /* ==========================================================
-     12. NAVIGASI
-  ========================================================== */
-
-  function navigate(moduleValue) {
-    const module = getModule(moduleValue);
-
-    if (!module || !module.url) {
-      console.warn(
-        "[TARBIYAH MODULE] Tujuan navigasi tidak ditemukan:",
-        moduleValue
-      );
-
-      return false;
+    if (document.body) {
+      document.body.dataset.currentModule = id;
     }
 
-    window.location.href = module.url;
+    try {
+      const user = await getAuthenticatedUser();
 
-    return true;
+      state.currentUser = user;
+
+      await loadCurrentRoles(user);
+
+      const access = await checkAccess(id, user);
+
+      if (!access.allowed) {
+        showContentMessage(
+          "Akses tidak tersedia",
+          access.reason || "Kamu tidak memiliki izin membuka modul ini.",
+          "error"
+        );
+
+        dispatch("tarbiyah:module-denied", {
+          module,
+          user
+        });
+
+        return module;
+      }
+
+      state.initialized = true;
+
+      dispatch("tarbiyah:module-ready", {
+        module,
+        user,
+        roles: [...state.currentRoles]
+      });
+
+      const result = await refresh(id);
+
+      if (!result.handled) {
+        showContentMessage(
+          "Modul belum terhubung",
+          "Mesin modul sudah aktif, tetapi fungsi data untuk halaman ini belum didaftarkan.",
+          "info"
+        );
+      }
+
+      return module;
+
+    } catch (error) {
+      console.error("[TARBIYAH MODULE] Initialization error:", error);
+
+      showContentMessage(
+        "Modul belum dapat dibuka",
+        error.message || "Periksa koneksi dan sesi akun TARBIYAH.",
+        "error"
+      );
+
+      dispatch("tarbiyah:module-error", {
+        module,
+        error
+      });
+
+      return module;
+    }
   }
 
-  /* ==========================================================
-     13. EVENT DELEGATION
-  ========================================================== */
-
   function bindEvents() {
-    if (document.documentElement.dataset.moduleEventsBound) {
+    if (document.documentElement.dataset.moduleEventsBound === "true") {
       return;
     }
 
     document.documentElement.dataset.moduleEventsBound = "true";
 
-    document.addEventListener("click", function (event) {
-      const target = event.target;
-
-      if (!target || typeof target.closest !== "function") {
-        return;
-      }
-
-      const refreshButton = target.closest("[data-module-refresh]");
+    document.addEventListener("click", event => {
+      const refreshButton = event.target.closest(
+        "[data-module-refresh]"
+      );
 
       if (refreshButton) {
         event.preventDefault();
 
-        const moduleId =
+        refresh(
           refreshButton.dataset.moduleRefresh ||
-          state.currentModule;
+          state.currentModule
+        );
 
-        refresh(moduleId);
         return;
       }
 
-      const navigateButton = target.closest("[data-module-navigate]");
+      const navigateButton = event.target.closest(
+        "[data-module-navigate]"
+      );
 
       if (navigateButton) {
         event.preventDefault();
         navigate(navigateButton.dataset.moduleNavigate);
-        return;
-      }
-
-      const actionButton = target.closest(
-        "[data-module-primary-action]"
-      );
-
-      if (actionButton && !actionButton.hidden) {
-        dispatch("tarbiyah:module-action", {
-          module: getCurrentModule(),
-          button: actionButton
-        });
       }
     });
 
-    document.addEventListener("submit", function (event) {
-      const form = event.target;
+    const searchForm = $("[data-module-search-form]");
 
-      if (!form.matches("[data-module-search-form]")) {
-        return;
-      }
+    if (searchForm) {
+      searchForm.addEventListener("submit", event => {
+        event.preventDefault();
 
-      event.preventDefault();
+        const input = $("[data-module-search]", searchForm);
 
-      const input = form.querySelector("[data-module-search]");
-      const query = input ? input.value.trim() : "";
-
-      dispatch("tarbiyah:module-search", {
-        module: getCurrentModule(),
-        query
+        search(
+          input?.value || "",
+          state.currentModule
+        );
       });
-    });
-  }
+    }
 
-  /* ==========================================================
-     14. API PUBLIK
-  ========================================================== */
+    const primaryAction = $("[data-module-primary-action]");
+
+    if (primaryAction) {
+      primaryAction.addEventListener("click", () => {
+        dispatch("tarbiyah:module-primary-action", {
+          module: getCurrentModule(),
+          user: state.currentUser
+        });
+      });
+    }
+  }
 
   const API = {
     version: VERSION,
 
     initialize,
     registerModule,
-
     getModule,
     getAllModules,
     getCurrentModule,
-
     resolveModuleId,
     detectCurrentModule,
-
     updatePageMetadata,
 
     setModuleStatus,
@@ -939,16 +888,25 @@
     checkAccess,
 
     registerRefreshHandler,
-    refresh,
+    registerSearchHandler,
 
-    navigate
+    refresh,
+    search,
+    navigate,
+
+    getState() {
+      return {
+        version: VERSION,
+        currentModule: state.currentModule,
+        currentUser: state.currentUser,
+        currentRoles: [...state.currentRoles],
+        registeredModules: Object.keys(state.modules),
+        registeredRefreshHandlers: [...state.refreshHandlers.keys()]
+      };
+    }
   };
 
   window.TARBIYAH_MODULE = API;
-
-  /* ==========================================================
-     15. AUTO INITIALIZATION
-  ========================================================== */
 
   function start() {
     bindEvents();
@@ -966,7 +924,7 @@
   }
 
   console.info(
-    `[TARBIYAH MODULE] Manager aktif — v${VERSION}`
+    `[TARBIYAH MODULE] Integration Engine aktif — v${VERSION}`
   );
 
 })(window, document);
