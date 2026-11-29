@@ -1,64 +1,62 @@
+
 /* ============================================================
    TARBIYAH — ROLE MANAGEMENT
+   Version : 2.0.0
    File    : js/role-management.js
-   Versi   : 1.0.0
 
-   Fungsi:
-   - Daftar pengguna dari profiles
-   - Membaca penetapan Role dari user_roles
-   - Menetapkan Role melalui RPC admin_assign_role
-   - Mencabut Role melalui RPC admin_revoke_role
-   - Hanya Super Admin yang dapat mengelola Role
-
-   Tidak mengubah:
-   - Struktur database
-   - RLS
-   - Hak akses tabel
-   - Sistem tema universal
+   Fitur:
+   - Menggunakan elemen HTML existing:
+     #roleBadge, #roleList, #roleSummary
+   - Super Admin: lihat, tambah, cabut Role
+   - Admin: tampilan baca-saja jika diizinkan RLS
+   - Loading dan error handling
+   - Tidak membuat panel duplikat
+   - Mempertahankan RPC:
+     admin_assign_role(uuid,text)
+     admin_revoke_role(uuid,text)
    ============================================================ */
 
 (() => {
   "use strict";
 
-  if (window.__TARBIYAH_ROLE_MANAGEMENT_V1__) return;
-  window.__TARBIYAH_ROLE_MANAGEMENT_V1__ = true;
+  if (window.__TARBIYAH_ROLE_MANAGEMENT_V2__) return;
+  window.__TARBIYAH_ROLE_MANAGEMENT_V2__ = true;
 
-  const VERSION = "1.0.0";
-
-  const CONFIG = {
-    PROFILE_TABLE: "profiles",
-    ROLE_TABLE: "roles",
-    USER_ROLE_TABLE: "user_roles",
-    ASSIGN_RPC: "admin_assign_role",
-    REVOKE_RPC: "admin_revoke_role",
-    PAGE_SIZE: 500
-  };
+  const VERSION = "2.0.0";
 
   const ROLE_LABELS = {
     super_admin: "Super Admin",
     admin: "Admin",
     mentor: "Mentor",
-    member: "Member",
-    registered_user: "Registered User"
+    member: "Anggota",
+    registered_user: "Pengguna Terdaftar"
   };
 
   const state = {
     supabase: null,
-    user: null,
+    currentUser: null,
+    currentRole: null,
     isSuperAdmin: false,
+    isAdmin: false,
     roles: [],
     users: [],
-    assignments: [],
     loading: false,
-    busy: false,
-    search: ""
+    initialized: false
   };
 
-  const $ = (selector, root = document) =>
-    root.querySelector(selector);
+  const log = (...args) =>
+    console.log("[TARBIYAH ROLE]", ...args);
+
+  const warn = (...args) =>
+    console.warn("[TARBIYAH ROLE]", ...args);
+
+  const errorLog = (...args) =>
+    console.error("[TARBIYAH ROLE]", ...args);
+
+  const $ = (selector) => document.querySelector(selector);
 
   function escapeHTML(value) {
-    return String(value ?? "").replace(/[&<>"']/g, char => ({
+    return String(value ?? "").replace(/[&<>"']/g, (char) => ({
       "&": "&amp;",
       "<": "&lt;",
       ">": "&gt;",
@@ -67,433 +65,263 @@
     })[char]);
   }
 
-  function normalizeRole(value) {
-    return String(value || "")
-      .trim()
-      .toLowerCase()
-      .replace(/[\s-]+/g, "_");
-  }
-
   function getClient() {
-    const client = window.tarbiyahSupabase;
-
     if (
-      !window.TARBIYAH_BACKEND_READY ||
-      !client ||
-      typeof client.from !== "function" ||
-      !client.auth
+      window.TARBIYAH_BACKEND_READY === false ||
+      !window.tarbiyahSupabase
     ) {
       throw new Error(
-        "Koneksi Supabase TARBIYAH belum tersedia."
+        "Koneksi Supabase belum tersedia. Periksa konfigurasi backend."
       );
     }
 
-    return client;
+    return window.tarbiyahSupabase;
   }
 
-  function showNotice(message, type = "info") {
-    const notice = $("#tarbiyahRoleNotice");
-    if (!notice) return;
-
-    notice.textContent = message;
-    notice.dataset.type = type;
-    notice.hidden = false;
+  function getElements() {
+    return {
+      section: $("#roles"),
+      badge: $("#roleBadge"),
+      list: $("#roleList"),
+      summary: $("#roleSummary")
+    };
   }
 
-  function hideNotice() {
-    const notice = $("#tarbiyahRoleNotice");
-    if (notice) notice.hidden = true;
+  function setBadge(message, type = "info") {
+    const { badge } = getElements();
+    if (!badge) return;
+
+    badge.textContent = message;
+    badge.dataset.status = type;
+    badge.className = `role-management-badge status-${type}`;
   }
 
-  function injectInterface() {
-    const host = document.getElementById("roles");
+  function setSummary(message) {
+    const { summary } = getElements();
+    if (!summary) return;
 
-    if (!host) {
-      console.error(
-        "[TARBIYAH ROLE] Elemen #roles tidak ditemukan."
-      );
-      return false;
-    }
+    summary.textContent = message;
+  }
 
-    if ($("#tarbiyahRoleManagement")) return true;
+  function setListMessage(message, type = "info") {
+    const { list } = getElements();
+    if (!list) return;
 
-    const panel = document.createElement("section");
-    panel.id = "tarbiyahRoleManagement";
-    panel.className = "tarbiyah-role-management";
-
-    panel.innerHTML = `
-      <style>
-        #tarbiyahRoleManagement {
-          margin-top: 24px;
-          color: var(--text-primary, inherit);
-        }
-
-        #tarbiyahRoleManagement .trm-panel {
-          padding: 18px;
-          border: 1px solid var(--border-color, rgba(128,128,128,.2));
-          border-radius: 16px;
-          background: var(--bg-secondary, transparent);
-        }
-
-        #tarbiyahRoleManagement .trm-heading {
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-          flex-wrap: wrap;
-          gap: 12px;
-          margin-bottom: 15px;
-        }
-
-        #tarbiyahRoleManagement .trm-heading h3 {
-          margin: 0;
-          font-size: 17px;
-        }
-
-        #tarbiyahRoleManagement .trm-muted {
-          color: var(--text-secondary, #888);
-          font-size: 12px;
-        }
-
-        #tarbiyahRoleManagement .trm-search {
-          width: 100%;
-          min-height: 43px;
-          box-sizing: border-box;
-          padding: 10px 13px;
-          border: 1px solid var(--border-color, #888);
-          border-radius: 10px;
-          background: var(--bg-primary, transparent);
-          color: var(--text-primary, inherit);
-          margin-bottom: 15px;
-        }
-
-        #tarbiyahRoleManagement .trm-user {
-          padding: 14px 0;
-          border-top: 1px solid var(--border-color, rgba(128,128,128,.2));
-        }
-
-        #tarbiyahRoleManagement .trm-user-top {
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          gap: 10px;
-          flex-wrap: wrap;
-        }
-
-        #tarbiyahRoleManagement .trm-name {
-          font-weight: 700;
-          font-size: 13px;
-        }
-
-        #tarbiyahRoleManagement .trm-username {
-          display: block;
-          margin-top: 3px;
-          color: var(--text-secondary, #888);
-          font-size: 11px;
-        }
-
-        #tarbiyahRoleManagement .trm-badges {
-          display: flex;
-          flex-wrap: wrap;
-          gap: 6px;
-          margin: 10px 0;
-        }
-
-        #tarbiyahRoleManagement .trm-badge {
-          padding: 5px 9px;
-          border-radius: 20px;
-          background: rgba(16,185,129,.12);
-          color: var(--color-primary, #10b981);
-          font-size: 10px;
-          font-weight: 700;
-        }
-
-        #tarbiyahRoleManagement .trm-empty {
-          color: var(--text-secondary, #888);
-          font-size: 12px;
-        }
-
-        #tarbiyahRoleManagement .trm-actions {
-          display: flex;
-          gap: 8px;
-          flex-wrap: wrap;
-          margin-top: 10px;
-        }
-
-        #tarbiyahRoleManagement select,
-        #tarbiyahRoleManagement button {
-          min-height: 38px;
-          border-radius: 9px;
-          padding: 8px 11px;
-          font-size: 12px;
-        }
-
-        #tarbiyahRoleManagement select {
-          flex: 1 1 160px;
-          min-width: 0;
-          border: 1px solid var(--border-color, #888);
-          background: var(--bg-primary, transparent);
-          color: var(--text-primary, inherit);
-        }
-
-        #tarbiyahRoleManagement button {
-          border: 0;
-          cursor: pointer;
-          font-weight: 700;
-        }
-
-        #tarbiyahRoleManagement button:disabled,
-        #tarbiyahRoleManagement select:disabled {
-          opacity: .55;
-          cursor: not-allowed;
-        }
-
-        #tarbiyahRoleManagement .trm-assign {
-          background: var(--color-primary, #10b981);
-          color: white;
-        }
-
-        #tarbiyahRoleManagement .trm-revoke {
-          background: rgba(239,68,68,.12);
-          color: #ef4444;
-          border: 1px solid rgba(239,68,68,.3);
-        }
-
-        #tarbiyahRoleManagement .trm-refresh {
-          background: var(--bg-tertiary, rgba(128,128,128,.15));
-          color: var(--text-primary, inherit);
-          border: 1px solid var(--border-color, #888);
-        }
-
-        #tarbiyahRoleManagement .trm-notice {
-          padding: 11px 13px;
-          border-radius: 10px;
-          margin: 12px 0;
-          font-size: 12px;
-          background: rgba(16,185,129,.1);
-        }
-
-        #tarbiyahRoleManagement .trm-notice[data-type="error"],
-        #tarbiyahRoleManagement .trm-notice[data-type="warning"] {
-          background: rgba(239,68,68,.1);
-          color: #ef7777;
-        }
-
-        #tarbiyahRoleManagement [hidden] {
-          display: none !important;
-        }
-      </style>
-
-      <div class="trm-panel">
-        <div class="trm-heading">
-          <div>
-            <h3>Manajemen Penetapan Role</h3>
-            <div class="trm-muted" id="trmSummary">
-              Menyiapkan data pengguna...
-            </div>
-          </div>
-
-          <button
-            type="button"
-            class="trm-refresh"
-            id="trmRefresh"
-          >↻ Muat Ulang</button>
-        </div>
-
-        <div
-          class="trm-notice"
-          id="tarbiyahRoleNotice"
-          role="status"
-          aria-live="polite"
-          hidden
-        ></div>
-
-        <input
-          type="search"
-          class="trm-search"
-          id="trmSearch"
-          placeholder="Cari nama atau username pengguna..."
-          autocomplete="off"
-          aria-label="Cari pengguna"
-        >
-
-        <div id="trmUserList">
-          <p class="trm-muted">Memuat daftar pengguna...</p>
-        </div>
+    list.innerHTML = `
+      <div class="tarbiyah-role-message ${escapeHTML(type)}">
+        ${escapeHTML(message)}
       </div>
     `;
-
-    host.appendChild(panel);
-    return true;
   }
 
-  async function verifySuperAdmin() {
+  function normalizeRoleName(role) {
+    if (!role) return "";
+
+    if (typeof role === "string") return role;
+
+    if (Array.isArray(role)) {
+      return normalizeRoleName(role[0]);
+    }
+
+    return role.name || role.role_name || "";
+  }
+
+  function normalizeAssignment(row) {
+    const roleName = normalizeRoleName(row.roles);
+
+    return {
+      id: row.id,
+      user_id: row.user_id,
+      role_id: row.role_id,
+      role_name: roleName
+    };
+  }
+
+  function getUserDisplayName(user) {
+    return (
+      user.full_name ||
+      user.username ||
+      user.email ||
+      user.id ||
+      "Pengguna"
+    );
+  }
+
+  async function verifyCurrentUser() {
     const { data, error } = await state.supabase.auth.getUser();
 
     if (error) throw error;
 
-    if (!data?.user?.id) {
-      throw new Error("Sesi pengguna tidak ditemukan.");
-    }
+    const user = data?.user;
 
-    state.user = data.user;
-
-    const { data: assignments, error: roleError } =
-      await state.supabase
-        .from(CONFIG.USER_ROLE_TABLE)
-        .select("role_id, roles(name)")
-        .eq("user_id", state.user.id);
-
-    if (roleError) throw roleError;
-
-    const names = (assignments || []).map(item => {
-      const relation = Array.isArray(item.roles)
-        ? item.roles[0]
-        : item.roles;
-
-      return normalizeRole(relation?.name);
-    });
-
-    state.isSuperAdmin = names.includes("super_admin");
-
-    if (!state.isSuperAdmin) {
+    if (!user) {
       throw new Error(
-        "Akses ditolak. Manajemen Role hanya tersedia bagi Super Admin."
+        "Sesi pengguna tidak ditemukan. Silakan login kembali."
       );
     }
+
+    state.currentUser = user;
+
+    const result = await state.supabase
+      .from("user_roles")
+      .select("role_id, roles(name)")
+      .eq("user_id", user.id);
+
+    if (result.error) {
+      throw new Error(
+        "Tidak dapat memverifikasi Role akun: " + result.error.message
+      );
+    }
+
+    const assignedRoles = (result.data || [])
+      .map((item) => normalizeRoleName(item.roles))
+      .filter(Boolean);
+
+    state.isSuperAdmin = assignedRoles.includes("super_admin");
+    state.isAdmin = assignedRoles.includes("admin");
+
+    state.currentRole = state.isSuperAdmin
+      ? "super_admin"
+      : state.isAdmin
+        ? "admin"
+        : assignedRoles[0] || null;
+
+    if (!state.isSuperAdmin && !state.isAdmin) {
+      throw new Error(
+        "Akses ditolak. Akun ini tidak memiliki hak akses Admin."
+      );
+    }
+
+    log("Identitas terverifikasi:", {
+      role: state.currentRole,
+      superAdmin: state.isSuperAdmin,
+      admin: state.isAdmin
+    });
   }
 
   async function loadRoles() {
     const { data, error } = await state.supabase
-      .from(CONFIG.ROLE_TABLE)
+      .from("roles")
       .select("id, name")
-      .order("name");
+      .order("name", { ascending: true });
 
     if (error) throw error;
 
-    state.roles = (data || [])
-      .filter(role => ROLE_LABELS[normalizeRole(role.name)])
-      .map(role => ({
-        id: role.id,
-        name: normalizeRole(role.name)
-      }));
+    state.roles = (data || []).filter((role) =>
+      Object.prototype.hasOwnProperty.call(
+        ROLE_LABELS,
+        role.name
+      )
+    );
+
+    return state.roles;
   }
 
   async function loadUsers() {
-    const { data: profiles, error: profileError } =
-      await state.supabase
-        .from(CONFIG.PROFILE_TABLE)
-        .select("id, full_name, username")
-        .order("full_name", { ascending: true })
-        .limit(CONFIG.PAGE_SIZE);
+    const profilesResult = await state.supabase
+      .from("profiles")
+      .select("id, full_name, username")
+      .limit(500);
 
-    if (profileError) throw profileError;
+    if (profilesResult.error) {
+      throw new Error(
+        "Gagal memuat profil pengguna: " +
+        profilesResult.error.message
+      );
+    }
 
-    const { data: assignments, error: assignmentError } =
-      await state.supabase
-        .from(CONFIG.USER_ROLE_TABLE)
-        .select("id, user_id, role_id, roles(name)")
-        .limit(2000);
+    const assignmentsResult = await state.supabase
+      .from("user_roles")
+      .select("id, user_id, role_id, roles(name)")
+      .limit(2000);
 
-    if (assignmentError) throw assignmentError;
+    if (assignmentsResult.error) {
+      throw new Error(
+        "Gagal memuat data penetapan Role: " +
+        assignmentsResult.error.message
+      );
+    }
 
-    state.users = profiles || [];
-    state.assignments = assignments || [];
+    const assignments = (assignmentsResult.data || [])
+      .map(normalizeAssignment);
+
+    state.users = (profilesResult.data || []).map((profile) => ({
+      ...profile,
+      roles: assignments.filter(
+        (assignment) => assignment.user_id === profile.id
+      )
+    }));
+
+    return state.users;
   }
 
-  function getUserRoles(userId) {
-    return state.assignments
-      .filter(item => item.user_id === userId)
-      .map(item => {
-        const relation = Array.isArray(item.roles)
-          ? item.roles[0]
-          : item.roles;
+  function renderSummary() {
+    const totalUsers = state.users.length;
+    const totalRoles = state.roles.length;
+    const totalAssignments = state.users.reduce(
+      (total, user) => total + user.roles.length,
+      0
+    );
 
-        return normalizeRole(relation?.name);
-      })
-      .filter(Boolean);
+    setSummary(
+      `${totalUsers} pengguna · ${totalRoles} jenis Role · ` +
+      `${totalAssignments} penetapan Role`
+    );
   }
 
   function renderUsers() {
-    const container = $("#trmUserList");
-    const summary = $("#trmSummary");
+    const { list } = getElements();
 
-    if (!container) return;
-
-    const query = state.search.trim().toLowerCase();
-
-    const filtered = state.users.filter(user => {
-      const name = String(user.full_name || "").toLowerCase();
-      const username = String(user.username || "").toLowerCase();
-
-      return name.includes(query) || username.includes(query);
-    });
-
-    if (summary) {
-      summary.textContent =
-        `${state.users.length} pengguna · ${filtered.length} ditampilkan`;
+    if (!list) {
+      throw new Error(
+        "Elemen #roleList tidak ditemukan pada dashboard-admin.html."
+      );
     }
 
-    if (!filtered.length) {
-      container.innerHTML = `
-        <p class="trm-empty">
-          ${state.users.length
-            ? "Tidak ada pengguna yang cocok dengan pencarian."
-            : "Belum ada data pengguna yang dapat ditampilkan."}
-        </p>
-      `;
+    renderSummary();
+
+    if (!state.users.length) {
+      setListMessage("Belum ada data pengguna.", "empty");
       return;
     }
 
-    container.innerHTML = filtered.map(user => {
-      const roles = getUserRoles(user.id);
+    const canManage = state.isSuperAdmin;
 
-      const badges = roles.length
-        ? roles.map(role => `
-            <span class="trm-badge">
-              ${escapeHTML(ROLE_LABELS[role] || role)}
+    list.innerHTML = state.users.map((user) => {
+      const name = escapeHTML(getUserDisplayName(user));
+      const userId = escapeHTML(user.id);
+
+      const assignedRoleNames = user.roles.map(
+        (assignment) => assignment.role_name
+      );
+
+      const roleBadges = assignedRoleNames.length
+        ? assignedRoleNames.map((roleName) => `
+            <span class="tarbiyah-role-chip">
+              ${escapeHTML(ROLE_LABELS[roleName] || roleName)}
             </span>
           `).join("")
-        : `<span class="trm-empty">Belum memiliki Role</span>`;
+        : `<span class="tarbiyah-role-muted">Belum memiliki Role</span>`;
 
-      const options = state.roles.map(role => `
-        <option value="${escapeHTML(role.name)}">
-          ${escapeHTML(ROLE_LABELS[role.name])}
-        </option>
-      `).join("");
+      let controls = "";
 
-      const revokeButtons = roles.map(role => `
-        <button
-          type="button"
-          class="trm-revoke"
-          data-action="revoke"
-          data-user-id="${escapeHTML(user.id)}"
-          data-role="${escapeHTML(role)}"
-        >
-          Cabut ${escapeHTML(ROLE_LABELS[role] || role)}
-        </button>
-      `).join("");
+      if (canManage) {
+        const availableRoles = state.roles.filter(
+          (role) => !assignedRoleNames.includes(role.name)
+        );
 
-      return `
-        <article class="trm-user">
-          <div class="trm-user-top">
-            <div>
-              <div class="trm-name">
-                ${escapeHTML(user.full_name || "Tanpa Nama")}
-              </div>
-              <span class="trm-username">
-                ${user.username
-                  ? "@" + escapeHTML(user.username)
-                  : "Username belum tersedia"}
-              </span>
-            </div>
-          </div>
+        const options = availableRoles.map((role) => `
+          <option value="${escapeHTML(role.name)}">
+            ${escapeHTML(ROLE_LABELS[role.name] || role.name)}
+          </option>
+        `).join("");
 
-          <div class="trm-badges">${badges}</div>
-
-          <div class="trm-actions">
+        controls = `
+          <div class="tarbiyah-role-actions">
             <select
-              aria-label="Pilih Role untuk ${escapeHTML(user.full_name || "pengguna")}"
-              data-role-select="${escapeHTML(user.id)}"
+              class="tarbiyah-role-select"
+              data-action="select-role"
+              aria-label="Pilih Role untuk ${name}"
             >
               <option value="">Pilih Role...</option>
               ${options}
@@ -501,214 +329,339 @@
 
             <button
               type="button"
-              class="trm-assign"
+              class="tarbiyah-role-button"
               data-action="assign"
-              data-user-id="${escapeHTML(user.id)}"
-            >Tetapkan Role</button>
+              data-user-id="${userId}"
+              ${availableRoles.length ? "" : "disabled"}
+            >
+              Tambah Role
+            </button>
+
+            ${user.roles.map((assignment) => `
+              <button
+                type="button"
+                class="tarbiyah-role-remove"
+                data-action="revoke"
+                data-user-id="${userId}"
+                data-role-name="${escapeHTML(assignment.role_name)}"
+              >
+                Cabut ${escapeHTML(
+                  ROLE_LABELS[assignment.role_name] ||
+                  assignment.role_name
+                )}
+              </button>
+            `).join("")}
+          </div>
+        `;
+      }
+
+      return `
+        <article class="tarbiyah-role-user" data-user-id="${userId}">
+          <div class="tarbiyah-role-user-info">
+            <strong>${name}</strong>
+            <small>${userId}</small>
           </div>
 
-          ${revokeButtons
-            ? `<div class="trm-actions">${revokeButtons}</div>`
-            : ""}
+          <div class="tarbiyah-role-user-badges">
+            ${roleBadges}
+          </div>
+
+          ${controls}
         </article>
       `;
     }).join("");
   }
 
+  function injectStyles() {
+    if ($("#tarbiyahRoleManagementStyles")) return;
+
+    const style = document.createElement("style");
+    style.id = "tarbiyahRoleManagementStyles";
+
+    style.textContent = `
+      #roleList .tarbiyah-role-message {
+        padding: 14px;
+        border-radius: 10px;
+        margin: 10px 0;
+        font-size: 14px;
+      }
+
+      #roleList .tarbiyah-role-message.error {
+        color: #b91c1c;
+        background: rgba(220, 38, 38, .08);
+      }
+
+      #roleList .tarbiyah-role-message.info,
+      #roleList .tarbiyah-role-message.empty {
+        color: inherit;
+        background: rgba(128, 128, 128, .08);
+      }
+
+      #roleList .tarbiyah-role-user {
+        padding: 14px;
+        margin: 10px 0;
+        border: 1px solid rgba(128,128,128,.2);
+        border-radius: 12px;
+        display: grid;
+        gap: 10px;
+      }
+
+      #roleList .tarbiyah-role-user-info {
+        display: grid;
+        gap: 4px;
+        min-width: 0;
+      }
+
+      #roleList .tarbiyah-role-user-info small {
+        opacity: .65;
+        overflow-wrap: anywhere;
+      }
+
+      #roleList .tarbiyah-role-user-badges,
+      #roleList .tarbiyah-role-actions {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+      }
+
+      #roleList .tarbiyah-role-chip {
+        display: inline-block;
+        padding: 5px 10px;
+        border-radius: 20px;
+        font-size: 12px;
+        background: rgba(16,185,129,.12);
+        color: inherit;
+      }
+
+      #roleList .tarbiyah-role-muted {
+        opacity: .6;
+        font-size: 12px;
+      }
+
+      #roleList .tarbiyah-role-select,
+      #roleList .tarbiyah-role-button,
+      #roleList .tarbiyah-role-remove {
+        min-height: 36px;
+        border-radius: 8px;
+        padding: 7px 10px;
+        font: inherit;
+      }
+
+      #roleList .tarbiyah-role-select {
+        max-width: 100%;
+      }
+
+      #roleList .tarbiyah-role-button {
+        border: 0;
+        background: #059669;
+        color: white;
+        cursor: pointer;
+      }
+
+      #roleList .tarbiyah-role-remove {
+        border: 1px solid rgba(220,38,38,.4);
+        background: transparent;
+        color: #dc2626;
+        cursor: pointer;
+      }
+
+      #roleList button:disabled {
+        opacity: .45;
+        cursor: not-allowed;
+      }
+    `;
+
+    document.head.appendChild(style);
+  }
+
   async function refresh() {
-    if (state.loading || state.busy) return;
+    if (state.loading) return;
 
     state.loading = true;
-    hideNotice();
 
-    const list = $("#trmUserList");
-    if (list) {
-      list.innerHTML =
-        '<p class="trm-muted">Memuat data pengguna dan Role...</p>';
-    }
+    setBadge("Memuat data...", "loading");
+    setSummary("Sedang mengambil data Role...");
+    setListMessage("Memuat daftar pengguna dan Role...");
 
     try {
-      await verifySuperAdmin();
-      await Promise.all([loadRoles(), loadUsers()]);
+      state.supabase = state.supabase || getClient();
+
+      await verifyCurrentUser();
+
+      const { list } = getElements();
+
+      if (!list) {
+        throw new Error(
+          "Elemen #roleList tidak ditemukan. Periksa dashboard-admin.html."
+        );
+      }
+
+      await Promise.all([
+        loadRoles(),
+        loadUsers()
+      ]);
+
       renderUsers();
 
-      console.info("[TARBIYAH ROLE] Data berhasil dimuat.", {
+      setBadge(
+        state.isSuperAdmin
+          ? "Super Admin"
+          : "Admin · Baca Saja",
+        "success"
+      );
+
+      log("Data berhasil dimuat.", {
         version: VERSION,
         users: state.users.length,
         roles: state.roles.length,
-        assignments: state.assignments.length
+        assignments: state.users.reduce(
+          (total, user) => total + user.roles.length,
+          0
+        )
       });
+
     } catch (error) {
-      console.error("[TARBIYAH ROLE] Gagal memuat:", error);
+      errorLog("Gagal memuat Role Management:", error);
 
-      if (list) {
-        list.innerHTML = `
-          <p class="trm-empty">
-            ${escapeHTML(error.message || "Gagal memuat data.")}
-          </p>
-        `;
-      }
-
-      showNotice(
-        error.message || "Gagal memuat data Manajemen Role.",
+      setBadge("Gagal memuat data", "error");
+      setSummary("Data Role tidak berhasil dimuat.");
+      setListMessage(
+        error.message || "Terjadi kesalahan saat memuat data Role.",
         "error"
       );
+
     } finally {
       state.loading = false;
     }
   }
 
-  async function assignRole(userId) {
-    if (!state.isSuperAdmin || state.busy) return;
-
-    const select = document.querySelector(
-      `[data-role-select="${CSS.escape(userId)}"]`
-    );
-
-    const roleName = normalizeRole(select?.value);
-
-    if (!roleName) {
-      showNotice("Pilih Role terlebih dahulu.", "warning");
-      return;
+  async function executeRoleAction(action, userId, roleName) {
+    if (!state.isSuperAdmin) {
+      throw new Error(
+        "Hanya Super Admin yang dapat mengubah penetapan Role."
+      );
     }
 
-    if (!state.roles.some(role => role.name === roleName)) {
-      showNotice("Role yang dipilih tidak tersedia.", "error");
-      return;
+    if (!userId || !roleName) {
+      throw new Error("Data pengguna atau Role tidak valid.");
     }
 
-    if (getUserRoles(userId).includes(roleName)) {
-      showNotice("Pengguna sudah memiliki Role tersebut.", "warning");
-      return;
-    }
+    const rpcName = action === "assign"
+      ? "admin_assign_role"
+      : "admin_revoke_role";
 
-    const user = state.users.find(item => item.id === userId);
-    const userName = user?.full_name || "pengguna";
-
-    if (!window.confirm(
-      `Tetapkan Role ${ROLE_LABELS[roleName]} kepada ${userName}?`
-    )) return;
-
-    await executeRoleAction(
-      CONFIG.ASSIGN_RPC,
-      userId,
-      roleName,
-      "Role berhasil ditetapkan."
-    );
-  }
-
-  async function revokeRole(userId, roleName) {
-    if (!state.isSuperAdmin || state.busy) return;
-
-    roleName = normalizeRole(roleName);
-
-    const user = state.users.find(item => item.id === userId);
-    const userName = user?.full_name || "pengguna";
-
-    if (!getUserRoles(userId).includes(roleName)) {
-      showNotice("Penetapan Role tidak ditemukan.", "warning");
-      return;
-    }
-
-    if (!window.confirm(
-      `Cabut Role ${ROLE_LABELS[roleName] || roleName} dari ${userName}?`
-    )) return;
-
-    await executeRoleAction(
-      CONFIG.REVOKE_RPC,
-      userId,
-      roleName,
-      "Role berhasil dicabut."
-    );
-  }
-
-  async function executeRoleAction(
-    rpcName,
-    userId,
-    roleName,
-    successMessage
-  ) {
-    state.busy = true;
-    hideNotice();
-
-    const panel = $("#tarbiyahRoleManagement");
-    panel?.querySelectorAll("button, select").forEach(control => {
-      control.disabled = true;
-    });
-
-    try {
-      const { data, error } = await state.supabase.rpc(rpcName, {
+    const { data, error } = await state.supabase.rpc(
+      rpcName,
+      {
         p_user_id: userId,
         p_role_name: roleName
-      });
-
-      if (error) throw error;
-
-      if (rpcName === CONFIG.REVOKE_RPC && data !== true) {
-        throw new Error(
-          "Tidak ada penetapan Role yang dicabut. Periksa data pengguna."
-        );
       }
+    );
 
-      showNotice(successMessage, "success");
+    if (error) throw error;
 
-      await loadUsers();
-      renderUsers();
-
-      console.info("[TARBIYAH ROLE] Operasi berhasil.", {
-        action: rpcName,
-        userId,
-        roleName,
-        result: data
-      });
-    } catch (error) {
-      console.error("[TARBIYAH ROLE] Operasi gagal:", error);
-
-      showNotice(
-        error.message || "Operasi Role gagal dilakukan.",
-        "error"
+    if (action === "revoke" && data !== true) {
+      throw new Error(
+        "Permintaan pencabutan Role tidak berhasil dikonfirmasi oleh server."
       );
-    } finally {
-      state.busy = false;
+    }
 
-      panel?.querySelectorAll("button, select").forEach(control => {
-        control.disabled = false;
-      });
+    log("Operasi Role berhasil diproses:", {
+      action,
+      userId,
+      roleName
+    });
+
+    await refresh();
+  }
+
+  async function handleListClick(event) {
+    const button = event.target.closest(
+      "button[data-action]"
+    );
+
+    if (!button) return;
+
+    if (!state.isSuperAdmin) return;
+
+    const action = button.dataset.action;
+    const userId = button.dataset.userId;
+
+    if (!["assign", "revoke"].includes(action)) return;
+
+    const card = button.closest(".tarbiyah-role-user");
+
+    let roleName = button.dataset.roleName;
+
+    if (action === "assign") {
+      roleName = card?.querySelector(
+        '[data-action="select-role"]'
+      )?.value;
+    }
+
+    if (!roleName) {
+      alert("Silakan pilih Role terlebih dahulu.");
+      return;
+    }
+
+    const actionLabel = action === "assign"
+      ? "menambahkan"
+      : "mencabut";
+
+    const confirmed = window.confirm(
+      `Apakah kamu yakin ingin ${actionLabel} Role ` +
+      `"${ROLE_LABELS[roleName] || roleName}"?`
+    );
+
+    if (!confirmed) return;
+
+    button.disabled = true;
+
+    try {
+      await executeRoleAction(action, userId, roleName);
+      alert("Permintaan perubahan Role berhasil diproses.");
+    } catch (error) {
+      errorLog("Operasi Role gagal:", error);
+      alert(
+        "Gagal memproses Role:\n" +
+        (error.message || "Kesalahan tidak diketahui.")
+      );
+      button.disabled = false;
     }
   }
 
   function bindEvents() {
-    const panel = $("#tarbiyahRoleManagement");
-    if (!panel || panel.dataset.bound === "true") return;
+    const { list } = getElements();
 
-    panel.dataset.bound = "true";
+    if (!list || list.dataset.roleManagementBound === "true") {
+      return;
+    }
 
-    $("#trmRefresh")?.addEventListener("click", refresh);
-
-    $("#trmSearch")?.addEventListener("input", event => {
-      state.search = event.target.value || "";
-      renderUsers();
-    });
-
-    $("#trmUserList")?.addEventListener("click", event => {
-      const button = event.target.closest("[data-action]");
-      if (!button || button.disabled) return;
-
-      const userId = button.dataset.userId;
-      const action = button.dataset.action;
-
-      if (!userId) return;
-
-      if (action === "assign") {
-        assignRole(userId);
-      } else if (action === "revoke") {
-        revokeRole(userId, button.dataset.role);
-      }
-    });
+    list.addEventListener("click", handleListClick);
+    list.dataset.roleManagementBound = "true";
   }
 
   async function initialize() {
-    if (!injectInterface()) return;
+    if (state.initialized) return;
+
+    state.initialized = true;
+
+    injectStyles();
+
+    const elements = getElements();
+
+    if (!elements.section) {
+      warn("Bagian #roles tidak ditemukan.");
+      return;
+    }
+
+    if (!elements.list) {
+      errorLog("Elemen #roleList tidak ditemukan.");
+      setBadge("Elemen HTML tidak ditemukan", "error");
+      setSummary("Periksa elemen Role Management pada dashboard.");
+      return;
+    }
 
     bindEvents();
 
@@ -716,31 +669,39 @@
       state.supabase = getClient();
       await refresh();
     } catch (error) {
-      console.error("[TARBIYAH ROLE] Inisialisasi gagal:", error);
-      showNotice(error.message, "error");
+      errorLog("Inisialisasi gagal:", error);
+      setBadge("Inisialisasi gagal", "error");
+      setSummary(error.message);
+      setListMessage(error.message, "error");
     }
   }
 
-  window.TARBIYAH_ROLE_MANAGEMENT = Object.freeze({
+  window.TARBIYAH_ROLE_MANAGEMENT = {
     version: VERSION,
     refresh,
-    getState: () => ({
-      isSuperAdmin: state.isSuperAdmin,
-      users: state.users.length,
-      roles: state.roles.length,
-      assignments: state.assignments.length
-    })
-  });
+    getState() {
+      return {
+        version: VERSION,
+        currentUser: state.currentUser,
+        currentRole: state.currentRole,
+        isSuperAdmin: state.isSuperAdmin,
+        isAdmin: state.isAdmin,
+        users: state.users.length,
+        roles: state.roles.length,
+        loading: state.loading
+      };
+    }
+  };
 
-  function start() {
+  if (document.readyState === "loading") {
+    document.addEventListener(
+      "DOMContentLoaded",
+      initialize,
+      { once: true }
+    );
+  } else {
     initialize();
   }
 
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", start, { once: true });
-  } else {
-    start();
-  }
-
-  console.info("[TARBIYAH ROLE] Modul v1.0.0 siap.");
+  log(`Role Management v${VERSION} siap.`);
 })();
