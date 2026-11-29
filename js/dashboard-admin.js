@@ -1,95 +1,227 @@
+/* =========================================================
+   TARBIYAH — DASHBOARD ADMIN
+   File    : js/dashboard-admin.js
+   Version : 1.0.0
+   Fungsi  :
+   - Validasi session dan hak akses Admin
+   - Memuat identitas dan foto profil
+   - Memuat statistik dashboard
+   - Mengatur sidebar dan navigasi mobile
+   - Mengatur status sistem dan service worker
+   - Mengatur notifikasi dan Logout
+
+   CATATAN:
+   - Tidak mengatur ulang sistem tema universal.
+   - Tidak mengubah logo, ikon, atau struktur HTML.
+   - Tidak mengambil alih modul anggota, role, dan mentor.
+   - Tidak mengubah database, RPC, atau RLS.
+   ========================================================= */
+
 (() => {
   "use strict";
 
-  const $ = id => document.getElementById(id);
+  /* =======================================================
+     1. KONFIGURASI
+     ======================================================= */
 
-  const state = {
-    user: null,
-    role: null,
-    supabase: null,
-    toastTimer: null,
-    loading: false
-  };
+  const VERSION = "1.0.0";
+  const LOGIN_PAGE = "./login-register.html";
+  const DASHBOARD_PAGE = "./dashboard.html";
+  const AVATAR_BUCKET = "avatar";
+
+  const ALLOWED_ROLES = ["super_admin", "admin"];
 
   const ROLE_LABELS = {
-    super_admin: "Super Administrator",
-    admin: "Administrator TARBIYAH",
-    member: "Anggota TARBIYAH",
+    super_admin: "Super Admin",
+    admin: "Admin",
+    mentor: "Mentor",
+    member: "Anggota",
     registered_user: "Pengguna Terdaftar"
   };
 
-  function log(...args) {
+  const state = {
+    supabase: null,
+    user: null,
+    profile: null,
+    roles: [],
+    currentRole: null,
+    initialized: false,
+    loadingStats: false,
+    toastTimer: null
+  };
+
+  const $ = (id) => document.getElementById(id);
+
+  const setText = (id, value) => {
+    const element = $(id);
+    if (element) element.textContent = value ?? "";
+  };
+
+  const showElement = (id, visible = true) => {
+    const element = $(id);
+    if (element) element.hidden = !visible;
+  };
+
+  const log = (...args) => {
     console.info("[TARBIYAH ADMIN]", ...args);
-  }
+  };
 
-  function showToast(message) {
-    const element = $("adminToast");
-    if (!element) return;
+  const warn = (...args) => {
+    console.warn("[TARBIYAH ADMIN]", ...args);
+  };
 
-    element.textContent = message;
-    element.classList.add("show");
+  const error = (...args) => {
+    console.error("[TARBIYAH ADMIN]", ...args);
+  };
 
-    clearTimeout(state.toastTimer);
+  /* =======================================================
+     2. NOTIFIKASI / TOAST
+     ======================================================= */
+
+  function showToast(message, type = "info") {
+    const toast = $("adminToast");
+
+    if (!toast) {
+      if (type === "error") {
+        console.error(message);
+      } else {
+        console.info(message);
+      }
+      return;
+    }
+
+    if (state.toastTimer) {
+      clearTimeout(state.toastTimer);
+    }
+
+    toast.textContent = message;
+    toast.hidden = false;
+
+    toast.dataset.type = type;
+    toast.classList.add("show");
 
     state.toastTimer = setTimeout(() => {
-      element.classList.remove("show");
+      toast.classList.remove("show");
+
+      setTimeout(() => {
+        toast.hidden = true;
+      }, 250);
     }, 3200);
   }
 
-  function getClient() {
-    if (
-      window.TARBIYAH_BACKEND_READY &&
-      window.tarbiyahSupabase
-    ) {
+  /* =======================================================
+     3. KONEKSI SUPABASE
+     ======================================================= */
+
+  function getSupabase() {
+    if (window.tarbiyahSupabase) {
       return window.tarbiyahSupabase;
     }
 
-    throw new Error("Koneksi Supabase belum tersedia.");
+    return null;
   }
+
+  async function waitForBackend(maxAttempts = 40) {
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      const client = getSupabase();
+
+      if (
+        client &&
+        client.auth &&
+        typeof client.from === "function"
+      ) {
+        state.supabase = client;
+        return client;
+      }
+
+      await new Promise(resolve => setTimeout(resolve, 250));
+    }
+
+    throw new Error(
+      "Koneksi Supabase belum tersedia. Periksa konfigurasi backend."
+    );
+  }
+
+  /* =======================================================
+     4. SESSION AUTHENTICATION
+     ======================================================= */
 
   async function getSession() {
     const auth = window.TARBIYAH_AUTH;
 
-    if (typeof auth?.getSession !== "function") {
-      throw new Error("Modul autentikasi tidak tersedia.");
+    if (auth && typeof auth.getSession === "function") {
+      const result = await auth.getSession();
+
+      if (result?.error) throw result.error;
+
+      if (result?.data?.session !== undefined) {
+        return result.data.session;
+      }
+
+      if (result?.session !== undefined) {
+        return result.session;
+      }
     }
 
-    const result = await auth.getSession();
+    const { data, error: sessionError } =
+      await state.supabase.auth.getSession();
 
-    if (result?.configured === false) {
-      throw new Error("Backend belum dikonfigurasi.");
-    }
+    if (sessionError) throw sessionError;
 
-    if (result?.error) {
-      throw result.error;
-    }
-
-    return result?.session ||
-      result?.data?.session ||
-      window.TARBIYAH_SESSION?.session ||
-      null;
+    return data?.session || null;
   }
 
-  async function getUserRole(userId) {
-    const { data, error } = await state.supabase
+  async function requireAuthenticatedUser() {
+    const session = await getSession();
+
+    if (!session?.user?.id) {
+      log("Session tidak ditemukan. Mengarahkan ke halaman login.");
+
+      window.location.replace(LOGIN_PAGE);
+      return null;
+    }
+
+    state.user = session.user;
+
+    return session.user;
+  }
+
+  /* =======================================================
+     5. PEMERIKSAAN ROLE
+     ======================================================= */
+
+  async function loadUserRoles(userId) {
+    const { data, error: roleError } = await state.supabase
       .from("user_roles")
-      .select("role_id, roles(name)")
+      .select(`
+        role_id,
+        roles (
+          id,
+          name
+        )
+      `)
       .eq("user_id", userId);
 
-    if (error) throw error;
+    if (roleError) throw roleError;
 
     const roles = (data || [])
-      .map(row => {
-        const relation = Array.isArray(row.roles)
-          ? row.roles[0]
-          : row.roles;
+      .map(item => {
+        const relation = item.roles;
 
-        return String(relation?.name || "")
-          .trim()
-          .toLowerCase();
+        if (Array.isArray(relation)) {
+          return relation[0]?.name;
+        }
+
+        return relation?.name;
       })
       .filter(Boolean);
 
+    state.roles = [...new Set(roles)];
+
+    return state.roles;
+  }
+
+  function getPrimaryRole(roles) {
     if (roles.includes("super_admin")) {
       return "super_admin";
     }
@@ -98,414 +230,522 @@
       return "admin";
     }
 
-    return null;
+    return roles[0] || null;
   }
 
-  function setIdentity(user, role) {
-  const metadata = user.user_metadata || {};
+  async function authorizeAdmin() {
+    const user = await requireAuthenticatedUser();
 
-  const name =
-    metadata.full_name ||
-    metadata.display_name ||
-    metadata.name ||
-    user.email?.split("@")[0] ||
-    "Administrator";
+    if (!user) return false;
 
-  const roleLabel = ROLE_LABELS[role] || "Administrator";
+    const roles = await loadUserRoles(user.id);
 
-  // Sinkronisasi nama pengguna
-  ["adminName", "topName", "welcomeName"].forEach(id => {
-    const element = $(id);
-    if (element) element.textContent = name;
-  });
+    const hasAdminAccess = roles.some(role =>
+      ALLOWED_ROLES.includes(role)
+    );
 
-  // Sinkronisasi role pada sidebar dan topbar
-  ["adminRole", "topRole", "roleStatus"].forEach(id => {
-    const element = $(id);
-    if (element) element.textContent = roleLabel;
-  });
+    if (!hasAdminAccess) {
+      warn("Pengguna tidak memiliki akses dashboard admin.");
 
-  // Jangan mengganti isi elemen avatar.
-  // Elemen tersebut berisi gambar profil dan harus tetap utuh.
+      showToast(
+        "Akses ditolak. Anda tidak memiliki hak akses Admin.",
+        "error"
+      );
 
-  const sidebarImage = $("sidebarAvatarImg");
-  const topbarImage = $("topbarAvatarImg");
+      setTimeout(() => {
+        window.location.replace(DASHBOARD_PAGE);
+      }, 1200);
 
-  if (sidebarImage) {
-    sidebarImage.alt = `Foto profil ${name}`;
+      return false;
+    }
+
+    state.currentRole = getPrimaryRole(roles);
+
+    setText(
+      "roleStatus",
+      "Terverifikasi — " +
+      (ROLE_LABELS[state.currentRole] || state.currentRole)
+    );
+
+    return true;
   }
 
-  if (topbarImage) {
-    topbarImage.alt = `Foto profil ${name}`;
+  /* =======================================================
+     6. MEMUAT PROFIL ADMIN
+     ======================================================= */
+
+  async function loadAdminProfile() {
+    if (!state.user?.id) return null;
+
+    const { data, error: profileError } = await state.supabase
+      .from("profiles")
+      .select(`
+        id,
+        full_name,
+        username,
+        avatar_path
+      `)
+      .eq("id", state.user.id)
+      .maybeSingle();
+
+    if (profileError) {
+      warn("Profil tidak berhasil dimuat:", profileError.message);
+      return null;
+    }
+
+    state.profile = data || null;
+
+    return state.profile;
   }
-}
 
-  function setStatus(id, message, success = true) {
-    const element = $(id);
-    if (!element) return;
+  function getAdminName() {
+    const profile = state.profile;
 
-    element.textContent = message;
-    element.style.color = success
-      ? "var(--admin-green)"
-      : "#d98a50";
+    return (
+      profile?.full_name ||
+      profile?.username ||
+      state.user?.user_metadata?.full_name ||
+      state.user?.email?.split("@")[0] ||
+      "Administrator"
+    );
   }
 
-  async function countTable(table, valueId, noteId) {
-    const value = $(valueId);
-    const note = $(noteId);
+  function getRoleDisplay() {
+    return ROLE_LABELS[state.currentRole] ||
+      "Administrator";
+  }
 
-    if (value) value.textContent = "…";
-    if (note) note.textContent = "Mengambil data...";
+  async function getAvatarUrl() {
+    const path = state.profile?.avatar_path;
+
+    if (!path) return null;
 
     try {
-      const { count, error } = await state.supabase
-        .from(table)
+      const { data, error: storageError } =
+        await state.supabase.storage
+          .from(AVATAR_BUCKET)
+          .createSignedUrl(path, 3600);
+
+      if (storageError) {
+        warn("Foto profil tidak dapat diakses:", storageError.message);
+        return null;
+      }
+
+      return data?.signedUrl || null;
+
+    } catch (err) {
+      warn("Gagal membuat URL foto profil:", err);
+      return null;
+    }
+  }
+
+  async function renderAdminIdentity() {
+    const name = getAdminName();
+    const role = getRoleDisplay();
+
+    setText("adminName", name);
+    setText("topName", name);
+    setText("welcomeName", name);
+
+    setText("adminRole", role);
+    setText("topRole", role);
+
+    const avatarUrl = await getAvatarUrl();
+
+    if (!avatarUrl) return;
+
+    const avatarIds = [
+      "adminAvatar",
+      "sidebarAvatarImg",
+      "topAvatar",
+      "topbarAvatarImg"
+    ];
+
+    avatarIds.forEach(id => {
+      const element = $(id);
+
+      if (!element) return;
+
+      if (element.tagName === "IMG") {
+        element.src = avatarUrl;
+        element.alt = "Foto profil " + name;
+      }
+    });
+  }
+
+  /* =======================================================
+     7. STATISTIK DASHBOARD
+     ======================================================= */
+
+  async function countTable(tableName) {
+    const { count, error: countError } =
+      await state.supabase
+        .from(tableName)
         .select("*", {
           count: "exact",
           head: true
         });
 
-      if (error) throw error;
-
-      if (value) {
-        value.textContent = Number(count || 0).toLocaleString("id-ID");
-      }
-
-      if (note) {
-        note.textContent = "Data berhasil dibaca";
-      }
-
-      return count || 0;
-
-    } catch (error) {
-      console.warn(
-        `[TARBIYAH ADMIN] Gagal menghitung tabel ${table}:`,
-        error
-      );
-
-      if (value) value.textContent = "—";
-      if (note) note.textContent = "Data tidak dapat diakses";
-
-      return null;
+    if (countError) {
+      throw countError;
     }
+
+    return Number(count || 0);
   }
 
-  async function loadStatistics() {
-    if (state.loading) return;
+  function renderStat(id, value) {
+    setText(id, Number(value).toLocaleString("id-ID"));
+  }
 
-    state.loading = true;
+  async function loadDashboardStats() {
+    if (state.loadingStats) return;
+
+    state.loadingStats = true;
+
+    const statElements = [
+      "profilesCount",
+      "membersCount",
+      "userRolesCount",
+      "rolesCount"
+    ];
+
+    statElements.forEach(id => setText(id, "…"));
 
     try {
-      await Promise.all([
-        countTable("profiles", "profilesCount", "profilesNote"),
-        countTable("members", "membersCount", "membersNote"),
-        countTable("user_roles", "userRolesCount", "userRolesNote"),
-        countTable("roles", "rolesCount", "rolesNote")
+      const results = await Promise.allSettled([
+        countTable("profiles"),
+        countTable("members"),
+        countTable("user_roles"),
+        countTable("roles")
       ]);
 
-      log("Pembaruan statistik selesai.");
+      const statIds = [
+        "profilesCount",
+        "membersCount",
+        "userRolesCount",
+        "rolesCount"
+      ];
+
+      const noteIds = [
+        "profilesNote",
+        "membersNote",
+        "userRolesNote",
+        "rolesNote"
+      ];
+
+      results.forEach((result, index) => {
+        if (result.status === "fulfilled") {
+          renderStat(statIds[index], result.value);
+          setText(noteIds[index], "Data berhasil dimuat");
+        } else {
+          setText(statIds[index], "—");
+          setText(noteIds[index], "Data tidak dapat diakses");
+
+          warn(
+            "Statistik " + statIds[index] + " gagal:",
+            result.reason?.message || result.reason
+          );
+        }
+      });
+
+      const allSuccessful = results.every(
+        result => result.status === "fulfilled"
+      );
+
+      setText(
+        "systemStatus",
+        allSuccessful
+          ? "Sistem berjalan normal"
+          : "Sebagian data tidak dapat diakses"
+      );
+
+      if (allSuccessful) {
+        log("Statistik dashboard berhasil diperbarui.");
+      }
+
+    } catch (err) {
+      error("Gagal memuat statistik:", err);
+
+      setText("systemStatus", "Gagal memuat statistik");
+
+      statElements.forEach(id => {
+        if ($(id)?.textContent === "…") {
+          setText(id, "—");
+        }
+      });
 
     } finally {
-      state.loading = false;
+      state.loadingStats = false;
     }
   }
 
-  
-/* =========================================
-   ROLE MANAGEMENT - DYNAMIC DATA
-========================================= */
+  /* =======================================================
+     8. STATUS SISTEM
+     ======================================================= */
 
-const ROLE_DISPLAY_NAMES = {
-  super_admin: "Super Admin",
-  admin: "Admin",
-  mentor: "Mentor",
-  member: "Member",
-  registered_user: "Registered User"
-};
+  async function checkSystemStatus() {
+    setText("supabaseStatus", "Terhubung");
+    setText("authStatus", "Terverifikasi");
 
-async function loadRoleList() {
-  const roleList = $("roleList");
-  const roleBadge = $("roleBadge");
-  const roleSummary = $("roleSummary");
-
-  if (!roleList) return;
-
-  roleList.innerHTML = "<span>Memuat daftar Role...</span>";
-
-  try {
-    // 1. Ambil daftar Role dari database
-    const { data: roles, error: roleError } =
-      await window.tarbiyahSupabase
-        .from("roles")
-        .select("id, name, description, created_at")
-        .order("created_at", { ascending: true });
-
-    if (roleError) throw roleError;
-
-    // 2. Ambil seluruh penetapan Role
-    // Akses ini mengikuti kebijakan RLS user_roles.
-    const { data: assignments, error: assignmentError } =
-      await window.tarbiyahSupabase
-        .from("user_roles")
-        .select("role_id");
-
-    if (assignmentError) throw assignmentError;
-
-    const roleCounts = {};
-
-    (assignments || []).forEach(item => {
-      roleCounts[item.role_id] =
-        (roleCounts[item.role_id] || 0) + 1;
-    });
-
-    // 3. Tampilkan daftar Role
-    if (!roles || roles.length === 0) {
-      roleList.innerHTML = "<span>Belum ada Role.</span>";
-
-      if (roleBadge) roleBadge.textContent = "0 Role";
-      if (roleSummary) {
-        roleSummary.textContent = "Belum ada data Role di database.";
-      }
-
-      return;
-    }
-
-    roleList.innerHTML = roles.map(role => {
-      const label =
-        ROLE_DISPLAY_NAMES[role.name] ||
-        role.name.replace(/_/g, " ");
-
-      const totalUsers = roleCounts[role.id] || 0;
-
-      return `
-        <span
-          class="role-chip-item"
-          title="${escapeRoleText(role.description || label)}"
-        >
-          ${escapeRoleText(label)}
-          <small>${totalUsers} pengguna</small>
-        </span>
-      `;
-    }).join("");
-
-    if (roleBadge) {
-      roleBadge.textContent = `${roles.length} Role Aktif`;
-    }
-
-    if (roleSummary) {
-      const totalAssignments = (assignments || []).length;
-
-      roleSummary.textContent =
-        `${roles.length} jenis Role tersedia · ` +
-        `${totalAssignments} penetapan Role tercatat`;
-    }
-
-  } catch (error) {
-    console.error("[TARBIYAH] Gagal memuat daftar Role:", error);
-
-    roleList.innerHTML =
-      "<span>Gagal memuat daftar Role.</span>";
-
-    if (roleBadge) roleBadge.textContent = "Gagal memuat";
-
-    if (roleSummary) {
-      roleSummary.textContent =
-        error.message || "Terjadi kesalahan saat mengambil data Role.";
-    }
-  }
-}
-
-function escapeRoleText(value) {
-  return String(value).replace(/[&<>"']/g, char => ({
-    "&": "&amp;",
-    "<": "&lt;",
-    ">": "&gt;",
-    '"': "&quot;",
-    "'": "&#39;"
-  })[char]);
-}
-
-  function setupSidebar() {
-    const sidebar = $("adminSidebar");
-    const scrim = $("adminScrim");
-
-    const close = () => {
-      sidebar?.classList.remove("open");
-      scrim?.classList.remove("show");
-    };
-
-    $("menuToggle")?.addEventListener("click", () => {
-      sidebar?.classList.add("open");
-      scrim?.classList.add("show");
-    });
-
-    $("sidebarClose")?.addEventListener("click", close);
-    scrim?.addEventListener("click", close);
-
-    document.querySelectorAll(".admin-nav-link").forEach(link => {
-      link.addEventListener("click", () => {
-        document.querySelectorAll(".admin-nav-link")
-          .forEach(item => item.classList.remove("active"));
-
-        link.classList.add("active");
-        close();
-      });
-    });
-  }
-
-  function setupTheme() {
-    $("adminThemeToggle")?.addEventListener("click", () => {
-      const html = document.documentElement;
-
-      const current =
-        html.getAttribute("data-theme") || "dark";
-
-      const next = current === "dark" ? "light" : "dark";
-
-      html.setAttribute("data-theme", next);
-
-      try {
-        localStorage.setItem("tarbiyah-theme", next);
-      } catch (error) {
-        console.warn("Preferensi tema tidak dapat disimpan.", error);
-      }
-    });
-  }
-
-  function setupNavigation() {
-    document.querySelectorAll('a[href^="#"]').forEach(link => {
-      link.addEventListener("click", event => {
-        const target = document.querySelector(link.getAttribute("href"));
-
-        if (!target) {
-          event.preventDefault();
-          showToast("Bagian ini sedang dipersiapkan.");
-        }
-      });
-    });
-  }
-
-  function setupLogout() {
-    $("adminLogout")?.addEventListener("click", async () => {
-      const button = $("adminLogout");
-
-      if (button) {
-        button.disabled = true;
-        button.textContent = "Memproses keluar...";
-      }
-
-      try {
-        const auth = window.TARBIYAH_AUTH;
-
-        if (typeof auth?.signOut !== "function") {
-          throw new Error("Fungsi logout tidak tersedia.");
-        }
-
-        await auth.signOut();
-
-        window.location.replace("./login-register.html");
-
-      } catch (error) {
-        console.error("[TARBIYAH ADMIN] Logout gagal:", error);
-        showToast("Gagal keluar. Silakan coba kembali.");
-
-        if (button) {
-          button.disabled = false;
-          button.innerHTML = "<span>↪</span> Keluar dari akun";
-        }
-      }
-    });
-  }
-
-  async function initialize() {
-    if ($("currentYear")) {
-      $("currentYear").textContent =
-        new Date().getFullYear();
-    }
-
-    setupSidebar();
-    setupNavigation();
-    setupLogout();
-
-    $("refreshStats")?.addEventListener(
-      "click",
-      loadStatistics
+    setText(
+      "roleStatus",
+      ROLE_LABELS[state.currentRole] || "Terverifikasi"
     );
 
     try {
-      state.supabase = getClient();
+      if ("serviceWorker" in navigator) {
+        const registration =
+          await navigator.serviceWorker.getRegistration();
 
-      setStatus("supabaseStatus", "Terhubung");
-      setStatus("authStatus", "Memeriksa sesi...");
-
-      const session = await getSession();
-
-      if (!session?.user) {
-        window.location.replace("./login-register.html");
-        return;
+        setText(
+          "workerStatus",
+          registration
+            ? "Service Worker terdaftar"
+            : "Service Worker belum terdaftar"
+        );
+      } else {
+        setText("workerStatus", "Tidak didukung browser");
       }
+    } catch (err) {
+      warn("Pemeriksaan Service Worker gagal:", err);
+      setText("workerStatus", "Status tidak diketahui");
+    }
 
-      state.user = session.user;
+    setText("currentYear", new Date().getFullYear());
+  }
 
-      setStatus("authStatus", "Terautentikasi");
+  /* =======================================================
+     9. SIDEBAR MOBILE
+     ======================================================= */
 
-      const role = await getUserRole(session.user.id);
+  function setSidebarOpen(open) {
+    const sidebar = $("adminSidebar");
+    const scrim = $("adminScrim");
 
-      if (!role) {
-        setStatus("roleStatus", "Akses ditolak", false);
-        showToast("Halaman ini hanya untuk Admin dan Super Admin.");
+    if (!sidebar) return;
 
-        setTimeout(() => {
-          window.location.replace("./dashboard.html");
-        }, 1600);
+    sidebar.classList.toggle("open", open);
+    sidebar.classList.toggle("active", open);
 
-        return;
-      }
+    if (scrim) {
+      scrim.hidden = !open;
+      scrim.classList.toggle("active", open);
+      scrim.classList.toggle("show", open);
+    }
 
-      state.role = role;
+    document.body.classList.toggle("admin-sidebar-open", open);
 
-      setIdentity(session.user, role);
+    const toggle = $("menuToggle");
 
-      setStatus(
-        "roleStatus",
-        ROLE_LABELS[role]
-      );
-
-      setStatus(
-        "systemStatus",
-        "Sistem terhubung dan akses administrator terverifikasi."
-      );
-
-      const workerActive =
-        "serviceWorker" in navigator;
-
-      setStatus(
-        "workerStatus",
-        workerActive ? "Didukung browser" : "Tidak didukung",
-        workerActive
-      );
-
-      log("Akses administrasi berhasil:", role);
-
-      await loadStatistics();
-      await loadRoleList();
-
-    } catch (error) {
-      console.error(
-        "[TARBIYAH ADMIN] Inisialisasi gagal:",
-        error
-      );
-
-      setStatus("supabaseStatus", "Tidak tersedia", false);
-      setStatus("authStatus", "Tidak terverifikasi", false);
-      setStatus("roleStatus", "Tidak terverifikasi", false);
-      setStatus("systemStatus", "Terjadi masalah saat memuat sistem.", false);
-
-      showToast(
-        "Dashboard administrasi gagal dimuat. Periksa koneksi dan sesi akun."
-      );
+    if (toggle) {
+      toggle.setAttribute("aria-expanded", String(open));
     }
   }
+
+  function setupSidebar() {
+    const menuToggle = $("menuToggle");
+    const sidebarClose = $("sidebarClose");
+    const scrim = $("adminScrim");
+    const sidebar = $("adminSidebar");
+
+    menuToggle?.addEventListener("click", () => {
+      const isOpen =
+        sidebar?.classList.contains("open") ||
+        sidebar?.classList.contains("active");
+
+      setSidebarOpen(!isOpen);
+    });
+
+    sidebarClose?.addEventListener("click", () => {
+      setSidebarOpen(false);
+    });
+
+    scrim?.addEventListener("click", () => {
+      setSidebarOpen(false);
+    });
+
+    sidebar?.querySelectorAll("a").forEach(link => {
+      link.addEventListener("click", () => {
+        setSidebarOpen(false);
+      });
+    });
+
+    document.addEventListener("keydown", event => {
+      if (event.key === "Escape") {
+        setSidebarOpen(false);
+      }
+    });
+  }
+
+  /* =======================================================
+     10. REFRESH STATISTIK
+     ======================================================= */
+
+  function setupRefresh() {
+    const refreshButton = $("refreshStats");
+
+    refreshButton?.addEventListener("click", async () => {
+      refreshButton.disabled = true;
+
+      try {
+        await loadDashboardStats();
+        showToast("Statistik berhasil diperbarui.", "success");
+      } catch (err) {
+        showToast("Gagal memperbarui statistik.", "error");
+      } finally {
+        refreshButton.disabled = false;
+      }
+    });
+  }
+
+  /* =======================================================
+     11. LOGOUT
+     ======================================================= */
+
+  async function logout() {
+    const button = $("adminLogout");
+
+    if (button) button.disabled = true;
+
+    try {
+      const auth = window.TARBIYAH_AUTH;
+
+      if (auth && typeof auth.signOut === "function") {
+        const result = await auth.signOut();
+
+        if (result?.error) throw result.error;
+      } else {
+        const { error: logoutError } =
+          await state.supabase.auth.signOut();
+
+        if (logoutError) throw logoutError;
+      }
+
+      window.location.replace(LOGIN_PAGE);
+
+    } catch (err) {
+      error("Logout gagal:", err);
+
+      showToast(
+        "Logout gagal. Silakan coba kembali.",
+        "error"
+      );
+
+      if (button) button.disabled = false;
+    }
+  }
+
+  function setupLogout() {
+    const button = $("adminLogout");
+
+    button?.addEventListener("click", event => {
+      event.preventDefault();
+      logout();
+    });
+  }
+
+  /* =======================================================
+     12. PENCEGAHAN TAMPILAN AUTH-PENDING
+     ======================================================= */
+
+  function revealDashboard() {
+    document.body.classList.remove("auth-pending");
+    document.body.classList.add("admin-authenticated");
+  }
+
+  /* =======================================================
+     13. INISIALISASI
+     ======================================================= */
+
+  async function initialize() {
+    if (state.initialized) return;
+
+    try {
+      log("Memulai dashboard admin versi", VERSION);
+
+      setText("systemStatus", "Menghubungkan sistem…");
+      setText("supabaseStatus", "Menghubungkan…");
+      setText("authStatus", "Memeriksa session…");
+      setText("roleStatus", "Memeriksa hak akses…");
+
+      await waitForBackend();
+
+      if (window.TARBIYAH_BACKEND_READY === false) {
+        throw new Error(
+          "Backend TARBIYAH belum siap. Periksa konfigurasi Supabase."
+        );
+      }
+
+      const authorized = await authorizeAdmin();
+
+      if (!authorized) return;
+
+      await loadAdminProfile();
+      await renderAdminIdentity();
+
+      setupSidebar();
+      setupRefresh();
+      setupLogout();
+
+      await Promise.all([
+        loadDashboardStats(),
+        checkSystemStatus()
+      ]);
+
+      revealDashboard();
+
+      state.initialized = true;
+
+      log("Dashboard Admin berhasil diinisialisasi.");
+
+    } catch (err) {
+      error("Inisialisasi dashboard gagal:", err);
+
+      setText("systemStatus", "Terjadi kesalahan sistem");
+      setText("supabaseStatus", "Tidak tersedia");
+
+      showToast(
+        err?.message || "Dashboard gagal dimuat.",
+        "error"
+      );
+
+      /*
+       * Jika autentikasi atau backend gagal,
+       * jangan tampilkan dashboard dalam kondisi
+       * akses yang belum terverifikasi.
+       */
+      if (!state.user) {
+        setTimeout(() => {
+          window.location.replace(LOGIN_PAGE);
+        }, 1800);
+      }
+    }
+  }
+
+  /* =======================================================
+     14. PUBLIC API
+     ======================================================= */
+
+  window.TARBIYAH_ADMIN_DASHBOARD = {
+    version: VERSION,
+
+    refresh: loadDashboardStats,
+
+    getState() {
+      return {
+        initialized: state.initialized,
+        userId: state.user?.id || null,
+        currentRole: state.currentRole,
+        roles: [...state.roles]
+      };
+    },
+
+    showToast
+  };
+
+  /* =======================================================
+     15. START
+     ======================================================= */
 
   if (document.readyState === "loading") {
     document.addEventListener(
