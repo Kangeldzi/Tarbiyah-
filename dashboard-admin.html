@@ -121,8 +121,148 @@
     width: 100%;
   }
 }
-    
-  </style>
+
+
+/* =====================================================
+   TARBIYAH — MENTOR MANAGEMENT V2.0
+   Tabs, search, filter, pagination
+   ===================================================== */
+
+.mentor-v2-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 22px 0 16px;
+  border-bottom: 1px solid var(--border-color, #ddd);
+}
+
+.mentor-v2-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  min-height: 42px;
+  padding: 10px 15px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: 8px 8px 0 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.mentor-v2-tab span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 23px;
+  min-height: 23px;
+  padding: 2px 6px;
+  border-radius: 20px;
+  background: var(--surface-secondary, #eee);
+  font-size: 12px;
+}
+
+.mentor-v2-tab.is-active {
+  border-bottom-color: var(--primary-color, #059669);
+  color: var(--primary-color, #059669);
+}
+
+.mentor-v2-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(180px, 1fr);
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.mentor-v2-filters input,
+.mentor-v2-filters select,
+.mentor-v2-pagination select {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 43px;
+  padding: 9px 12px;
+  border: 1px solid var(--border-color, #ddd);
+  border-radius: 9px;
+  background: var(--input-bg, transparent);
+  color: inherit;
+  font: inherit;
+}
+
+.mentor-v2-pagination {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 16px 0;
+  font-size: 13px;
+}
+
+.mentor-v2-pagination select {
+  width: 76px;
+  min-height: 36px;
+}
+
+.mentor-v2-pagination #mentorPageInfo {
+  margin-left: auto;
+  color: var(--text-secondary, #777);
+}
+
+.mentor-v2-page-buttons {
+  display: flex;
+  gap: 8px;
+}
+
+.mentor-v2-page-buttons button {
+  min-height: 36px;
+  padding: 7px 12px;
+  border: 1px solid var(--border-color, #ddd);
+  border-radius: 8px;
+  background: var(--surface-secondary, transparent);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.mentor-v2-page-buttons button:disabled {
+  opacity: .45;
+  cursor: not-allowed;
+}
+
+@media (max-width: 640px) {
+  .mentor-v2-filters {
+    grid-template-columns: 1fr;
+  }
+
+  .mentor-v2-pagination {
+    align-items: stretch;
+  }
+
+  .mentor-v2-pagination #mentorPageInfo {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .mentor-v2-page-buttons {
+    width: 100%;
+  }
+
+  .mentor-v2-page-buttons button {
+    flex: 1;
+  }
+
+  .mentor-v2-tab {
+    flex: 1;
+    padding-inline: 8px;
+    font-size: 13px;
+  }
+}
+
+ 
+</style>
 </head>
 
 <body class="admin-page auth-pending">
@@ -432,6 +572,57 @@
       ↻ Perbarui Data
     </button>
   </div>
+
+  
+<!-- NAVIGASI PENUGASAN -->
+<div class="mentor-v2-tabs" role="tablist" aria-label="Jenis penugasan">
+  <button type="button" id="mentorActiveTab"
+          class="mentor-v2-tab is-active" aria-selected="true">
+    Penugasan Aktif
+    <span id="mentorActiveCount">0</span>
+  </button>
+
+  <button type="button" id="mentorHistoryTab"
+          class="mentor-v2-tab" aria-selected="false">
+    Riwayat Penugasan
+    <span id="mentorHistoryCount">0</span>
+  </button>
+</div>
+
+<!-- PENCARIAN DAN FILTER -->
+<div class="mentor-v2-filters">
+  <input
+    type="search"
+    id="mentorAssignmentSearch"
+    placeholder="Cari nama Mentor atau anggota..."
+    aria-label="Cari penugasan"
+  >
+
+  <select id="mentorAssignmentFilter" aria-label="Filter Mentor">
+    <option value="">Semua Mentor</option>
+  </select>
+</div>
+
+<!-- PAGINATION -->
+<div class="mentor-v2-pagination">
+  <label for="mentorPageSize">Data per halaman</label>
+  <select id="mentorPageSize">
+    <option value="10" selected>10</option>
+    <option value="20">20</option>
+    <option value="50">50</option>
+  </select>
+
+  <span id="mentorPageInfo">Halaman 1</span>
+
+  <div class="mentor-v2-page-buttons">
+    <button type="button" id="mentorPrevPage" disabled>
+      Sebelumnya
+    </button>
+    <button type="button" id="mentorNextPage" disabled>
+      Berikutnya
+    </button>
+  </div>
+</div>
 
   <div id="mentorAssignmentSummary" aria-live="polite">
     Memuat data penugasan...
