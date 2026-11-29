@@ -162,11 +162,24 @@
     return [...new Set(roles)];
   }
 
-  async function isAttendanceAdmin() {
+    async function isAttendanceAdmin() {
     const roles = await getCurrentRoles();
 
     return roles.some(role =>
       ALLOWED_ROLES.includes(role)
+    );
+  }
+
+  // Hak akses scanner QR terpisah dari hak akses Admin.
+  async function canUseQRScanner() {
+    const roles = await getCurrentRoles();
+
+    return roles.some(role =>
+      [
+        "admin",
+        "super_admin",
+        "mentor"
+      ].includes(role)
     );
   }
 
@@ -522,6 +535,7 @@
     getCurrentUser,
     getCurrentRoles,
     isAttendanceAdmin,
+    canUseQRScanner,
 
     getAgendas,
 
