@@ -1,4 +1,3 @@
-
 /* =====================================================
    TARBIYAH - QR ATTENDANCE SCANNER
    File: js/presensi-scanner.js
@@ -17,7 +16,7 @@
     paused: false,
     agendas: [],
     selectedAgenda: null,
-    isAdmin: false
+    canScan: false
   };
 
   const $ = (selector) => document.querySelector(selector);
@@ -350,8 +349,11 @@
   }
 
   async function startScanner() {
-    if (!state.isAdmin) {
-      setStatus("Akses scanner hanya untuk Admin dan Super Admin.", "error");
+        if (!state.canScan) {
+      setStatus(
+        "Akses scanner hanya tersedia untuk Admin, Super Admin, dan Mentor.",
+        "error"
+      );
       return;
     }
 
@@ -568,9 +570,9 @@
     }
 
     try {
-      state.isAdmin = await api.isAttendanceAdmin();
+      state.canScan = await api.canUseQRScanner();
 
-      if (!state.isAdmin) {
+      if (!state.canScan) {
         panel.hidden = true;
         memberNotice.hidden = false;
         return;
