@@ -1115,5 +1115,18 @@
       };
     })();
   </script>
+
+<!-- TARBIYAH - TEMPORARY DEBUG CONSOLE -->
+<script src="https://cdn.jsdelivr.net/npm/eruda"></script>
+<script>
+  if (window.eruda) {
+    window.eruda.init();
+    console.log("TARBIYAH ERUDA CONSOLE READY");
+    console.log("Supabase tersedia:", !!window.tarbiyahSupabase);
+    console.log("Auth tersedia:", !!window.TARBIYAH_AUTH);
+  }
+</script>
+<!-- END TEMPORARY DEBUG CONSOLE -->
+  
 </body>
 </html>
