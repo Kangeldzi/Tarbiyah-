@@ -847,6 +847,473 @@
 <script src="./js/auth.js"></script>
 <script src="./js/auth-guard.js"></script>
 <script src="./js/theme-manager.js"></script>
+<script>
+/* ============================================================
+   TARBIYAH — AGENDA KEGIATAN
+   File    : js/agenda-tarbiyah.js
+   Version : 1.0.0
+   Backend : public.kegiatan_agenda
+   Integrasi: TARBIYAH_MODULE v2.0.0
+============================================================ */
+(function (window, document) {
+  "use strict";
+
+  if (window.AGENDA_TARBIYAH?.version === "1.0.0") return;
+
+  const TABLE = "kegiatan_agenda";
+  const TZ = "Asia/Jakarta";
+  const $ = (selector, root = document) => root.querySelector(selector);
+  const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
+  const state = {
+    events: [], filter: "all", query: "", selectedDate: null,
+    calendarDate: new Date(), selectedEvent: null, user: null, roles: [],
+    loading: false, modal: null
+  };
+
+  const canManage = () => state.roles.some(r => ["super_admin", "admin", "mentor"].includes(r));
+  const isSuperAdmin = () => state.roles.includes("super_admin");
+  const isAdmin = () => state.roles.some(r => ["super_admin", "admin"].includes(r));
+  const isMentor = () => state.roles.includes("mentor");
+
+  function escapeHtml(value) {
+    return String(value ?? "").replace(/[&<>"']/g, c => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+    })[c]);
+  }
+  function dateKey(date) {
+    return new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
+  }
+  function parseDate(value) {
+    if (!value) return null;
+    const d = new Date(value);
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+  function formatDate(value, withTime = true) {
+    const d = parseDate(value);
+    if (!d) return "Waktu belum ditentukan";
+    return new Intl.DateTimeFormat("id-ID", {
+      timeZone: TZ, weekday: "long", day: "numeric", month: "long", year: "numeric",
+      ...(withTime ? { hour: "2-digit", minute: "2-digit", hour12: false } : {})
+    }).format(d) + (withTime ? " WIB" : "");
+  }
+  function formatDateOnly(value) {
+    const d = parseDate(value);
+    return d ? new Intl.DateTimeFormat("id-ID", { timeZone: TZ, day: "numeric", month: "long", year: "numeric" }).format(d) : "";
+  }
+  function toDateTimeLocal(value) {
+    const d = parseDate(value);
+    if (!d) return "";
+    const parts = new Intl.DateTimeFormat("en-CA", {
+      timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit",
+      hour: "2-digit", minute: "2-digit", hourCycle: "h23"
+    }).formatToParts(d).reduce((o, p) => (o[p.type] = p.value, o), {});
+    return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
+  }
+  // Input datetime-local dianggap sebagai waktu Asia/Jakarta, bukan UTC.
+  function jakartaInputToISO(value) {
+    if (!value) return null;
+    const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(value);
+    if (!match) return null;
+    const [, y, mo, day, h, mi] = match;
+    return new Date(Date.UTC(+y, +mo - 1, +day, +h - 7, +mi)).toISOString();
+  }
+  function getTimeStatus(event, now = new Date()) {
+    const start = parseDate(event.starts_at), end = parseDate(event.ends_at);
+    if (!start || !end) return "upcoming";
+    if (now < start) return "upcoming";
+    if (now <= end) return "ongoing";
+    return "finished";
+  }
+  function statusLabel(status) {
+    return ({ draft: "Draf", published: "Dipublikasikan", archived: "Diarsipkan" })[status] || status;
+  }
+  function getClient() {
+    const client = window.tarbiyahSupabase;
+    if (!client?.from || !client?.auth) throw new Error("Koneksi Supabase belum tersedia.");
+    return client;
+  }
+  function notify(message, type = "info") {
+    const old = $("[data-agenda-toast]");
+    if (old) old.remove();
+    const toast = document.createElement("div");
+    toast.dataset.agendaToast = "true";
+    toast.textContent = message;
+    Object.assign(toast.style, {
+      position: "fixed", zIndex: "99999", left: "50%", bottom: "90px", transform: "translateX(-50%)",
+      maxWidth: "min(92vw,520px)", padding: "12px 16px", borderRadius: "12px",
+      background: type === "error" ? "#7f1d1d" : "#145c45", color: "#fff",
+      boxShadow: "0 8px 28px rgba(0,0,0,.25)", fontSize: ".88rem", textAlign: "center"
+    });
+    document.body.appendChild(toast);
+    window.setTimeout(() => toast.remove(), 3600);
+  }
+  function setBusy(button, busy, label = "Menyimpan...") {
+    if (!button) return;
+    if (busy) {
+      button.dataset.originalText = button.textContent;
+      button.disabled = true;
+      button.textContent = label;
+    } else {
+      button.disabled = false;
+      if (button.dataset.originalText) button.textContent = button.dataset.originalText;
+      delete button.dataset.originalText;
+    }
+  }
+
+  function normalizeRow(row) {
+    return {
+      ...row,
+      title: row.title || "Agenda TARBIYAH",
+      description: row.description || "",
+      category: row.category || "Kegiatan",
+      location_name: row.location_name || "",
+      location_address: row.location_address || ""
+    };
+  }
+
+  async function loadEvents() {
+    state.loading = true;
+    try {
+      const client = getClient();
+      let query = client.from(TABLE).select("id,title,description,category,starts_at,ends_at,location_name,location_address,latitude,longitude,status,created_by,updated_by,created_at,updated_at").order("starts_at", { ascending: true });
+      // RLS membatasi data anggota ke agenda published; pengelola dapat melihat sesuai policy.
+      const { data, error } = await query;
+      if (error) throw error;
+      state.events = (data || []).map(normalizeRow);
+      renderAll();
+      return { empty: state.events.length === 0, message: "Belum ada agenda yang tersedia." };
+    } finally {
+      state.loading = false;
+    }
+  }
+
+  function filteredEvents() {
+    const now = new Date();
+    let rows = state.events.filter(ev => canManage() || ev.status !== "archived");
+    if (state.filter !== "all") rows = rows.filter(ev => getTimeStatus(ev, now) === state.filter);
+    if (state.query) {
+      const q = state.query.toLocaleLowerCase("id-ID");
+      rows = rows.filter(ev => [ev.title, ev.description, ev.category, ev.location_name, ev.location_address].join(" ").toLocaleLowerCase("id-ID").includes(q));
+    }
+    if (state.selectedDate) rows = rows.filter(ev => {
+      const s = parseDate(ev.starts_at), e = parseDate(ev.ends_at);
+      if (!s || !e) return false;
+      return state.selectedDate >= dateKey(s) && state.selectedDate <= dateKey(e);
+    });
+    return rows.sort((a, b) => new Date(a.starts_at) - new Date(b.starts_at));
+  }
+
+  function renderCalendar() {
+    const grid = $("[data-agenda-calendar-grid]"), title = $("[data-agenda-calendar-title]");
+    if (!grid || !title) return;
+    const year = state.calendarDate.getFullYear(), month = state.calendarDate.getMonth();
+    title.textContent = new Intl.DateTimeFormat("id-ID", { month: "long", year: "numeric" }).format(state.calendarDate);
+    $$(".agenda-calendar-day:not(.heading)", grid).forEach(el => el.remove());
+    const first = new Date(year, month, 1).getDay(), count = new Date(year, month + 1, 0).getDate();
+    const nowKey = dateKey(new Date());
+    const map = new Map();
+    state.events.filter(ev => ev.status === "published").forEach(ev => {
+      const start = parseDate(ev.starts_at), end = parseDate(ev.ends_at);
+      if (!start || !end) return;
+      let cursor = new Date(start.getTime());
+      let guard = 0;
+      while (dateKey(cursor) <= dateKey(end) && guard++ < 370) {
+        const key = dateKey(cursor);
+        if (!map.has(key)) map.set(key, []);
+        map.get(key).push(ev);
+        cursor = new Date(cursor.getTime() + 86400000);
+      }
+    });
+    for (let i = 0; i < first; i++) {
+      const blank = document.createElement("div"); blank.className = "agenda-calendar-day is-empty"; grid.appendChild(blank);
+    }
+    for (let day = 1; day <= count; day++) {
+      const key = `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+      const cell = document.createElement("button");
+      cell.type = "button"; cell.className = "agenda-calendar-day"; cell.textContent = day;
+      cell.style.cursor = "pointer"; cell.setAttribute("aria-label", `Lihat agenda tanggal ${day}`);
+      if (key === nowKey) cell.classList.add("today");
+      if (key === state.selectedDate) cell.classList.add("is-selected");
+      const events = map.get(key) || [];
+      if (events.length) {
+        cell.classList.add("has-event");
+        const statuses = events.map(ev => getTimeStatus(ev));
+        const st = statuses.includes("ongoing") ? "ongoing" : statuses.includes("upcoming") ? "upcoming" : "finished";
+        cell.classList.add(`is-${st}`);
+        cell.title = events.map(ev => ev.title).join(" • ");
+        const dot = document.createElement("span"); dot.className = "event-dot"; cell.appendChild(dot);
+      }
+      cell.addEventListener("click", () => {
+        state.selectedDate = state.selectedDate === key ? null : key;
+        renderAll();
+      });
+      grid.appendChild(cell);
+    }
+  }
+
+  function renderList() {
+    const list = $("[data-agenda-list]");
+    if (!list) return;
+    const rows = filteredEvents();
+    const title = $("[data-agenda-list-title]");
+    const count = $("[data-agenda-count]");
+    const labels = { all: "Semua Agenda", upcoming: "Agenda Mendatang", ongoing: "Agenda Berlangsung", finished: "Agenda Selesai" };
+    if (title) title.textContent = state.selectedDate ? `Agenda pada ${formatDateOnly(state.selectedDate + "T12:00:00+07:00")}` : labels[state.filter];
+    if (count) count.textContent = `${rows.length} kegiatan`;
+    if (!rows.length) {
+      list.innerHTML = `<div class="agenda-empty"><span class="agenda-empty-icon">📅</span><strong>Tidak ada agenda yang cocok.</strong><br>Coba ubah filter atau kata pencarian.</div>`;
+      return;
+    }
+    list.innerHTML = rows.map(ev => {
+      const timeStatus = getTimeStatus(ev);
+      const label = timeStatus === "upcoming" ? "Akan Datang" : timeStatus === "ongoing" ? "Berlangsung" : "Selesai";
+      const manager = canManage();
+      const own = ev.created_by === state.user?.id;
+      const editAllowed = isAdmin() || (isMentor() && own);
+      const maps = ev.latitude != null && ev.longitude != null
+        ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${ev.latitude},${ev.longitude}`)}`
+        : ev.location_address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(ev.location_address)}` : "";
+      return `<article class="agenda-card" data-event-id="${escapeHtml(ev.id)}">
+        <div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start;flex-wrap:wrap">
+          <div><small>${escapeHtml(ev.category)} · ${escapeHtml(statusLabel(ev.status))}</small><h3>${escapeHtml(ev.title)}</h3></div>
+          <span class="agenda-card-status ${timeStatus}">${label}</span>
+        </div>
+        ${ev.description ? `<p>${escapeHtml(ev.description)}</p>` : ""}
+        <div class="agenda-card-meta"><span>📅 ${escapeHtml(formatDate(ev.starts_at))}</span><span>⏱️ ${escapeHtml(formatDate(ev.ends_at))}</span>${ev.location_name ? `<span>📍 ${escapeHtml(ev.location_name)}</span>` : ""}</div>
+        ${ev.location_address ? `<p class="agenda-card-meta">${escapeHtml(ev.location_address)}</p>` : ""}
+        <div class="agenda-actions" style="display:flex;flex-wrap:wrap;gap:7px;margin-top:12px">
+          <button type="button" class="btn btn-secondary" data-agenda-detail-id="${escapeHtml(ev.id)}">Detail</button>
+          ${maps ? `<a class="btn btn-secondary" href="${maps}" target="_blank" rel="noopener">Buka Maps</a>` : ""}
+          ${manager && editAllowed && ev.status !== "archived" ? `<button type="button" class="btn btn-secondary" data-agenda-edit-id="${escapeHtml(ev.id)}">Edit</button>` : ""}
+          ${manager && editAllowed && ev.status === "draft" ? `<button type="button" class="btn btn-primary" data-agenda-publish-id="${escapeHtml(ev.id)}">Publikasikan</button>` : ""}
+          ${manager && editAllowed && ev.status === "published" ? `<button type="button" class="btn btn-secondary" data-agenda-archive-id="${escapeHtml(ev.id)}">Arsipkan</button>` : ""}
+          ${isAdmin() && ev.status === "archived" ? `<button type="button" class="btn btn-secondary" data-agenda-restore-id="${escapeHtml(ev.id)}">Pulihkan</button>` : ""}
+          ${isSuperAdmin() ? `<button type="button" class="btn btn-danger" data-agenda-delete-id="${escapeHtml(ev.id)}">Hapus</button>` : ""}
+        </div>
+      </article>`;
+    }).join("");
+  }
+
+  function showDetail(id) {
+    const ev = state.events.find(item => item.id === id);
+    if (!ev) return;
+    state.selectedEvent = ev;
+    const panel = $("[data-agenda-detail]");
+    if (!panel) return;
+    panel.hidden = false;
+    const title = $("[data-agenda-detail-title]");
+    const content = $("[data-agenda-detail-content]");
+    const location = $("[data-agenda-detail-location]");
+    if (title) title.textContent = ev.title;
+    if (content) content.textContent = `${ev.description || "Tidak ada deskripsi."}\n\nKategori: ${ev.category}\nWaktu: ${formatDate(ev.starts_at)} – ${formatDate(ev.ends_at)}\nStatus: ${statusLabel(ev.status)}`;
+    if (location) location.textContent = [ev.location_name, ev.location_address].filter(Boolean).join(" — ") || "Lokasi belum ditentukan.";
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+
+  function renderAll() { renderCalendar(); renderList(); }
+
+  function ensureModal() {
+    if (state.modal) return state.modal;
+    const wrap = document.createElement("div");
+    wrap.id = "agenda-tarbiyah-modal";
+    wrap.innerHTML = `<div data-modal-backdrop style="position:fixed;inset:0;background:rgba(0,0,0,.68);z-index:100000;display:grid;place-items:center;padding:16px;overflow:auto">
+      <section role="dialog" aria-modal="true" aria-labelledby="agenda-modal-title" style="width:min(100%,620px);max-height:92vh;overflow:auto;background:var(--surface-color,#17251f);color:var(--text-primary,#fff);border:1px solid var(--border-color,rgba(255,255,255,.15));border-radius:18px;padding:20px;box-shadow:0 20px 70px rgba(0,0,0,.4)">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px"><h2 id="agenda-modal-title" style="margin:0;font-size:1.15rem">Tambah Agenda</h2><button type="button" data-modal-close aria-label="Tutup" style="font-size:1.5rem;background:none;border:0;color:inherit">×</button></div>
+        <form data-agenda-form style="display:grid;gap:12px">
+          <input type="hidden" name="id">
+          <label>Nama kegiatan<input required maxlength="180" name="title" class="agenda-form-control" placeholder="Contoh: Kajian Akhlak"></label>
+          <label>Kategori<select name="category" class="agenda-form-control"><option>Kajian</option><option>Pembelajaran</option><option>Pertemuan Anggota</option><option>Sosial</option><option>Kegiatan</option><option>Lainnya</option></select></label>
+          <label>Deskripsi<textarea name="description" rows="3" maxlength="5000" class="agenda-form-control" placeholder="Keterangan kegiatan..."></textarea></label>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px">
+            <label>Mulai (WIB)<input required type="datetime-local" name="starts_at" class="agenda-form-control"></label>
+            <label>Selesai (WIB)<input required type="datetime-local" name="ends_at" class="agenda-form-control"></label>
+          </div>
+          <label>Nama lokasi<input maxlength="200" name="location_name" class="agenda-form-control" placeholder="Nama tempat"></label>
+          <label>Alamat lokasi<input maxlength="500" name="location_address" class="agenda-form-control" placeholder="Alamat lengkap"></label>
+          <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px">
+            <label>Latitude<input type="number" step="any" min="-90" max="90" name="latitude" class="agenda-form-control" placeholder="Opsional"></label>
+            <label>Longitude<input type="number" step="any" min="-180" max="180" name="longitude" class="agenda-form-control" placeholder="Opsional"></label>
+          </div>
+          <label>Status publikasi<select name="status" class="agenda-form-control"><option value="draft">Simpan sebagai draf</option><option value="published">Publikasikan</option></select></label>
+          <p style="margin:0;color:var(--text-secondary,#aab5af);font-size:.78rem">Waktu menggunakan zona Asia/Jakarta (WIB). Agenda di luar jam operasional tetap dapat dibuat.</p>
+          <div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap"><button type="button" class="btn btn-secondary" data-modal-close>Batal</button><button type="submit" class="btn btn-primary" data-agenda-save>Simpan Agenda</button></div>
+        </form>
+      </section></div>`;
+    document.body.appendChild(wrap);
+    const style = document.createElement("style");
+    style.textContent = `#agenda-tarbiyah-modal[hidden]{display:none}#agenda-tarbiyah-modal label{display:grid;gap:6px;font-size:.85rem;font-weight:600}#agenda-tarbiyah-modal .agenda-form-control{width:100%;min-width:0;box-sizing:border-box;padding:11px 12px;border:1px solid var(--border-color,rgba(255,255,255,.16));border-radius:10px;background:var(--background-color,var(--surface-color,#102a22));color:var(--text-primary,#fff);font:inherit}#agenda-tarbiyah-modal textarea{resize:vertical}`;
+    document.head.appendChild(style);
+    wrap.hidden = true;
+    wrap.addEventListener("click", e => {
+      if (e.target.closest("[data-modal-close]") || e.target.matches("[data-modal-backdrop]")) closeModal();
+    });
+    $("[data-agenda-form]", wrap).addEventListener("submit", saveAgenda);
+    state.modal = wrap;
+    return wrap;
+  }
+  function openModal(event = null) {
+    if (!canManage()) return;
+    const modal = ensureModal(), form = $("[data-agenda-form]", modal);
+    form.reset();
+    form.elements.id.value = event?.id || "";
+    form.elements.title.value = event?.title || "";
+    form.elements.category.value = event?.category || "Kegiatan";
+    form.elements.description.value = event?.description || "";
+    form.elements.starts_at.value = toDateTimeLocal(event?.starts_at);
+    form.elements.ends_at.value = toDateTimeLocal(event?.ends_at);
+    form.elements.location_name.value = event?.location_name || "";
+    form.elements.location_address.value = event?.location_address || "";
+    form.elements.latitude.value = event?.latitude ?? "";
+    form.elements.longitude.value = event?.longitude ?? "";
+    form.elements.status.value = event?.status === "published" ? "published" : "draft";
+    // Mentor hanya boleh mengedit agenda miliknya dan tidak mengubah status administratif.
+    form.elements.status.disabled = isMentor() && !isAdmin();
+    $("#agenda-modal-title", modal).textContent = event ? "Edit Agenda" : "Tambah Agenda";
+    modal.hidden = false;
+    document.body.style.overflow = "hidden";
+    form.elements.title.focus();
+  }
+  function closeModal() {
+    if (!state.modal) return;
+    state.modal.hidden = true;
+    document.body.style.overflow = "";
+  }
+
+  async function saveAgenda(event) {
+    event.preventDefault();
+    const form = event.currentTarget, button = $("[data-agenda-save]", form);
+    const fd = new FormData(form);
+    const id = String(fd.get("id") || "").trim();
+    const starts = jakartaInputToISO(fd.get("starts_at"));
+    const ends = jakartaInputToISO(fd.get("ends_at"));
+    if (!starts || !ends || new Date(ends) <= new Date(starts)) {
+      notify("Waktu selesai harus lebih besar daripada waktu mulai.", "error"); return;
+    }
+    const lat = fd.get("latitude") === "" ? null : Number(fd.get("latitude"));
+    const lng = fd.get("longitude") === "" ? null : Number(fd.get("longitude"));
+    if ((lat === null) !== (lng === null) || (lat !== null && (!Number.isFinite(lat) || lat < -90 || lat > 90 || lng < -180 || lng > 180))) {
+      notify("Latitude dan longitude harus diisi berpasangan dengan nilai yang valid.", "error"); return;
+    }
+    const payload = {
+      title: String(fd.get("title") || "").trim(),
+      description: String(fd.get("description") || "").trim() || null,
+      category: String(fd.get("category") || "Kegiatan"),
+      starts_at: starts, ends_at: ends,
+      location_name: String(fd.get("location_name") || "").trim() || null,
+      location_address: String(fd.get("location_address") || "").trim() || null,
+      latitude: lat, longitude: lng,
+      updated_by: state.user.id
+    };
+    if (!payload.title) { notify("Nama kegiatan wajib diisi.", "error"); return; }
+    if (!id) {
+      payload.created_by = state.user.id;
+      payload.status = fd.get("status") === "published" && isAdmin() ? "published" : "draft";
+    } else if (isAdmin()) {
+      payload.status = fd.get("status") === "published" ? "published" : "draft";
+    }
+    setBusy(button, true);
+    try {
+      const client = getClient();
+      const result = id
+        ? await client.from(TABLE).update(payload).eq("id", id).select("id").single()
+        : await client.from(TABLE).insert(payload).select("id").single();
+      if (result.error) throw result.error;
+      closeModal();
+      notify(id ? "Agenda berhasil diperbarui." : "Agenda berhasil disimpan.", "success");
+      await loadEvents();
+    } catch (error) {
+      console.error("[AGENDA TARBIYAH] Simpan gagal:", error);
+      notify(error.message || "Agenda gagal disimpan. Periksa izin akses dan koneksi.", "error");
+    } finally { setBusy(button, false); }
+  }
+
+  async function updateStatus(id, status) {
+    const ev = state.events.find(item => item.id === id);
+    if (!ev) return;
+    const own = ev.created_by === state.user?.id;
+    if (status === "archived" && !(isAdmin() || (isMentor() && own))) return;
+    if (status === "published" && !(isAdmin() || (isMentor() && own))) return;
+    if (status === "draft" && !isAdmin()) return;
+    if (!window.confirm(`Ubah status agenda menjadi ${statusLabel(status)}?`)) return;
+    try {
+      const { error } = await getClient().from(TABLE).update({ status, updated_by: state.user.id }).eq("id", id);
+      if (error) throw error;
+      notify(`Status agenda: ${statusLabel(status)}.`, "success");
+      await loadEvents();
+    } catch (error) { console.error(error); notify(error.message || "Status agenda gagal diubah.", "error"); }
+  }
+  async function deleteAgenda(id) {
+    if (!isSuperAdmin()) return;
+    if (!window.confirm("Hapus agenda ini secara permanen? Tindakan ini tidak dapat dibatalkan.")) return;
+    try {
+      const { error } = await getClient().from(TABLE).delete().eq("id", id);
+      if (error) throw error;
+      notify("Agenda berhasil dihapus.", "success");
+      await loadEvents();
+    } catch (error) { console.error(error); notify(error.message || "Agenda gagal dihapus.", "error"); }
+  }
+
+  function bindPageEvents() {
+    const create = $("[data-agenda-create]");
+    if (create) { create.hidden = !canManage(); create.addEventListener("click", () => openModal()); }
+    $$ ("[data-agenda-filter]").forEach(btn => btn.addEventListener("click", () => {
+      state.filter = btn.dataset.agendaFilter || "all"; state.selectedDate = null;
+      $$ ("[data-agenda-filter]").forEach(b => b.setAttribute("aria-pressed", String(b === btn)));
+      renderAll();
+    }));
+    const input = $("[data-agenda-search]");
+    const form = $("[data-agenda-search-form]");
+    if (form) form.addEventListener("submit", e => { e.preventDefault(); state.query = input?.value.trim() || ""; state.selectedDate = null; renderAll(); });
+    if (input) input.addEventListener("input", () => { state.query = input.value.trim(); state.selectedDate = null; renderAll(); });
+    $("[data-agenda-calendar-prev]")?.addEventListener("click", () => { state.calendarDate = new Date(state.calendarDate.getFullYear(), state.calendarDate.getMonth() - 1, 1); renderCalendar(); });
+    $("[data-agenda-calendar-next]")?.addEventListener("click", () => { state.calendarDate = new Date(state.calendarDate.getFullYear(), state.calendarDate.getMonth() + 1, 1); renderCalendar(); });
+    const list = $("[data-agenda-list]");
+    if (list) list.addEventListener("click", e => {
+      const detail = e.target.closest("[data-agenda-detail-id]");
+      const edit = e.target.closest("[data-agenda-edit-id]");
+      const publish = e.target.closest("[data-agenda-publish-id]");
+      const archive = e.target.closest("[data-agenda-archive-id]");
+      const restore = e.target.closest("[data-agenda-restore-id]");
+      const del = e.target.closest("[data-agenda-delete-id]");
+      if (detail) showDetail(detail.dataset.agendaDetailId);
+      if (edit) { const ev = state.events.find(x => x.id === edit.dataset.agendaEditId); if (ev) openModal(ev); }
+      if (publish) updateStatus(publish.dataset.agendaPublishId, "published");
+      if (archive) updateStatus(archive.dataset.agendaArchiveId, "archived");
+      if (restore) updateStatus(restore.dataset.agendaRestoreId, "draft");
+      if (del) deleteAgenda(del.dataset.agendaDeleteId);
+    });
+  }
+
+  async function initialize() {
+    const engine = window.TARBIYAH_MODULE;
+    if (!engine) {
+      console.error("[AGENDA TARBIYAH] TARBIYAH_MODULE belum tersedia. Pastikan urutan script benar.");
+      return;
+    }
+    engine.registerRefreshHandler("agenda", async context => {
+      state.user = context.user;
+      state.roles = Array.isArray(context.roles) ? context.roles : [];
+      return await loadEvents();
+    });
+    engine.registerSearchHandler("agenda", async query => { state.query = query; renderAll(); });
+    // Handler terdaftar sebelum engine menjalankan initialize().
+    bindPageEvents();
+    renderAll();
+  }
+
+  window.AgendaPage = {
+    version: "1.0.0",
+    setEvents(list) { state.events = Array.isArray(list) ? list.map(normalizeRow) : []; renderAll(); },
+    getState() { return { ...state, events: [...state.events], roles: [...state.roles] }; },
+    refresh() { return loadEvents(); }
+  };
+  window.AGENDA_TARBIYAH = { version: "1.0.0", refresh: loadEvents };
+
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", initialize, { once: true });
+  else initialize();
+})(window, document);
+
+</script>
 <script src="./js/module.js"></script>
 <script src="./js/module-shell.js"></script>
 <script src="./js/pwa.js"></script>
@@ -854,352 +1321,5 @@
 <!-- =====================================
      AGENDA PAGE LOGIC
 ====================================== -->
-<script>
-(function () {
-  "use strict";
-
-  /* -----------------------------------------
-     STATE
-  ----------------------------------------- */
-  const state = {
-    events: [],
-    filter: "all",
-    query: "",
-    calendarDate: new Date(),
-    selectedDate: null      // ymd string atau null
-  };
-
-  const MONTHS = ["Januari","Februari","Maret","April","Mei","Juni",
-                  "Juli","Agustus","September","Oktober","November","Desember"];
-
-  /* -----------------------------------------
-     UTIL
-  ----------------------------------------- */
-  function pad(n) { return String(n).padStart(2, "0"); }
-  function ymd(date) {
-    return date.getFullYear() + "-" + pad(date.getMonth() + 1) + "-" + pad(date.getDate());
-  }
-
-  function getStatus(ev, refNow) {
-    const now = refNow || new Date();
-    const start = ev.start ? new Date(ev.start) : null;
-    const end   = ev.end   ? new Date(ev.end)   : start;
-    if (!start) return "upcoming";
-    if (now < start) return "upcoming";
-    if (now > end)   return "finished";
-    return "ongoing";
-  }
-
-  function formatDate(dt) {
-    if (!dt) return "—";
-    const d = new Date(dt);
-    if (isNaN(d)) return "—";
-    return d.getDate() + " " + MONTHS[d.getMonth()] + " " + d.getFullYear();
-  }
-
-  function escapeHtml(str) {
-    return String(str).replace(/[&<>"']/g, (c) => ({
-      "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
-    }[c]));
-  }
-
-  /* -----------------------------------------
-     MAP: tanggal -> daftar event
-     (menandai SEMUA tanggal dalam rentang
-      start..end, agar event multi-hari ikut
-      ter-highlight di setiap harinya)
-  ----------------------------------------- */
-  function buildEventDateMap(events) {
-    const map = new Map(); // ymd -> [event]
-    events.forEach((ev) => {
-      if (!ev.start) return;
-      const start = new Date(ev.start);
-      if (isNaN(start)) return;
-      const end = ev.end ? new Date(ev.end) : new Date(start);
-
-      // iterasi per hari dari start ke end (inklusif)
-      const cursor = new Date(start.getFullYear(), start.getMonth(), start.getDate());
-      const last   = new Date(end.getFullYear(),   end.getMonth(),   end.getDate());
-
-      // safety: batasi maksimum 60 hari per event agar tidak infinite loop
-      let guard = 0;
-      while (cursor <= last && guard < 60) {
-        const key = ymd(cursor);
-        if (!map.has(key)) map.set(key, []);
-        map.get(key).push(ev);
-        cursor.setDate(cursor.getDate() + 1);
-        guard++;
-      }
-    });
-    return map;
-  }
-
-  /* -----------------------------------------
-     RENDER: KALENDER
-  ----------------------------------------- */
-  const calendarGrid  = document.querySelector("[data-agenda-calendar-grid]");
-  const calendarTitle = document.querySelector("[data-agenda-calendar-title]");
-
-  function renderCalendar() {
-    if (!calendarGrid || !calendarTitle) return;
-
-    const base = state.calendarDate;
-    const year  = base.getFullYear();
-    const month = base.getMonth();
-
-    calendarTitle.textContent = MONTHS[month] + " " + year;
-
-    // Hapus sel tanggal lama (sisakan 7 heading)
-    Array.from(calendarGrid.children).forEach((el) => {
-      if (!el.classList.contains("heading")) el.remove();
-    });
-
-    const firstDay = new Date(year, month, 1).getDay();
-    const daysInMonth = new Date(year, month + 1, 0).getDate();
-
-    const eventMap = buildEventDateMap(state.events);
-    const todayStr = ymd(new Date());
-    const now = new Date();
-
-    // sel kosong sebelum tanggal 1
-    for (let i = 0; i < firstDay; i++) {
-      const empty = document.createElement("div");
-      empty.className = "agenda-calendar-day is-empty";
-      calendarGrid.appendChild(empty);
-    }
-
-    // sel tanggal
-    for (let d = 1; d <= daysInMonth; d++) {
-      const cell = document.createElement("div");
-      cell.className = "agenda-calendar-day";
-      cell.textContent = d;
-
-      const cellDate = ymd(new Date(year, month, d));
-
-      if (cellDate === todayStr) cell.classList.add("today");
-      if (cellDate === state.selectedDate) cell.classList.add("is-selected");
-
-      const dayEvents = eventMap.get(cellDate) || [];
-      if (dayEvents.length) {
-        cell.classList.add("has-event");
-
-        // Tentukan warna berdasarkan status event yang PALING RELEVAN:
-        // prioritas: ongoing > upcoming > finished
-        // (jika ada event berlangsung, tandai berlangsung)
-        const statuses = dayEvents.map((ev) => getStatus(ev, now));
-        let dayStatus = "finished";
-        if (statuses.includes("ongoing")) dayStatus = "ongoing";
-        else if (statuses.includes("upcoming")) dayStatus = "upcoming";
-
-        cell.classList.add("is-" + dayStatus);
-
-        // tooltip: daftar judul agenda
-        cell.title = dayEvents.map((ev) => ev.title || "Agenda").join(" • ");
-      }
-
-      // klik tanggal
-      cell.style.cursor = "pointer";
-      cell.addEventListener("click", () => {
-        state.selectedDate = cellDate;
-        state.filter = "all";
-        state.query = "";
-
-        // reset chip filter ke "Semua"
-        document.querySelectorAll("[data-agenda-filter]").forEach((b) => {
-          b.setAttribute("aria-pressed", b.dataset.agendaFilter === "all" ? "true" : "false");
-        });
-        const si = document.querySelector("[data-agenda-search]");
-        if (si) si.value = "";
-
-        const filtered = state.events.filter((ev) => {
-          if (!ev.start) return false;
-          // event dianggap "di tanggal ini" jika tanggal itu berada dalam rentang start..end
-          const start = new Date(ev.start);
-          const end = ev.end ? new Date(ev.end) : new Date(start);
-          const target = new Date(cellDate + "T00:00:00");
-          const s = new Date(start.getFullYear(), start.getMonth(), start.getDate());
-          const e = new Date(end.getFullYear(),   end.getMonth(),   end.getDate());
-          return target >= s && target <= e;
-        });
-
-        renderCalendar(); // refresh selected state
-        renderList(filtered, "Agenda pada " + formatDate(cellDate));
-      });
-
-      calendarGrid.appendChild(cell);
-    }
-  }
-
-  /* -----------------------------------------
-     RENDER: DAFTAR AGENDA
-  ----------------------------------------- */
-  const listEl      = document.querySelector("[data-agenda-list]");
-  const listTitleEl = document.querySelector("[data-agenda-list-title]");
-  const countEl     = document.querySelector("[data-agenda-count]");
-
-  function renderList(events, customTitle) {
-    if (!listEl) return;
-
-    if (listTitleEl) listTitleEl.textContent = customTitle || "Agenda";
-    if (countEl) countEl.textContent = events.length ? events.length + " kegiatan" : "";
-
-    if (!events.length) {
-      listEl.innerHTML = `
-        <div class="agenda-empty">
-          <span class="agenda-empty-icon">📅</span>
-          <strong>Tidak ada agenda yang cocok.</strong><br>
-          Coba ubah filter atau kata pencarian.
-        </div>`;
-      return;
-    }
-
-    listEl.innerHTML = events.map((ev) => {
-      const status = getStatus(ev);
-      const statusLabel =
-        status === "upcoming" ? "Akan Datang" :
-        status === "ongoing"  ? "Berlangsung" : "Selesai";
-
-      return `
-        <article class="agenda-card">
-          <h3>${escapeHtml(ev.title || "Agenda TARBIYAH")}</h3>
-          <p>${escapeHtml(ev.description || "")}</p>
-          <div class="agenda-card-meta">
-            <span>📅 ${formatDate(ev.start)}</span>
-            ${ev.location ? `<span>📍 ${escapeHtml(ev.location)}</span>` : ""}
-            <span class="agenda-card-status ${status}">${statusLabel}</span>
-          </div>
-        </article>`;
-    }).join("");
-  }
-
-  /* -----------------------------------------
-     FILTER + SEARCH
-  ----------------------------------------- */
-  function applyFilterAndSearch() {
-    const q = state.query.trim().toLowerCase();
-
-    let filtered = state.events.slice();
-
-    if (state.filter !== "all") {
-      filtered = filtered.filter((ev) => getStatus(ev) === state.filter);
-    }
-
-    if (q) {
-      filtered = filtered.filter((ev) => {
-        const hay = (
-          (ev.title || "") + " " +
-          (ev.description || "") + " " +
-          (ev.location || "")
-        ).toLowerCase();
-        return hay.includes(q);
-      });
-    }
-
-    filtered.sort((a, b) => new Date(a.start || 0) - new Date(b.start || 0));
-
-    const labelMap = {
-      all: "Semua Agenda",
-      upcoming: "Agenda Mendatang",
-      ongoing: "Agenda Berlangsung",
-      finished: "Agenda Selesai"
-    };
-
-    // jika sedang memfilter dari tanggal terpilih, abaikan label filter global
-    if (state.selectedDate) {
-      renderList(filtered, "Agenda pada " + formatDate(state.selectedDate));
-    } else {
-      renderList(filtered, labelMap[state.filter] || "Agenda");
-    }
-  }
-
-  /* -----------------------------------------
-     EVENT LISTENER: FILTER CHIPS
-  ----------------------------------------- */
-  document.querySelectorAll("[data-agenda-filter]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      document.querySelectorAll("[data-agenda-filter]").forEach((b) => {
-        b.setAttribute("aria-pressed", "false");
-      });
-      btn.setAttribute("aria-pressed", "true");
-      state.filter = btn.dataset.agendaFilter || "all";
-      state.selectedDate = null; // lepas filter tanggal
-      renderCalendar();
-      applyFilterAndSearch();
-    });
-  });
-
-  /* -----------------------------------------
-     EVENT LISTENER: SEARCH
-  ----------------------------------------- */
-  const searchForm  = document.querySelector("[data-agenda-search-form]");
-  const searchInput = document.querySelector("[data-agenda-search]");
-
-  if (searchForm) {
-    searchForm.addEventListener("submit", (e) => {
-      e.preventDefault();
-      state.query = searchInput ? searchInput.value : "";
-      state.selectedDate = null;
-      renderCalendar();
-      applyFilterAndSearch();
-    });
-  }
-
-  if (searchInput) {
-    searchInput.addEventListener("input", () => {
-      state.query = searchInput.value;
-      state.selectedDate = null;
-      renderCalendar();
-      applyFilterAndSearch();
-    });
-  }
-
-  /* -----------------------------------------
-     EVENT LISTENER: KALENDER NAVIGASI
-  ----------------------------------------- */
-  const prevBtn = document.querySelector("[data-agenda-calendar-prev]");
-  const nextBtn = document.querySelector("[data-agenda-calendar-next]");
-
-  if (prevBtn) {
-    prevBtn.addEventListener("click", () => {
-      state.calendarDate = new Date(
-        state.calendarDate.getFullYear(),
-        state.calendarDate.getMonth() - 1,
-        1
-      );
-      renderCalendar();
-    });
-  }
-
-  if (nextBtn) {
-    nextBtn.addEventListener("click", () => {
-      state.calendarDate = new Date(
-        state.calendarDate.getFullYear(),
-        state.calendarDate.getMonth() + 1,
-        1
-      );
-      renderCalendar();
-    });
-  }
-
-  /* -----------------------------------------
-     INISIALISASI
-  ----------------------------------------- */
-  renderCalendar();
-  applyFilterAndSearch();
-
-  /* -----------------------------------------
-     API PUBLIK UNTUK BACKEND
-  ----------------------------------------- */
-  window.AgendaPage = {
-    setEvents(list) {
-      state.events = Array.isArray(list) ? list : [];
-      renderCalendar();
-      applyFilterAndSearch();
-    },
-    getState() { return state; }
-  };
-})();
-</script>
-
 </body>
 </html>
