@@ -541,6 +541,174 @@
     }
 
     .app-main { min-width: 0; width: 100%; }
+
+    
+/* =========================================
+   DETAIL AGENDA — PROFESSIONAL INFORMATION
+========================================= */
+
+.agenda-detail-panel {
+  padding: 22px;
+  border: 1px solid var(--border-color, rgba(255,255,255,.12));
+  border-radius: 20px;
+  background: var(--surface-color, #17251f);
+  box-shadow: 0 12px 35px rgba(0,0,0,.12);
+}
+
+.agenda-detail-panel > h3 {
+  font-family: 'Poppins', sans-serif;
+  font-size: 1.2rem;
+  font-weight: 700;
+  line-height: 1.4;
+  margin: 0 0 20px;
+  padding-bottom: 15px;
+  border-bottom: 1px solid var(--border-color, rgba(255,255,255,.12));
+}
+
+.agenda-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 13px;
+}
+
+.agenda-info-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 13px;
+  min-width: 0;
+  padding: 16px;
+  border-radius: 14px;
+  border: 1px solid var(--border-color, rgba(255,255,255,.10));
+  background: var(--card-bg, rgba(255,255,255,.035));
+}
+
+.agenda-info-icon {
+  flex: 0 0 38px;
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  border-radius: 11px;
+  background: rgba(54,181,138,.13);
+  font-size: 18px;
+}
+
+.agenda-info-item > div {
+  min-width: 0;
+  flex: 1;
+}
+
+.agenda-info-item small {
+  display: block;
+  margin-bottom: 7px;
+  font-size: .68rem;
+  font-weight: 800;
+  letter-spacing: .08em;
+  color: var(--text-secondary, #9ca9a2);
+}
+
+.agenda-info-item strong {
+  display: block;
+  font-size: .91rem;
+  line-height: 1.65;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+  color: var(--text-primary, #fff);
+}
+
+.agenda-info-item p {
+  margin: 0;
+  font-size: .88rem;
+  line-height: 1.75;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  color: var(--text-primary, #fff);
+}
+
+.agenda-info-speaker {
+  margin-top: 13px;
+  padding-top: 11px;
+  border-top: 1px solid var(--border-color, rgba(255,255,255,.10));
+}
+
+.agenda-info-speaker span,
+.agenda-info-meta span {
+  display: block;
+  font-size: .76rem;
+  color: var(--text-secondary, #9ca9a2);
+}
+
+.agenda-info-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border-color, rgba(255,255,255,.08));
+}
+
+.agenda-info-meta:last-child {
+  border-bottom: 0;
+}
+
+.agenda-info-meta strong {
+  text-align: right;
+  font-size: .82rem;
+}
+
+.agenda-map-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 15px;
+  padding: 14px 17px;
+  border-radius: 12px;
+  background: #168b67;
+  color: #fff !important;
+  text-decoration: none;
+  text-align: center;
+  font-size: .88rem;
+  font-weight: 700;
+  transition: .2s ease;
+}
+
+.agenda-map-button:hover {
+  background: #107653;
+  transform: translateY(-1px);
+}
+
+.agenda-location-empty {
+  display: block;
+  padding: 12px;
+  margin-top: 12px;
+  border-radius: 10px;
+  background: rgba(148,163,184,.08);
+  font-size: .85rem;
+}
+
+@media (max-width: 600px) {
+  .agenda-detail-panel {
+    padding: 16px;
+    border-radius: 16px;
+  }
+
+  .agenda-detail-grid {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  .agenda-info-item {
+    padding: 14px;
+  }
+
+  .agenda-info-item strong {
+    font-size: .86rem;
+  }
+}
+
 </style>
 </head>
 
@@ -1130,21 +1298,151 @@
     }).join("");
   }
 
-  function showDetail(id) {
-    const ev = findEvent(id);
-    if (!ev) return;
-    state.selectedEvent = ev;
-    const panel = $("[data-agenda-detail]");
-    if (!panel) return;
-    panel.hidden = false;
-    const title = $("[data-agenda-detail-title]");
-    const content = $("[data-agenda-detail-content]");
-    const location = $("[data-agenda-detail-location]");
-    if (title) title.textContent = ev.title;
-    if (content) content.textContent = `${ev.description || "Tidak ada deskripsi."}${ev.speaker_name ? `\nPemateri: ${ev.speaker_name}` : ""}\n\nSumber: ${ev._sourceLabel}\nKategori: ${ev.category}\nWaktu: ${formatDate(ev.starts_at)} – ${formatDate(ev.ends_at)}\nStatus: ${statusLabel(ev.status)}`;
-    if (location) location.textContent = [ev.location_name, ev.location_address].filter(Boolean).join(" — ") || "Lokasi belum ditentukan.";
-    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  
+function showDetail(id) {
+  const ev = findEvent(id);
+  if (!ev) return;
+
+  state.selectedEvent = ev;
+
+  const panel = $("[data-agenda-detail]");
+  if (!panel) return;
+
+  panel.hidden = false;
+
+  const title = $("[data-agenda-detail-title]");
+  const content = $("[data-agenda-detail-content]");
+  const location = $("[data-agenda-detail-location]");
+
+  const safe = value => escapeHtml(value || "Belum tersedia");
+
+  const start = parseDate(ev.starts_at);
+  const end = parseDate(ev.ends_at);
+
+  const dateStart = start ? formatDateOnly(ev.starts_at) : "Belum ditentukan";
+  const dateEnd = end ? formatDateOnly(ev.ends_at) : "Belum ditentukan";
+
+  const timeStart = start
+    ? new Intl.DateTimeFormat("id-ID", {
+        timeZone: TZ,
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false
+      }).format(start) + " WIB"
+    : "Belum ditentukan";
+
+  const timeEnd = end
+    ? new Intl.DateTimeFormat("id-ID", {
+        timeZone: TZ,
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false
+      }).format(end) + " WIB"
+    : "Belum ditentukan";
+
+  const dateValue = dateStart === dateEnd
+    ? dateStart
+    : `${dateStart} – ${dateEnd}`;
+
+  const locationName = ev.location_name || "";
+  const locationAddress = ev.location_address || "";
+
+  const mapUrl = [locationName, locationAddress].find(value =>
+    /^https?:\/\/(www\.)?(maps\.app\.goo\.gl|google\.[^/]+\/maps)/i.test(value)
+  );
+
+  const locationText = [locationName, locationAddress]
+    .filter(value => value && value !== mapUrl)
+    .join(" — ");
+
+  if (title) {
+    title.textContent = ev.title || "Detail Agenda";
   }
+
+  if (content) {
+    content.innerHTML = `
+      <div class="agenda-detail-grid">
+
+        <article class="agenda-info-item agenda-info-date">
+          <span class="agenda-info-icon">📅</span>
+          <div>
+            <small>TANGGAL KEGIATAN</small>
+            <strong>${safe(dateValue)}</strong>
+          </div>
+        </article>
+
+        <article class="agenda-info-item agenda-info-time">
+          <span class="agenda-info-icon">🕒</span>
+          <div>
+            <small>WAKTU KEGIATAN</small>
+            <strong>${safe(timeStart)} – ${safe(timeEnd)}</strong>
+          </div>
+        </article>
+
+        <article class="agenda-info-item">
+          <span class="agenda-info-icon">📍</span>
+          <div>
+            <small>LOKASI KEGIATAN</small>
+            <strong>${safe(locationText || "Lokasi belum ditentukan")}</strong>
+          </div>
+        </article>
+
+        <article class="agenda-info-item">
+          <span class="agenda-info-icon">📝</span>
+          <div>
+            <small>DESKRIPSI KEGIATAN</small>
+            <p>${safe(ev.description || "Tidak ada deskripsi.")}</p>
+            ${ev.speaker_name ? `
+              <div class="agenda-info-speaker">
+                <span>Pemateri</span>
+                <strong>${safe(ev.speaker_name)}</strong>
+              </div>
+            ` : ""}
+          </div>
+        </article>
+
+        <article class="agenda-info-item">
+          <span class="agenda-info-icon">🗂️</span>
+          <div>
+            <small>INFORMASI AGENDA</small>
+            <div class="agenda-info-meta">
+              <span>Sumber</span>
+              <strong>${safe(ev._sourceLabel)}</strong>
+            </div>
+            <div class="agenda-info-meta">
+              <span>Kategori</span>
+              <strong>${safe(ev.category)}</strong>
+            </div>
+            <div class="agenda-info-meta">
+              <span>Status</span>
+              <strong>${safe(statusLabel(ev.status))}</strong>
+            </div>
+          </div>
+        </article>
+
+      </div>
+    `;
+  }
+
+  if (location) {
+    location.innerHTML = mapUrl
+      ? `<a class="agenda-map-button"
+            href="${safe(mapUrl)}"
+            target="_blank"
+            rel="noopener noreferrer">
+            📍 Buka Petunjuk Lokasi Google Maps
+         </a>`
+      : `<span class="agenda-location-empty">
+           📍 ${safe(locationText || "Petunjuk lokasi belum tersedia.")}
+         </span>`;
+  }
+
+  panel.scrollIntoView({
+    behavior: "smooth",
+    block: "nearest"
+  });
+}
+
 
   function renderAll() { renderCalendar(); renderList(); }
 
