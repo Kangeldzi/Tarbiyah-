@@ -1255,6 +1255,67 @@
     }
   }
 
+  
+function getAgendaMapUrl(ev) {
+  if (!ev) return "";
+
+  // Prioritaskan tautan Google Maps asli yang tersimpan.
+  const candidates = [
+    ev.location_name,
+    ev.location_address
+  ];
+
+  for (const value of candidates) {
+    if (!value) continue;
+
+    try {
+      const url = new URL(String(value).trim());
+
+      const host = url.hostname.toLowerCase();
+
+      if (
+        host === "maps.app.goo.gl" ||
+        host === "goo.gl" ||
+        host === "google.com" ||
+        host.endsWith(".google.com")
+      ) {
+        if (
+          host === "google.com" ||
+          host.endsWith(".google.com")
+        ) {
+          if (!url.pathname.startsWith("/maps")) continue;
+        }
+
+        return url.href;
+      }
+    } catch (_) {
+      // Bukan URL, lanjutkan pemeriksaan.
+    }
+  }
+
+  // Jika tidak ada tautan langsung, gunakan koordinat.
+  if (ev.latitude != null && ev.longitude != null) {
+    const lat = Number(ev.latitude);
+    const lng = Number(ev.longitude);
+
+    if (
+      Number.isFinite(lat) &&
+      Number.isFinite(lng) &&
+      lat >= -90 && lat <= 90 &&
+      lng >= -180 && lng <= 180
+    ) {
+      return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${lat},${lng}`)}`;
+    }
+  }
+
+  // Pilihan terakhir: pencarian berdasarkan alamat.
+  if (ev.location_address) {
+    return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(ev.location_address)}`;
+  }
+
+  return "";
+}
+
   function renderList() {
     const list = $("[data-agenda-list]");
     if (!list) return;
@@ -1274,9 +1335,7 @@
       const manager = canManage();
       const own = ev.created_by === state.user?.id;
       const editAllowed = isAdmin() || (isMentor() && own);
-      const maps = ev.latitude != null && ev.longitude != null
-        ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${ev.latitude},${ev.longitude}`)}`
-        : ev.location_address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(ev.location_address)}` : "";
+      const maps = getAgendaMapUrl(ev);
       return `<article class="agenda-card" data-event-id="${escapeHtml(ev.id)}">
         <div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start;flex-wrap:wrap">
           <div><small><strong>${escapeHtml(ev._sourceLabel)}</strong> · ${escapeHtml(ev.category)} · ${escapeHtml(statusLabel(ev.status))}</small><h3>${escapeHtml(ev.title)}</h3>${ev.speaker_name ? `<small>Pemateri: ${escapeHtml(ev.speaker_name)}</small>` : ""}</div>
@@ -1347,9 +1406,7 @@ function showDetail(id) {
   const locationName = ev.location_name || "";
   const locationAddress = ev.location_address || "";
 
-  const mapUrl = [locationName, locationAddress].find(value =>
-    /^https?:\/\/(www\.)?(maps\.app\.goo\.gl|google\.[^/]+\/maps)/i.test(value)
-  );
+  const mapUrl = getAgendaMapUrl(ev);
 
   const locationText = [locationName, locationAddress]
     .filter(value => value && value !== mapUrl)
