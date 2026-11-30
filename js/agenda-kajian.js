@@ -1181,6 +1181,45 @@
       return;
     }
 
+   
+    // =====================================================
+    // INTEGRASI JAM OPERASIONAL TARBIYAH
+    // Agenda di luar jam reguler tetap diperbolehkan.
+    // Pengaturan dibaca dari Supabase melalui helper.
+    // =====================================================
+
+    let operationCheck = null;
+
+    const operationSettings =
+      window.TARBIYAH_OPERATION_SETTINGS;
+
+    if (operationSettings) {
+      try {
+        await operationSettings.load();
+
+        operationCheck = operationSettings.checkAgenda(
+          startsAt,
+          endsAt
+        );
+
+        if (operationCheck.outsideOperatingHours) {
+          console.info(
+            "[TARBIYAH Agenda] Agenda khusus di luar jam reguler:",
+            operationCheck
+          );
+        }
+      } catch (operationError) {
+        console.warn(
+          "[TARBIYAH Agenda] Pengaturan jam operasional gagal dibaca:",
+          operationError
+        );
+      }
+    } else {
+      console.warn(
+        "[TARBIYAH Agenda] Helper jam operasional belum tersedia."
+      );
+    }
+
     const payload = {
       title,
       description:
@@ -1225,12 +1264,20 @@
 
       resetForm();
 
-      showNotice(
-        editing
-          ? "Agenda kajian berhasil diperbarui."
-          : "Agenda kajian berhasil ditambahkan.",
-        "success"
-      );
+      const successMessage = editing
+  ? "Agenda kajian berhasil diperbarui."
+  : "Agenda kajian berhasil ditambahkan.";
+
+const finalMessage =
+  operationCheck?.outsideOperatingHours
+    ? successMessage +
+      " Catatan: Agenda ini berada di luar jam operasional reguler, tetapi tetap diperbolehkan."
+    : successMessage;
+
+showNotice(
+  finalMessage,
+  "success"
+);
 
       state.view = "published";
 
