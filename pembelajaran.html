@@ -25,6 +25,18 @@
   <link rel="stylesheet" href="./css/module-shell.css">
   <link rel="stylesheet" href="./css/page-navigation.css"> 
 
+  ‎<!-- TARBIYAH - TEMPORARY DEBUG CONSOLE -->
+‎<script src="https://cdn.jsdelivr.net/npm/eruda"></script>
+‎<script>
+‎  if (window.eruda) {
+‎    window.eruda.init();
+‎    console.log("TARBIYAH ERUDA CONSOLE READY");
+‎    console.log("Supabase tersedia:", !!window.tarbiyahSupabase);
+‎    console.log("Auth tersedia:", !!window.TARBIYAH_AUTH);
+‎  }
+‎</script>
+‎<!-- END TEMPORARY DEBUG CONSOLE -->
+  
   <style>
     /* =========================================
        HEADER & UI (IDENTIK DENGAN PROFIL-ANGGOTA)
@@ -719,19 +731,6 @@
       getState() { return state; }
     };
   })();
-  </script>
-
-  ‎<!-- TARBIYAH - TEMPORARY DEBUG CONSOLE -->
-‎<script src="https://cdn.jsdelivr.net/npm/eruda"></script>
-‎<script>
-‎  if (window.eruda) {
-‎    window.eruda.init();
-‎    console.log("TARBIYAH ERUDA CONSOLE READY");
-‎    console.log("Supabase tersedia:", !!window.tarbiyahSupabase);
-‎    console.log("Auth tersedia:", !!window.TARBIYAH_AUTH);
-‎  }
-‎</script>
-‎<!-- END TEMPORARY DEBUG CONSOLE -->
-  
+  </script> 
 </body>
 </html>
