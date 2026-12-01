@@ -1,4 +1,3 @@
-
 /**
  * TARBIYAH — PEMBELAJARAN
  * Versi 2.0.0
@@ -303,7 +302,99 @@
           max-height:100%;
           border-radius:0;
         }
-      }
+
+/* =====================================
+   TARBIYAH ARTICLE VIEWER - READABILITY
+===================================== */
+
+#tlViewer .tl-article {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 900px;
+  margin: 0 auto;
+  padding: clamp(22px, 5vw, 42px);
+  background: #ffffff;
+  color: #26332e;
+  border-radius: 22px;
+  line-height: 1.85;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+
+#tlViewer .tl-article-title {
+  margin: 0 0 20px;
+  padding: 0;
+  color: #123d2e !important;
+  font-size: clamp(24px, 5vw, 34px);
+  font-weight: 800;
+  line-height: 1.3;
+  letter-spacing: -0.5px;
+  opacity: 1 !important;
+}
+
+#tlViewer .tl-article-description {
+  margin: 0 0 28px;
+  padding: 0;
+  color: #64748b !important;
+  font-size: clamp(15px, 3.8vw, 19px);
+  font-weight: 500;
+  line-height: 1.7;
+  opacity: 1 !important;
+}
+
+#tlViewer .tl-article-body {
+  color: #26332e !important;
+  font-size: clamp(16px, 4vw, 20px);
+  font-weight: 400;
+  line-height: 1.9;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  opacity: 1 !important;
+}
+
+#tlViewer .tl-article-body p {
+  margin: 0 0 18px;
+  color: #26332e !important;
+}
+
+#tlViewer .tl-article-body h1,
+#tlViewer .tl-article-body h2,
+#tlViewer .tl-article-body h3 {
+  color: #123d2e !important;
+  line-height: 1.4;
+  margin: 24px 0 12px;
+}
+
+#tlViewer .tl-article-body ul,
+#tlViewer .tl-article-body ol {
+  padding-left: 25px;
+  margin: 12px 0 20px;
+}
+
+#tlViewer .tl-article-body li {
+  margin-bottom: 8px;
+}
+
+#tlViewer .tl-article-body strong {
+  color: #123d2e;
+  font-weight: 800;
+}
+
+@media (max-width: 480px) {
+  #tlViewer .tl-article {
+    padding: 22px 20px;
+    border-radius: 18px;
+  }
+
+  #tlViewer .tl-article-title {
+    margin-bottom: 16px;
+  }
+
+  #tlViewer .tl-article-description {
+    margin-bottom: 22px;
+  }
+}
+      
     `;
 
     document.head.appendChild(style);
@@ -506,12 +597,21 @@
 
       if (type === "article") {
         content.innerHTML = `
-          <article style="max-width:800px;margin:auto;padding:20px;
-            background:white;color:#26332e;border-radius:12px;line-height:1.8">
-            <h2>${escapeHTML(material.title)}</h2>
-            <p>${escapeHTML(material.description || "")}</p>
-            <div>${escapeHTML(material.content || "Belum ada isi materi.")}</div>
-          </article>
+          <article class="tl-article">
+          <h2 class="tl-article-title">
+           ${escapeHTML(material.title || "Materi Pembelajaran")}
+          </h2>
+
+           ${
+            material.description
+            ? `<p class="tl-article-description">${escapeHTML(material.description)}</p>`
+            : ""
+       }
+
+       <div class="tl-article-body">
+       ${escapeHTML(material.content || "Belum ada isi materi.")}
+       </div>
+       </article>
         `;
         return;
       }
