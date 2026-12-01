@@ -334,11 +334,107 @@
         color:#16834a;
       }
 
+      .tl-editor {
+        border:1px solid var(--border-color, #d7e2df);
+        border-radius:12px;
+        overflow:hidden;
+        background:var(--input-bg, #fff);
+      }
+
+      .tl-editor-toolbar {
+        display:flex;
+        flex-wrap:wrap;
+        gap:6px;
+        padding:9px;
+        border-bottom:1px solid var(--border-color, #d7e2df);
+        background:rgba(38,122,120,.07);
+      }
+
+      .tl-editor-toolbar button {
+        min-width:34px;
+        min-height:34px;
+        padding:7px 10px;
+        border:1px solid var(--border-color, #d7e2df);
+        border-radius:7px;
+        background:var(--card-bg, #fff);
+        color:var(--text-color, #183b37);
+      }
+
+      .tl-editor-toolbar button:hover {
+        background:#267a78;
+        color:#fff;
+      }
+
+      .tl-editor-toolbar button strong,
+      .tl-editor-toolbar button em {
+        pointer-events:none;
+      }
+
+      .tl-editor-content {
+        min-height:260px;
+        padding:18px;
+        outline:none;
+        line-height:1.8;
+        color:var(--text-color, #183b37);
+        overflow-wrap:anywhere;
+      }
+
+      .tl-editor-content:empty::before {
+        content:attr(data-placeholder);
+        color:#899995;
+        pointer-events:none;
+      }
+
+      .tl-editor-content h1,
+      .tl-editor-content h2,
+      .tl-editor-content h3 {
+        line-height:1.35;
+        margin:1.2em 0 .55em;
+      }
+
+      .tl-editor-content blockquote {
+        margin:18px 0;
+        padding:12px 16px;
+        border-left:4px solid #267a78;
+        background:rgba(38,122,120,.08);
+        border-radius:0 9px 9px 0;
+      }
+
+      .tl-editor-content img {
+        display:block;
+        max-width:100%;
+        height:auto;
+        margin:16px auto;
+        border-radius:10px;
+      }
+
+      .tl-editor-content a {
+        color:#267a78;
+        text-decoration:underline;
+      }
+
+      .tl-editor-content hr {
+        margin:24px 0;
+        border:0;
+        border-top:1px solid var(--border-color, #d7e2df);
+      }
+
+      .tl-editor-hint {
+        padding:8px 12px;
+        border-top:1px solid var(--border-color, #d7e2df);
+        font-size:11px;
+        opacity:.7;
+      }
+
       @media(max-width:600px) {
         .tl-admin { padding:15px; }
         .tl-admin-item { align-items:flex-start; }
         .tl-admin-item-actions { width:100%; }
+        .tl-editor-content { min-height:220px; padding:13px; }
+        .tl-editor-toolbar { gap:5px; }
+        .tl-editor-toolbar button { min-width:32px; padding:6px 8px; }
       }
+      
     `;
 
     document.head.appendChild(style);
@@ -611,6 +707,202 @@
       });
   }
 
+    /* =========================================================
+     RICH TEXT EDITOR — ARTICLE CONTENT
+     ========================================================= */
+
+  const ALLOWED_EDITOR_TAGS = new Set([
+    "P", "BR", "H1", "H2", "H3",
+    "STRONG", "B", "EM", "I", "U",
+    "UL", "OL", "LI",
+    "BLOCKQUOTE", "A", "IMG", "HR",
+    "DIV"
+  ]);
+
+  function sanitizeRichHTML(html) {
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(
+      String(html || ""),
+      "text/html"
+    );
+
+    function cleanNode(node) {
+      [...node.childNodes].forEach(child => {
+        if (child.nodeType === Node.COMMENT_NODE) {
+          child.remove();
+          return;
+        }
+
+        if (child.nodeType !== Node.ELEMENT_NODE) return;
+
+        if (!ALLOWED_EDITOR_TAGS.has(child.tagName)) {
+          cleanNode(child);
+
+          while (child.firstChild) {
+            child.parentNode.insertBefore(
+              child.firstChild,
+              child
+            );
+          }
+
+          child.remove();
+          return;
+        }
+
+        [...child.attributes].forEach(attribute => {
+          const name = attribute.name.toLowerCase();
+
+          if (
+            child.tagName === "A" &&
+            ["href", "title"].includes(name)
+          ) return;
+
+          if (
+            child.tagName === "IMG" &&
+            ["src", "alt", "title"].includes(name)
+          ) return;
+
+          child.removeAttribute(attribute.name);
+        });
+
+        if (child.tagName === "A") {
+          const href = child.getAttribute("href") || "";
+
+          try {
+            const url = new URL(href, window.location.origin);
+
+            if (
+              !["http:", "https:", "mailto:"].includes(url.protocol)
+            ) {
+              child.removeAttribute("href");
+            } else {
+              child.setAttribute("rel", "noopener noreferrer");
+              child.setAttribute("target", "_blank");
+            }
+          } catch {
+            child.removeAttribute("href");
+          }
+        }
+
+        if (child.tagName === "IMG") {
+          const src = child.getAttribute("src") || "";
+
+          try {
+            const url = new URL(src, window.location.origin);
+
+            if (!["http:", "https:"].includes(url.protocol)) {
+              child.remove();
+              return;
+            }
+
+            child.setAttribute("loading", "lazy");
+            child.setAttribute("referrerpolicy", "no-referrer");
+          } catch {
+            child.remove();
+            return;
+          }
+        }
+
+        cleanNode(child);
+      });
+    }
+
+    cleanNode(doc.body);
+
+    return doc.body.innerHTML;
+  }
+
+  function bindRichEditor(form) {
+    const editor = form.querySelector("[data-rich-editor]");
+    const hiddenInput = form.querySelector('[name="content"]');
+
+    if (!editor || !hiddenInput) return;
+
+    const toolbar = form.querySelector("[data-editor-toolbar]");
+
+    editor.innerHTML = sanitizeRichHTML(editor.innerHTML);
+    hiddenInput.value = editor.innerHTML;
+
+    editor.addEventListener("input", () => {
+      hiddenInput.value = editor.innerHTML;
+    });
+
+    toolbar?.addEventListener("mousedown", event => {
+      if (event.target.closest("button")) {
+        event.preventDefault();
+      }
+    });
+
+    toolbar?.addEventListener("click", event => {
+      const button = event.target.closest("[data-editor-command]");
+      if (!button) return;
+
+      const command = button.dataset.editorCommand;
+
+      editor.focus();
+
+      if (command === "image") {
+        const url = prompt("Masukkan URL gambar (https://):");
+
+        if (!url) return;
+
+        try {
+          const parsed = new URL(url);
+
+          if (!["http:", "https:"].includes(parsed.protocol)) {
+            throw new Error("URL gambar harus menggunakan HTTPS atau HTTP.");
+          }
+
+          document.execCommand(
+            "insertHTML",
+            false,
+            `<img src="${escapeHTML(parsed.href)}" alt="Ilustrasi artikel">`
+          );
+        } catch (error) {
+          alert(error.message || "URL gambar tidak valid.");
+        }
+      } else if (command === "link") {
+        const url = prompt("Masukkan alamat tautan:");
+
+        if (!url) return;
+
+        try {
+          const parsed = new URL(url);
+
+          if (!["http:", "https:", "mailto:"].includes(parsed.protocol)) {
+            throw new Error("Jenis tautan tidak diizinkan.");
+          }
+
+          document.execCommand("createLink", false, parsed.href);
+        } catch (error) {
+          alert(error.message || "Alamat tautan tidak valid.");
+        }
+      } else if (command === "heading") {
+        document.execCommand("formatBlock", false, "H2");
+      } else if (command === "subheading") {
+        document.execCommand("formatBlock", false, "H3");
+      } else if (command === "paragraph") {
+        document.execCommand("formatBlock", false, "P");
+      } else if (command === "quote") {
+        document.execCommand("formatBlock", false, "BLOCKQUOTE");
+      } else if (command === "separator") {
+        document.execCommand("insertHorizontalRule", false, null);
+      } else {
+        document.execCommand(command, false, null);
+      }
+
+      hiddenInput.value = editor.innerHTML;
+      editor.focus();
+    });
+
+    editor.addEventListener("paste", () => {
+      setTimeout(() => {
+        editor.innerHTML = sanitizeRichHTML(editor.innerHTML);
+        hiddenInput.value = editor.innerHTML;
+      }, 0);
+    });
+  }
+   
   function openMaterialForm(item = null) {
     if (!programs.length) {
       alert("Buat program pembelajaran terlebih dahulu.");
@@ -669,10 +961,76 @@
           </select>
         </div>
 
-        <div class="tl-admin-field">
-          <label>Konten Materi</label>
-          <textarea name="content"
-            placeholder="Isi materi atau keterangan...">${escapeHTML(item?.content || "")}</textarea>
+                <div class="tl-admin-field">
+          <label>Isi Artikel / Konten Materi</label>
+
+          <div class="tl-editor">
+
+            <div class="tl-editor-toolbar" data-editor-toolbar>
+              <button type="button" data-editor-command="bold" title="Tebal">
+                <strong>B</strong>
+              </button>
+
+              <button type="button" data-editor-command="italic" title="Miring">
+                <em>I</em>
+              </button>
+
+              <button type="button" data-editor-command="underline" title="Garis bawah">
+                <u>U</u>
+              </button>
+
+              <button type="button" data-editor-command="heading" title="Judul bagian">
+                H2
+              </button>
+
+              <button type="button" data-editor-command="subheading" title="Subjudul">
+                H3
+              </button>
+
+              <button type="button" data-editor-command="paragraph" title="Paragraf">
+                P
+              </button>
+
+              <button type="button" data-editor-command="insertUnorderedList" title="Bullet list">
+                • List
+              </button>
+
+              <button type="button" data-editor-command="insertOrderedList" title="Numbered list">
+                1. List
+              </button>
+
+              <button type="button" data-editor-command="quote" title="Kutipan">
+                ❝
+              </button>
+
+              <button type="button" data-editor-command="link" title="Tambah tautan">
+                🔗
+              </button>
+
+              <button type="button" data-editor-command="image" title="Tambah gambar">
+                🖼️
+              </button>
+
+              <button type="button" data-editor-command="separator" title="Pemisah">
+                —
+              </button>
+            </div>
+
+            <div
+              class="tl-editor-content"
+              data-rich-editor
+              contenteditable="true"
+              role="textbox"
+              aria-multiline="true"
+              data-placeholder="Mulai menulis artikel pembelajaran di sini...">${sanitizeRichHTML(item?.content || "")}</div>
+
+            <textarea name="content" hidden></textarea>
+
+            <div class="tl-editor-hint">
+              Gunakan toolbar untuk mengatur format artikel.
+            </div>
+
+          </div>
         </div>
 
         <div class="tl-admin-field">
@@ -706,11 +1064,25 @@
       </form>`
     );
 
+    const materialForm = document.getElementById("tlMaterialForm");
+
+    if (materialForm) {
+      bindRichEditor(materialForm);
+    }
+     
     document.getElementById("tlMaterialForm")
       ?.addEventListener("submit", async event => {
         event.preventDefault();
 
         const form = event.currentTarget;
+
+        const editor = form.querySelector("[data-rich-editor]");
+        const contentInput = form.querySelector('[name="content"]');
+
+        if (editor && contentInput) {
+          contentInput.value = sanitizeRichHTML(editor.innerHTML);
+        }
+
         const values = Object.fromEntries(new FormData(form));
 
         const payload = {
