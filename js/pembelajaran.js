@@ -303,95 +303,347 @@
           border-radius:0;
         }
 
-/* =====================================
-   TARBIYAH ARTICLE VIEWER - READABILITY
-===================================== */
+/* ==========================================
+   TARBIYAH EDITORIAL READER v2.1.0
+========================================== */
 
 #tlViewer .tl-article {
-  box-sizing: border-box;
+  --tl-emerald: #174b38;
+  --tl-deep: #103629;
+  --tl-gold: #d5b66f;
+  --tl-ink: #263b32;
+  --tl-muted: #64766d;
+  --tl-paper: #ffffff;
+  --tl-sage: #eff5f0;
+
   width: 100%;
-  max-width: 900px;
+  max-width: 920px;
   margin: 0 auto;
-  padding: clamp(22px, 5vw, 42px);
-  background: #ffffff;
-  color: #26332e;
+  overflow: hidden;
   border-radius: 22px;
-  line-height: 1.85;
-  overflow-wrap: anywhere;
+  background: var(--tl-paper);
+  color: var(--tl-ink);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, .08);
   text-align: left;
+  box-sizing: border-box;
+}
+
+/* HERO HEADER */
+
+#tlViewer .tl-article-hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding: clamp(28px, 6vw, 54px);
+  background:
+    radial-gradient(
+      circle at 85% 15%,
+      rgba(210, 185, 116, .20),
+      transparent 35%
+    ),
+    linear-gradient(135deg, #174b38 0%, #103629 65%, #0b2921 100%);
+  color: #ffffff;
+}
+
+#tlViewer .tl-hero-pattern {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  opacity: .13;
+  background-image:
+    repeating-linear-gradient(
+      45deg,
+      transparent 0,
+      transparent 23px,
+      rgba(255,255,255,.22) 24px,
+      transparent 25px
+    ),
+    repeating-linear-gradient(
+      -45deg,
+      transparent 0,
+      transparent 23px,
+      rgba(255,255,255,.14) 24px,
+      transparent 25px
+    );
+  mask-image: linear-gradient(135deg, black, transparent 85%);
+}
+
+#tlViewer .tl-article-hero-content {
+  position: relative;
+  z-index: 1;
+}
+
+#tlViewer .tl-article-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 24px;
+}
+
+#tlViewer .tl-category {
+  display: inline-flex;
+  align-items: center;
+  padding: 7px 13px;
+  border: 1px solid rgba(221, 195, 128, .65);
+  border-radius: 30px;
+  background: rgba(213, 182, 111, .13);
+  color: #f0d99f;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 1.5px;
+}
+
+#tlViewer .tl-reading-time {
+  color: rgba(255,255,255,.76);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+#tlViewer .tl-clock-icon {
+  margin-right: 4px;
+  color: #e5ca8c;
+  font-size: 17px;
 }
 
 #tlViewer .tl-article-title {
-  margin: 0 0 20px;
+  max-width: 760px;
+  margin: 0;
   padding: 0;
-  color: #123d2e !important;
-  font-size: clamp(24px, 5vw, 34px);
-  font-weight: 800;
-  line-height: 1.3;
-  letter-spacing: -0.5px;
+  color: #ffffff !important;
+  font-size: clamp(28px, 6vw, 46px);
+  font-weight: 850;
+  line-height: 1.2;
+  letter-spacing: -1px;
   opacity: 1 !important;
+  text-shadow: 0 3px 18px rgba(0,0,0,.16);
 }
 
-#tlViewer .tl-article-description {
-  margin: 0 0 28px;
-  padding: 0;
-  color: #64748b !important;
-  font-size: clamp(15px, 3.8vw, 19px);
-  font-weight: 500;
-  line-height: 1.7;
-  opacity: 1 !important;
+#tlViewer .tl-title-decoration {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 25px;
 }
+
+#tlViewer .tl-title-decoration span {
+  display: block;
+  height: 3px;
+  width: 27px;
+  border-radius: 5px;
+  background: var(--tl-gold);
+}
+
+#tlViewer .tl-title-decoration span:nth-child(2) {
+  width: 9px;
+  opacity: .65;
+}
+
+#tlViewer .tl-title-decoration span:nth-child(3) {
+  width: 5px;
+  opacity: .4;
+}
+
+/* ARTICLE CONTENT */
+
+#tlViewer .tl-article-inner {
+  padding: clamp(22px, 5vw, 48px);
+}
+
+#tlViewer .tl-article-intro {
+  position: relative;
+  padding: 23px 24px;
+  border: 1px solid #dce9df;
+  border-left: 4px solid #31805b;
+  border-radius: 5px 16px 16px 5px;
+  background:
+    radial-gradient(
+      circle at 100% 0,
+      rgba(49,128,91,.09),
+      transparent 45%
+    ),
+    linear-gradient(135deg, #f3f8f3, #eaf2eb);
+}
+
+#tlViewer .tl-intro-label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 12px;
+  color: #286347;
+  font-size: 10px;
+  font-weight: 850;
+  letter-spacing: 1.6px;
+}
+
+#tlViewer .tl-intro-mark {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #c3a45f;
+  box-shadow: 0 0 0 4px rgba(195,164,95,.15);
+}
+
+#tlViewer .tl-article-intro p {
+  margin: 0;
+  color: #536b5e !important;
+  font-size: clamp(15px, 3.8vw, 18px);
+  font-weight: 500;
+  line-height: 1.8;
+}
+
+/* DIVIDER */
+
+#tlViewer .tl-article-divider {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  margin: 32px 0;
+}
+
+#tlViewer .tl-article-divider > span {
+  height: 1px;
+  flex: 1;
+  background: linear-gradient(90deg, transparent, #d8e4da);
+}
+
+#tlViewer .tl-article-divider > span:last-child {
+  background: linear-gradient(90deg, #d8e4da, transparent);
+}
+
+#tlViewer .tl-divider-symbol {
+  color: #c3a45f;
+  font-size: 15px;
+}
+
+/* BODY TYPOGRAPHY */
 
 #tlViewer .tl-article-body {
-  color: #26332e !important;
-  font-size: clamp(16px, 4vw, 20px);
+  color: #34473d !important;
+  font-family: inherit;
+  font-size: clamp(16px, 4vw, 19px);
   font-weight: 400;
-  line-height: 1.9;
+  line-height: 1.95;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   opacity: 1 !important;
 }
 
-#tlViewer .tl-article-body p {
-  margin: 0 0 18px;
-  color: #26332e !important;
+#tlViewer .tl-article-body::first-letter {
+  color: #23714d;
+  font-size: 2.8em;
+  font-weight: 800;
+  line-height: .9;
+  float: left;
+  padding: 7px 9px 0 0;
+}
+
+#tlViewer .tl-article-body strong {
+  color: #17613f;
+  font-weight: 800;
 }
 
 #tlViewer .tl-article-body h1,
 #tlViewer .tl-article-body h2,
 #tlViewer .tl-article-body h3 {
-  color: #123d2e !important;
+  margin: 30px 0 14px;
+  background: linear-gradient(90deg, #174b38, #47966b);
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent !important;
+  font-weight: 850;
   line-height: 1.4;
-  margin: 24px 0 12px;
 }
 
 #tlViewer .tl-article-body ul,
 #tlViewer .tl-article-body ol {
-  padding-left: 25px;
-  margin: 12px 0 20px;
+  padding-left: 26px;
+  margin: 18px 0 24px;
 }
 
 #tlViewer .tl-article-body li {
-  margin-bottom: 8px;
+  margin-bottom: 10px;
+  padding-left: 5px;
 }
 
-#tlViewer .tl-article-body strong {
-  color: #123d2e;
-  font-weight: 800;
+#tlViewer .tl-article-body blockquote {
+  margin: 25px 0;
+  padding: 18px 22px;
+  border-left: 4px solid #c3a45f;
+  border-radius: 0 12px 12px 0;
+  background: #f4f7f3;
+  color: #315a45;
+  font-style: italic;
 }
+
+/* FOOTER */
+
+#tlViewer .tl-article-footer {
+  margin-top: 48px;
+  padding: 28px 12px 10px;
+  text-align: center;
+}
+
+#tlViewer .tl-footer-line {
+  width: 65px;
+  height: 2px;
+  margin: 0 auto 17px;
+  background: linear-gradient(90deg, transparent, #c3a45f, transparent);
+}
+
+#tlViewer .tl-footer-symbol {
+  color: #b99a58;
+  font-size: 20px;
+}
+
+#tlViewer .tl-article-footer p {
+  margin: 9px 0;
+  color: #536b5e;
+  font-size: 14px;
+  font-style: italic;
+}
+
+#tlViewer .tl-article-footer > span {
+  color: #8a9b90;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 1.6px;
+}
+
+/* MOBILE */
 
 @media (max-width: 480px) {
   #tlViewer .tl-article {
-    padding: 22px 20px;
-    border-radius: 18px;
+    border-radius: 17px;
+  }
+
+  #tlViewer .tl-article-hero {
+    padding: 30px 23px 34px;
+  }
+
+  #tlViewer .tl-article-meta {
+    gap: 9px;
+    margin-bottom: 20px;
   }
 
   #tlViewer .tl-article-title {
-    margin-bottom: 16px;
+    letter-spacing: -.6px;
   }
 
-  #tlViewer .tl-article-description {
-    margin-bottom: 22px;
+  #tlViewer .tl-article-inner {
+    padding: 23px 19px;
+  }
+
+  #tlViewer .tl-article-intro {
+    padding: 19px 17px;
+  }
+
+  #tlViewer .tl-article-divider {
+    margin: 25px 0;
+  }
+
+  #tlViewer .tl-article-footer {
+    margin-top: 35px;
   }
 }
       
@@ -595,26 +847,89 @@
       const ext = extensionOf(path);
       const safeUrl = url ? escapeHTML(url) : "";
 
-      if (type === "article") {
-        content.innerHTML = `
-          <article class="tl-article">
-          <h2 class="tl-article-title">
-           ${escapeHTML(material.title || "Materi Pembelajaran")}
-          </h2>
+      
+if (type === "article") {
+  const categoryNames = {
+    akidah: "AKIDAH",
+    ibadah: "IBADAH",
+    quran: "AL-QURAN",
+    hadis: "HADIS",
+    akhlak: "AKHLAK",
+    sejarah: "SEJARAH",
+    umum: "PENGETAHUAN ISLAM"
+  };
 
-           ${
-            material.description
-            ? `<p class="tl-article-description">${escapeHTML(material.description)}</p>`
+  const categoryLabel =
+    categoryNames[String(material.category || "").toLowerCase()] ||
+    "MATERI PEMBELAJARAN";
+
+  const articleText = material.content || "Belum ada isi materi.";
+  const wordCount = articleText.trim().split(/\s+/).filter(Boolean).length;
+  const readingTime = Math.max(1, Math.ceil(wordCount / 200));
+
+  content.innerHTML = `
+    <article class="tl-article">
+
+      <header class="tl-article-hero">
+        <div class="tl-hero-pattern"></div>
+
+        <div class="tl-article-hero-content">
+          <div class="tl-article-meta">
+            <span class="tl-category">${escapeHTML(categoryLabel)}</span>
+            <span class="tl-reading-time">
+              <span class="tl-clock-icon">◷</span>
+              ${readingTime} menit membaca
+            </span>
+          </div>
+
+          <h1 class="tl-article-title">
+            ${escapeHTML(material.title || "Materi Pembelajaran")}
+          </h1>
+
+          <div class="tl-title-decoration">
+            <span></span><span></span><span></span>
+          </div>
+        </div>
+      </header>
+
+      <div class="tl-article-inner">
+
+        ${
+          material.description
+            ? `
+              <section class="tl-article-intro">
+                <div class="tl-intro-label">
+                  <span class="tl-intro-mark"></span>
+                  PENGANTAR MATERI
+                </div>
+                <p>${escapeHTML(material.description)}</p>
+              </section>
+            `
             : ""
-       }
+        }
 
-       <div class="tl-article-body">
-       ${escapeHTML(material.content || "Belum ada isi materi.")}
-       </div>
-       </article>
-        `;
-        return;
-      }
+        <div class="tl-article-divider">
+          <span></span>
+          <span class="tl-divider-symbol">✦</span>
+          <span></span>
+        </div>
+
+        <section class="tl-article-body">
+          ${escapeHTML(articleText)}
+        </section>
+
+        <footer class="tl-article-footer">
+          <div class="tl-footer-line"></div>
+          <div class="tl-footer-symbol">✦</div>
+          <p>Semoga ilmu ini bermanfaat dan menjadi amal kebaikan.</p>
+          <span>TARBIYAH — Pembelajaran Muslim</span>
+        </footer>
+
+      </div>
+    </article>
+  `;
+  return;
+}
 
       if (type === "pdf" || ext === "pdf") {
         content.innerHTML = `
