@@ -670,16 +670,36 @@
         materialsEl.innerHTML = `<div class="learning-empty"><span class="learning-empty-icon">📚</span>Belum ada materi yang cocok.</div>`;
         return;
       }
-      materialsEl.innerHTML = list.map((m) => `
-        <article class="learning-card">
-          <div class="learning-card-icon">${categoryIcon(m.category)}</div>
-          <div class="learning-card-body">
-            <h3>${escapeHtml(m.title || "Materi Kajian")}</h3>
-            <p>${escapeHtml(m.description || "")}</p>
-          </div>
-        </article>
-      `).join("");
-    }
+      
+materialsEl.innerHTML = list.map((m) => `
+  <article class="learning-card">
+    <div class="learning-card-icon">${categoryIcon(m.category)}</div>
+    <div class="learning-card-body">
+      <h3>${escapeHtml(m.title || "Materi Kajian")}</h3>
+      <p>${escapeHtml(m.description || "")}</p>
+      <button
+        type="button"
+        class="tl-open-material"
+        data-open-material="${escapeHtml(m.id)}">
+        📖 Buka Materi
+      </button>
+    </div>
+  </article>
+`).join("");
+}
+  
+document.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-open-material]");
+  if (!button) return;
+
+  const id = button.dataset.openMaterial;
+
+  if (window.TARBIYAH_LEARNING?.openMaterial) {
+    window.TARBIYAH_LEARNING.openMaterial(id);
+  } else {
+    alert("Penampil materi belum siap. Silakan muat ulang halaman.");
+  }
+});
 
     function applyAll() {
       applyCategoryFilter();
