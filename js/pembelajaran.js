@@ -35,6 +35,139 @@
     })[char]);
   }
 
+  
+/* =========================================
+   RICH TEXT ARTICLE SANITIZER
+   Mengamankan HTML artikel sebelum ditampilkan
+========================================= */
+
+function sanitizeArticleHTML(html) {
+  const allowedTags = new Set([
+    "P", "BR",
+    "H1", "H2", "H3",
+    "STRONG", "B", "EM", "I", "U",
+    "UL", "OL", "LI",
+    "BLOCKQUOTE",
+    "A", "IMG",
+    "HR", "DIV", "SPAN"
+  ]);
+
+  const parser = new DOMParser();
+  const parsed = parser.parseFromString(
+    String(html || ""),
+    "text/html"
+  );
+
+  function cleanNode(parent) {
+    [...parent.childNodes].forEach(node => {
+      if (node.nodeType !== Node.ELEMENT_NODE) return;
+
+      const tag = node.tagName;
+
+      // Elemen berbahaya dibuang seluruhnya.
+      if ([
+        "SCRIPT", "STYLE", "IFRAME",
+        "OBJECT", "EMBED", "FORM",
+        "INPUT", "BUTTON", "SVG",
+        "MATH", "TEMPLATE"
+      ].includes(tag)) {
+        node.remove();
+        return;
+      }
+
+      // Tag yang tidak diizinkan dibuka isinya,
+      // tetapi tag pembungkusnya dihapus.
+      if (!allowedTags.has(tag)) {
+        cleanNode(node);
+        node.replaceWith(...node.childNodes);
+        return;
+      }
+
+      // Hapus semua atribut bawaan.
+      [...node.attributes].forEach(attr => {
+        node.removeAttribute(attr.name);
+      });
+
+      if (tag === "A") {
+        const original = node.getAttribute("href");
+        // Atribut sudah dibersihkan; ambil dari parsing
+        // dilakukan sebelum penghapusan pada blok khusus di bawah.
+      }
+
+      cleanNode(node);
+    });
+  }
+
+  // Sanitasi atribut dan elemen dengan mempertahankan URL aman.
+  function sanitizeElement(parent) {
+    [...parent.children].forEach(node => {
+      const tag = node.tagName;
+
+      if ([
+        "SCRIPT", "STYLE", "IFRAME",
+        "OBJECT", "EMBED", "FORM",
+        "INPUT", "BUTTON", "SVG",
+        "MATH", "TEMPLATE"
+      ].includes(tag)) {
+        node.remove();
+        return;
+      }
+
+      if (!allowedTags.has(tag)) {
+        sanitizeElement(node);
+        node.replaceWith(...node.childNodes);
+        return;
+      }
+
+      const href = tag === "A" ? node.getAttribute("href") : null;
+      const src = tag === "IMG" ? node.getAttribute("src") : null;
+      const alt = tag === "IMG" ? node.getAttribute("alt") : null;
+      const title = node.getAttribute("title");
+
+      [...node.attributes].forEach(attr => {
+        node.removeAttribute(attr.name);
+      });
+
+      if (tag === "A" && href) {
+        try {
+          const parsedURL = new URL(href, document.baseURI);
+
+          if (["http:", "https:", "mailto:"].includes(parsedURL.protocol)) {
+            node.setAttribute("href", parsedURL.href);
+
+            if (["http:", "https:"].includes(parsedURL.protocol)) {
+              node.setAttribute("target", "_blank");
+              node.setAttribute("rel", "noopener noreferrer");
+            }
+          }
+        } catch (_) {}
+      }
+
+      if (tag === "IMG" && src) {
+        try {
+          const parsedURL = new URL(src, document.baseURI);
+
+          if (["http:", "https:"].includes(parsedURL.protocol)) {
+            node.setAttribute("src", parsedURL.href);
+            node.setAttribute("loading", "lazy");
+            node.setAttribute("referrerpolicy", "no-referrer");
+          }
+        } catch (_) {}
+
+        if (alt) node.setAttribute("alt", alt);
+      }
+
+      if (title) node.setAttribute("title", title);
+
+      sanitizeElement(node);
+    });
+  }
+
+  sanitizeElement(parsed.body);
+
+  return parsed.body.innerHTML;
+}
+
   async function waitForClient() {
     const started = Date.now();
 
@@ -576,6 +709,43 @@
   font-style: italic;
 }
 
+#tlViewer .tl-article-body p {
+  margin: 0 0 18px;
+}
+
+#tlViewer .tl-article-body a {
+  color: #23714d;
+  font-weight: 700;
+  text-decoration: underline;
+  overflow-wrap: anywhere;
+}
+
+#tlViewer .tl-article-body img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 22px auto;
+  border-radius: 12px;
+}
+
+#tlViewer .tl-article-body hr {
+  margin: 28px 0;
+  border: 0;
+  border-top: 1px solid #dce8df;
+}
+
+#tlViewer .tl-article-body h1 {
+  font-size: 1.7em;
+}
+
+#tlViewer .tl-article-body h2 {
+  font-size: 1.45em;
+}
+
+#tlViewer .tl-article-body h3 {
+  font-size: 1.2em;
+}
+
 /* FOOTER */
 
 #tlViewer .tl-article-footer {
@@ -863,10 +1033,21 @@ if (type === "article") {
     categoryNames[String(material.category || "").toLowerCase()] ||
     "MATERI PEMBELAJARAN";
 
-  const articleText = material.content || "Belum ada isi materi.";
-  const wordCount = articleText.trim().split(/\s+/).filter(Boolean).length;
-  const readingTime = Math.max(1, Math.ceil(wordCount / 200));
+  const articleHTML = sanitizeArticleHTML(
+  material.content || "<p>Belum ada isi materi.</p>"
+);
 
+const articleText = new DOMParser()
+  .parseFromString(articleHTML, "text/html")
+  .body.textContent || "";
+
+const wordCount = articleText
+  .trim()
+  .split(/\s+/)
+  .filter(Boolean).length;
+
+const readingTime = Math.max(1, Math.ceil(wordCount / 200));
+  
   content.innerHTML = `
     <article class="tl-article">
 
@@ -915,7 +1096,7 @@ if (type === "article") {
         </div>
 
         <section class="tl-article-body">
-          ${escapeHTML(articleText)}
+         ${articleHTML}
         </section>
 
         <footer class="tl-article-footer">
