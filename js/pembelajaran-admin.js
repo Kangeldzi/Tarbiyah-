@@ -761,7 +761,7 @@ const pendingEditorImages = new Map();
 
           if (
             child.tagName === "IMG" &&
-            ["src", "alt", "title"].includes(name)
+            ["src", "alt", "title", "data-storage-path"].includes(name)
           ) return;
 
           child.removeAttribute(attribute.name);
@@ -784,28 +784,46 @@ const pendingEditorImages = new Map();
           } catch {
             child.removeAttribute("href");
           }
-        }
+        }      
 
-        
 if (child.tagName === "IMG") {
   const src = child.getAttribute("src") || "";
   const alt = child.getAttribute("alt") || "";
+  const storagePath = child.getAttribute("data-storage-path") || "";
 
-  const isPendingImage = alt.startsWith(
-    "__TARBIYAH_PENDING_"
-  );
+  // Gambar yang sudah tersimpan di Supabase Storage.
+  if (storagePath) {
+    const validStoragePath =
+      /^materials\/[^/]+\/images\/[^/]+$/.test(storagePath);
 
-  try {
-    const url = new URL(src, window.location.origin);
-
-    const isAllowedURL = ["http:", "https:"].includes(url.protocol);
-    const isAllowedPreview = isPendingImage && url.protocol === "blob:";
-
-    if (!isAllowedURL && !isAllowedPreview) {
+    if (!validStoragePath) {
       child.remove();
       return;
     }
 
+    child.removeAttribute("src");
+    child.setAttribute("data-storage-path", storagePath);
+    child.setAttribute("loading", "lazy");
+    child.setAttribute("alt", alt);
+
+    return;
+  }
+
+  // Gambar sementara yang masih dipilih dari perangkat.
+  const isPendingImage = alt.startsWith("__TARBIYAH_PENDING_");
+
+  try {
+    const url = new URL(src, window.location.origin);
+
+    const validURL = ["http:", "https:"].includes(url.protocol);
+    const validBlob = isPendingImage && url.protocol === "blob:";
+
+    if (!validURL && !validBlob) {
+      child.remove();
+      return;
+    }
+
+    child.setAttribute("src", src);
     child.setAttribute("loading", "lazy");
     child.setAttribute("referrerpolicy", "no-referrer");
 
