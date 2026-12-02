@@ -786,24 +786,34 @@ const pendingEditorImages = new Map();
           }
         }
 
-        if (child.tagName === "IMG") {
-          const src = child.getAttribute("src") || "";
+        
+if (child.tagName === "IMG") {
+  const src = child.getAttribute("src") || "";
+  const alt = child.getAttribute("alt") || "";
 
-          try {
-            const url = new URL(src, window.location.origin);
+  const isPendingImage = alt.startsWith(
+    "__TARBIYAH_PENDING_"
+  );
 
-            if (!["http:", "https:"].includes(url.protocol)) {
-              child.remove();
-              return;
-            }
+  try {
+    const url = new URL(src, window.location.origin);
 
-            child.setAttribute("loading", "lazy");
-            child.setAttribute("referrerpolicy", "no-referrer");
-          } catch {
-            child.remove();
-            return;
-          }
-        }
+    const isAllowedURL = ["http:", "https:"].includes(url.protocol);
+    const isAllowedPreview = isPendingImage && url.protocol === "blob:";
+
+    if (!isAllowedURL && !isAllowedPreview) {
+      child.remove();
+      return;
+    }
+
+    child.setAttribute("loading", "lazy");
+    child.setAttribute("referrerpolicy", "no-referrer");
+
+  } catch {
+    child.remove();
+    return;
+  }
+}
 
         cleanNode(child);
       });
@@ -830,6 +840,7 @@ function bindRichEditor(form) {
     imageInput.type = "file";
     imageInput.accept = "image/jpeg,image/png,image/webp,image/gif";
     imageInput.hidden = true;
+     
     imageInput.setAttribute("data-editor-image-input", "");
     form.appendChild(imageInput);
   }
@@ -908,10 +919,17 @@ function bindRichEditor(form) {
 
     restoreSelection();
 
-    const image = document.createElement("img");
-    image.src = "https://pending.tarbiyah.invalid/" + marker;
-    image.alt = "__TARBIYAH_PENDING_" + marker + "__";
-    image.title = file.name;
+    
+const image = document.createElement("img");
+
+// Preview langsung dari file di perangkat pengguna.
+image.src = URL.createObjectURL(file);
+
+image.alt = "__TARBIYAH_PENDING_" + marker + "__";
+image.title = file.name;
+image.style.maxWidth = "100%";
+image.style.height = "auto";
+
 
     const selection = window.getSelection();
 
