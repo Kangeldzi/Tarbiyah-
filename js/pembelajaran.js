@@ -40,7 +40,6 @@
    RICH TEXT ARTICLE SANITIZER
    Mengamankan HTML artikel sebelum ditampilkan
 ========================================= */
-
 function sanitizeArticleHTML(html) {
   const allowedTags = new Set([
     "P", "BR",
@@ -53,56 +52,17 @@ function sanitizeArticleHTML(html) {
   ]);
 
   const parser = new DOMParser();
+
   const parsed = parser.parseFromString(
     String(html || ""),
     "text/html"
   );
 
-  function cleanNode(parent) {
-    [...parent.childNodes].forEach(node => {
-      if (node.nodeType !== Node.ELEMENT_NODE) return;
-
-      const tag = node.tagName;
-
-      // Elemen berbahaya dibuang seluruhnya.
-      if ([
-        "SCRIPT", "STYLE", "IFRAME",
-        "OBJECT", "EMBED", "FORM",
-        "INPUT", "BUTTON", "SVG",
-        "MATH", "TEMPLATE"
-      ].includes(tag)) {
-        node.remove();
-        return;
-      }
-
-      // Tag yang tidak diizinkan dibuka isinya,
-      // tetapi tag pembungkusnya dihapus.
-      if (!allowedTags.has(tag)) {
-        cleanNode(node);
-        node.replaceWith(...node.childNodes);
-        return;
-      }
-
-      // Hapus semua atribut bawaan.
-      [...node.attributes].forEach(attr => {
-        node.removeAttribute(attr.name);
-      });
-
-      if (tag === "A") {
-        const original = node.getAttribute("href");
-        // Atribut sudah dibersihkan; ambil dari parsing
-        // dilakukan sebelum penghapusan pada blok khusus di bawah.
-      }
-
-      cleanNode(node);
-    });
-  }
-
-  // Sanitasi atribut dan elemen dengan mempertahankan URL aman.
   function sanitizeElement(parent) {
     [...parent.children].forEach(node => {
       const tag = node.tagName;
 
+      // Buang elemen berbahaya.
       if ([
         "SCRIPT", "STYLE", "IFRAME",
         "OBJECT", "EMBED", "FORM",
@@ -113,51 +73,129 @@ function sanitizeArticleHTML(html) {
         return;
       }
 
+      // Pertahankan isi elemen yang tag-nya tidak diizinkan.
       if (!allowedTags.has(tag)) {
         sanitizeElement(node);
         node.replaceWith(...node.childNodes);
         return;
       }
 
-      const href = tag === "A" ? node.getAttribute("href") : null;
-      const src = tag === "IMG" ? node.getAttribute("src") : null;
-      const alt = tag === "IMG" ? node.getAttribute("alt") : null;
+      // Ambil atribut sebelum dibersihkan.
+      const href = tag === "A"
+        ? node.getAttribute("href")
+        : null;
+
+      const src = tag === "IMG"
+        ? node.getAttribute("src")
+        : null;
+
+      const alt = tag === "IMG"
+        ? node.getAttribute("alt")
+        : null;
+
       const title = node.getAttribute("title");
 
+      const storagePath = tag === "IMG"
+        ? node.getAttribute("data-storage-path")
+        : null;
+
+      // Bersihkan semua atribut.
       [...node.attributes].forEach(attr => {
         node.removeAttribute(attr.name);
       });
 
+      // Validasi tautan.
       if (tag === "A" && href) {
         try {
-          const parsedURL = new URL(href, document.baseURI);
+          const parsedURL = new URL(
+            href,
+            document.baseURI
+          );
 
-          if (["http:", "https:", "mailto:"].includes(parsedURL.protocol)) {
+          if (
+            ["http:", "https:", "mailto:"].includes(
+              parsedURL.protocol
+            )
+          ) {
             node.setAttribute("href", parsedURL.href);
 
-            if (["http:", "https:"].includes(parsedURL.protocol)) {
+            if (
+              ["http:", "https:"].includes(parsedURL.protocol)
+            ) {
               node.setAttribute("target", "_blank");
-              node.setAttribute("rel", "noopener noreferrer");
+              node.setAttribute(
+                "rel",
+                "noopener noreferrer"
+              );
             }
           }
         } catch (_) {}
       }
 
-      if (tag === "IMG" && src) {
-        try {
-          const parsedURL = new URL(src, document.baseURI);
+      // Validasi gambar.
+      if (tag === "IMG") {
+        let validImage = false;
 
-          if (["http:", "https:"].includes(parsedURL.protocol)) {
-            node.setAttribute("src", parsedURL.href);
-            node.setAttribute("loading", "lazy");
-            node.setAttribute("referrerpolicy", "no-referrer");
+        // Gambar dari Supabase Storage.
+        if (storagePath) {
+          const validStoragePath =
+            /^materials\/[^/]+\/images\/[^/]+$/.test(
+              storagePath
+            );
+
+          if (validStoragePath) {
+            node.setAttribute(
+              "data-storage-path",
+              storagePath
+            );
+
+            validImage = true;
           }
-        } catch (_) {}
+        }
 
-        if (alt) node.setAttribute("alt", alt);
+        // Kompatibilitas gambar eksternal lama.
+        else if (src) {
+          try {
+            const parsedURL = new URL(
+              src,
+              document.baseURI
+            );
+
+            if (
+              ["http:", "https:"].includes(
+                parsedURL.protocol
+              )
+            ) {
+              node.setAttribute(
+                "src",
+                parsedURL.href
+              );
+
+              validImage = true;
+            }
+          } catch (_) {}
+        }
+
+        if (!validImage) {
+          node.remove();
+          return;
+        }
+
+        if (alt) {
+          node.setAttribute("alt", alt);
+        }
+
+        node.setAttribute("loading", "lazy");
+
+        node.setAttribute(
+          "referrerpolicy",
+          "no-referrer"
+        );
       }
 
-      if (title) node.setAttribute("title", title);
+      if (title) {
+        node.setAttribute("title", title);
+      }
 
       sanitizeElement(node);
     });
@@ -166,6 +204,80 @@ function sanitizeArticleHTML(html) {
   sanitizeElement(parsed.body);
 
   return parsed.body.innerHTML;
+}     
+
+  
+/* =========================================
+   ARTICLE STORAGE IMAGE LOADER
+   Membuat Signed URL untuk gambar artikel
+========================================= */
+
+async function hydrateArticleImages(container) {
+  if (!container) return;
+
+  const images = [
+    ...container.querySelectorAll(
+      "img[data-storage-path]"
+    )
+  ];
+
+  await Promise.all(
+    images.map(async image => {
+      const storagePath = image.getAttribute(
+        "data-storage-path"
+      );
+
+      if (!storagePath) return;
+
+      // Validasi path Storage.
+      if (
+        !/^materials\/[^/]+\/images\/[^/]+$/.test(
+          storagePath
+        )
+      ) {
+        image.removeAttribute("src");
+        image.alt = "Lokasi gambar tidak valid.";
+        return;
+      }
+
+      try {
+        const signedUrl = await createFileUrl(
+          storagePath
+        );
+
+        image.src = signedUrl;
+
+        image.style.display = "block";
+        image.style.maxWidth = "100%";
+        image.style.width = "auto";
+        image.style.height = "auto";
+        image.style.objectFit = "contain";
+
+        image.loading = "lazy";
+
+        image.onerror = () => {
+          image.removeAttribute("src");
+          image.alt = "Gambar gagal dimuat.";
+          image.style.display = "none";
+
+          console.error(
+            "[TARBIYAH PEMBELAJARAN] Gagal menampilkan gambar:",
+            storagePath
+          );
+        };
+
+      } catch (error) {
+        image.removeAttribute("src");
+        image.style.display = "none";
+
+        console.error(
+          "[TARBIYAH PEMBELAJARAN] Gagal membuat Signed URL gambar:",
+          storagePath,
+          error
+        );
+      }
+    })
+  );
 }
 
   async function waitForClient() {
@@ -1103,12 +1215,19 @@ const readingTime = Math.max(1, Math.ceil(wordCount / 200));
           <div class="tl-footer-line"></div>
           <div class="tl-footer-symbol">✦</div>
           <p>Semoga ilmu ini bermanfaat dan menjadi amal kebaikan.</p>
-          <span>TARBIYAH — Pembelajaran Muslim</span>
+          <span>TARBIYAH TAUHID — Pembelajaran Muslim</span>
         </footer>
 
+      
       </div>
     </article>
   `;
+
+  // Muat gambar dari private Supabase Storage.
+  await hydrateArticleImages(
+    content.querySelector(".tl-article-body")
+  );
+
   return;
 }
 
