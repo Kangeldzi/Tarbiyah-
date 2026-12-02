@@ -706,165 +706,305 @@
       });
   }
 
-    /* =========================================================
-     RICH TEXT EDITOR — ARTICLE CONTENT
-     ========================================================= */
+ 
+/* =========================================================
+   RICH TEXT EDITOR — ARTICLE CONTENT
+   TARBIYAH — STORAGE IMAGE INTEGRATION
+   ========================================================= */
 
-  const ALLOWED_EDITOR_TAGS = new Set([
-    "P", "BR", "H1", "H2", "H3",
-    "STRONG", "B", "EM", "I", "U",
-    "UL", "OL", "LI",
-    "BLOCKQUOTE", "A", "IMG", "HR",
-    "DIV"
-  ]);
+const ALLOWED_EDITOR_TAGS = new Set([
+  "P", "BR", "H1", "H2", "H3",
+  "STRONG", "B", "EM", "I", "U",
+  "UL", "OL", "LI",
+  "BLOCKQUOTE", "A", "IMG", "HR",
+  "DIV"
+]);
 
 // Menyimpan file gambar pilihan pengguna sampai materi disimpan.
 const pendingEditorImages = new Map();
-   
-  function sanitizeRichHTML(html) {
-    const parser = new DOMParser();
-    const doc = parser.parseFromString(
-      String(html || ""),
-      "text/html"
-    );
 
-    function cleanNode(node) {
-      [...node.childNodes].forEach(child => {
-        if (child.nodeType === Node.COMMENT_NODE) {
-          child.remove();
+
+/* =========================================================
+   1. SANITIZE RICH HTML
+   ========================================================= */
+
+function sanitizeRichHTML(html) {
+  const parser = new DOMParser();
+
+  const doc = parser.parseFromString(
+    String(html || ""),
+    "text/html"
+  );
+
+  function cleanNode(node) {
+    [...node.childNodes].forEach(child => {
+
+      if (child.nodeType === Node.COMMENT_NODE) {
+        child.remove();
+        return;
+      }
+
+      if (child.nodeType !== Node.ELEMENT_NODE) return;
+
+      // Tag yang tidak diizinkan akan dibuang,
+      // tetapi isi teks dan elemen anak tetap dipertahankan.
+      if (!ALLOWED_EDITOR_TAGS.has(child.tagName)) {
+        cleanNode(child);
+
+        while (child.firstChild) {
+          child.parentNode.insertBefore(
+            child.firstChild,
+            child
+          );
+        }
+
+        child.remove();
+        return;
+      }
+
+      // Validasi atribut.
+      [...child.attributes].forEach(attribute => {
+        const name = attribute.name.toLowerCase();
+
+        if (
+          child.tagName === "A" &&
+          ["href", "title"].includes(name)
+        ) {
           return;
         }
 
-        if (child.nodeType !== Node.ELEMENT_NODE) return;
+        if (
+          child.tagName === "IMG" &&
+          [
+            "src",
+            "alt",
+            "title",
+            "data-storage-path"
+          ].includes(name)
+        ) {
+          return;
+        }
 
-        if (!ALLOWED_EDITOR_TAGS.has(child.tagName)) {
-          cleanNode(child);
+        child.removeAttribute(attribute.name);
+      });
 
-          while (child.firstChild) {
-            child.parentNode.insertBefore(
-              child.firstChild,
-              child
+      // Validasi tautan.
+      if (child.tagName === "A") {
+        const href = child.getAttribute("href") || "";
+
+        try {
+          const url = new URL(
+            href,
+            window.location.origin
+          );
+
+          if (
+            !["http:", "https:", "mailto:"].includes(url.protocol)
+          ) {
+            child.removeAttribute("href");
+          } else {
+            child.setAttribute(
+              "rel",
+              "noopener noreferrer"
+            );
+
+            child.setAttribute(
+              "target",
+              "_blank"
             );
           }
 
-          child.remove();
-          return;
+        } catch {
+          child.removeAttribute("href");
+        }
+      }
+
+      // Validasi gambar.
+      if (child.tagName === "IMG") {
+        const src = child.getAttribute("src") || "";
+        const alt = child.getAttribute("alt") || "";
+
+        const storagePath =
+          child.getAttribute("data-storage-path") || "";
+
+        const isPendingImage = alt.startsWith(
+          "__TARBIYAH_PENDING_"
+        );
+
+        // Gambar permanen dari Supabase Storage.
+        if (storagePath) {
+          const validStoragePath =
+            /^materials\/[^/]+\/images\/[^/]+$/.test(storagePath);
+
+          if (!validStoragePath) {
+            child.remove();
+            return;
+          }
+
+          // Pertahankan src jika berupa Signed URL yang valid.
+          if (src) {
+            try {
+              const url = new URL(
+                src,
+                window.location.origin
+              );
+
+              if (
+                !["http:", "https:"].includes(url.protocol)
+              ) {
+                child.removeAttribute("src");
+              }
+
+            } catch {
+              child.removeAttribute("src");
+            }
+          }
+
+          child.setAttribute(
+            "data-storage-path",
+            storagePath
+          );
+
+          child.setAttribute("loading", "lazy");
+          child.setAttribute("referrerpolicy", "no-referrer");
         }
 
-        [...child.attributes].forEach(attribute => {
-          const name = attribute.name.toLowerCase();
-
-          if (
-            child.tagName === "A" &&
-            ["href", "title"].includes(name)
-          ) return;
-
-          if (
-            child.tagName === "IMG" &&
-            ["src", "alt", "title", "data-storage-path"].includes(name)
-          ) return;
-
-          child.removeAttribute(attribute.name);
-        });
-
-        if (child.tagName === "A") {
-          const href = child.getAttribute("href") || "";
-
+        // Gambar sementara dari galeri perangkat.
+        else {
           try {
-            const url = new URL(href, window.location.origin);
+            const url = new URL(
+              src,
+              window.location.origin
+            );
 
-            if (
-              !["http:", "https:", "mailto:"].includes(url.protocol)
-            ) {
-              child.removeAttribute("href");
-            } else {
-              child.setAttribute("rel", "noopener noreferrer");
-              child.setAttribute("target", "_blank");
+            const validURL = [
+              "http:",
+              "https:"
+            ].includes(url.protocol);
+
+            const validBlob =
+              isPendingImage &&
+              url.protocol === "blob:";
+
+            if (!validURL && !validBlob) {
+              child.remove();
+              return;
             }
+
+            child.setAttribute("src", src);
+            child.setAttribute("loading", "lazy");
+
+            child.setAttribute(
+              "referrerpolicy",
+              "no-referrer"
+            );
+
           } catch {
-            child.removeAttribute("href");
+            child.remove();
+            return;
           }
-        }      
+        }
+      }
 
-if (child.tagName === "IMG") {
-  const src = child.getAttribute("src") || "";
-  const alt = child.getAttribute("alt") || "";
-  const storagePath = child.getAttribute("data-storage-path") || "";
-
-  // Gambar yang sudah tersimpan di Supabase Storage.
-  if (storagePath) {
-    const validStoragePath =
-      /^materials\/[^/]+\/images\/[^/]+$/.test(storagePath);
-
-    if (!validStoragePath) {
-      child.remove();
-      return;
-    }
-
-    child.removeAttribute("src");
-    child.setAttribute("data-storage-path", storagePath);
-    child.setAttribute("loading", "lazy");
-    child.setAttribute("alt", alt);
-
-    return;
+      cleanNode(child);
+    });
   }
 
-  // Gambar sementara yang masih dipilih dari perangkat.
-  const isPendingImage = alt.startsWith("__TARBIYAH_PENDING_");
+  cleanNode(doc.body);
 
-  try {
-    const url = new URL(src, window.location.origin);
+  return doc.body.innerHTML;
+}
 
-    const validURL = ["http:", "https:"].includes(url.protocol);
-    const validBlob = isPendingImage && url.protocol === "blob:";
 
-    if (!validURL && !validBlob) {
-      child.remove();
-      return;
+/* =========================================================
+   2. LOAD SIGNED URL FOR STORAGE IMAGES
+   ========================================================= */
+
+async function hydrateStorageImages(editor) {
+  if (!editor) return;
+
+  const images = [
+    ...editor.querySelectorAll("img[data-storage-path]")
+  ];
+
+  for (const image of images) {
+    const path = image.getAttribute("data-storage-path");
+
+    if (!path) continue;
+
+    try {
+      const { data, error } = await db.storage
+        .from("learning-materials")
+        .createSignedUrl(path, 3600);
+
+      if (error) throw error;
+
+      if (!data?.signedUrl) {
+        throw new Error("Signed URL tidak tersedia.");
+      }
+
+      image.src = data.signedUrl;
+
+      image.style.maxWidth = "100%";
+      image.style.height = "auto";
+
+      image.loading = "lazy";
+
+    } catch (error) {
+      console.error(
+        "[TARBIYAH PEMBELAJARAN ADMIN] Gagal memuat gambar Storage:",
+        path,
+        error
+      );
     }
-
-    child.setAttribute("src", src);
-    child.setAttribute("loading", "lazy");
-    child.setAttribute("referrerpolicy", "no-referrer");
-
-  } catch {
-    child.remove();
-    return;
   }
 }
 
-        cleanNode(child);
-      });
-    }
 
-    cleanNode(doc.body);
-
-    return doc.body.innerHTML;
-  }
+/* =========================================================
+   3. BIND RICH TEXT EDITOR
+   ========================================================= */
 
 function bindRichEditor(form) {
   const editor = form.querySelector("[data-rich-editor]");
-  const hiddenInput = form.querySelector('[name="content"]');
+
+  const hiddenInput = form.querySelector(
+    '[name="content"]'
+  );
 
   if (!editor || !hiddenInput) return;
 
-  const toolbar = form.querySelector("[data-editor-toolbar]");
+  const toolbar = form.querySelector(
+    "[data-editor-toolbar]"
+  );
 
-  // Input file dibuat otomatis, tidak perlu mengubah HTML form.
-  let imageInput = form.querySelector("[data-editor-image-input]");
+  // Input file otomatis.
+  let imageInput = form.querySelector(
+    "[data-editor-image-input]"
+  );
 
   if (!imageInput) {
     imageInput = document.createElement("input");
+
     imageInput.type = "file";
-    imageInput.accept = "image/jpeg,image/png,image/webp,image/gif";
+
+    imageInput.accept =
+      "image/jpeg,image/png,image/webp,image/gif";
+
     imageInput.hidden = true;
-     
-    imageInput.setAttribute("data-editor-image-input", "");
+
+    imageInput.setAttribute(
+      "data-editor-image-input",
+      ""
+    );
+
     form.appendChild(imageInput);
   }
 
   let savedRange = null;
 
+
+  // Simpan posisi kursor editor.
   function saveSelection() {
     const selection = window.getSelection();
 
@@ -873,42 +1013,73 @@ function bindRichEditor(form) {
       selection.rangeCount &&
       editor.contains(selection.anchorNode)
     ) {
-      savedRange = selection.getRangeAt(0).cloneRange();
+      savedRange = selection
+        .getRangeAt(0)
+        .cloneRange();
     }
   }
 
+
+  // Kembalikan posisi kursor editor.
   function restoreSelection() {
     editor.focus();
 
     if (!savedRange) return;
 
     const selection = window.getSelection();
+
     selection.removeAllRanges();
     selection.addRange(savedRange);
   }
 
+
+  // Sinkronisasi HTML ke textarea.
   function syncContent() {
     hiddenInput.value = editor.innerHTML;
   }
 
-  editor.innerHTML = sanitizeRichHTML(editor.innerHTML);
+
+  // Sanitasi HTML awal.
+  editor.innerHTML = sanitizeRichHTML(
+    editor.innerHTML
+  );
+
   syncContent();
 
+
+  // Muat Signed URL gambar lama saat form edit dibuka.
+  (async () => {
+    await hydrateStorageImages(editor);
+    syncContent();
+  })();
+
+
+  // Listener editor.
   editor.addEventListener("keyup", saveSelection);
+
   editor.addEventListener("mouseup", saveSelection);
+
   editor.addEventListener("input", () => {
     saveSelection();
     syncContent();
   });
 
+
+  // Mencegah toolbar menghilangkan seleksi editor.
   toolbar?.addEventListener("mousedown", event => {
     if (event.target.closest("button")) {
       event.preventDefault();
     }
   });
 
+
+  /* =====================================================
+     PILIH GAMBAR DARI GALERI
+     ===================================================== */
+
   imageInput.addEventListener("change", () => {
     const file = imageInput.files?.[0];
+
     imageInput.value = "";
 
     if (!file) return;
@@ -921,11 +1092,14 @@ function bindRichEditor(form) {
     ];
 
     if (!allowedTypes.includes(file.type)) {
-      alert("Format gambar harus JPG, PNG, WEBP, atau GIF.");
+      alert(
+        "Format gambar harus JPG, PNG, WEBP, atau GIF."
+      );
+
       return;
     }
 
-    // Batas ukuran gambar: 5 MB.
+    // Maksimal 5 MB.
     if (file.size > 5 * 1024 * 1024) {
       alert("Ukuran gambar maksimal 5 MB.");
       return;
@@ -937,31 +1111,37 @@ function bindRichEditor(form) {
 
     restoreSelection();
 
-    
-const image = document.createElement("img");
+    // Preview langsung dari perangkat.
+    const image = document.createElement("img");
 
-// Preview langsung dari file di perangkat pengguna.
-image.src = URL.createObjectURL(file);
+    image.src = URL.createObjectURL(file);
 
-image.alt = "__TARBIYAH_PENDING_" + marker + "__";
-image.title = file.name;
-image.style.maxWidth = "100%";
-image.style.height = "auto";
+    image.alt =
+      "__TARBIYAH_PENDING_" + marker + "__";
+
+    image.title = file.name;
+
+    image.style.maxWidth = "100%";
+    image.style.height = "auto";
 
 
     const selection = window.getSelection();
 
     if (savedRange) {
       savedRange.deleteContents();
+
       savedRange.insertNode(image);
 
       const range = document.createRange();
+
       range.setStartAfter(image);
       range.collapse(true);
 
       selection.removeAllRanges();
       selection.addRange(range);
+
       savedRange = range.cloneRange();
+
     } else {
       editor.appendChild(image);
     }
@@ -969,8 +1149,16 @@ image.style.height = "auto";
     syncContent();
   });
 
+
+  /* =====================================================
+     TOOLBAR COMMANDS
+     ===================================================== */
+
   toolbar?.addEventListener("click", event => {
-    const button = event.target.closest("[data-editor-command]");
+    const button = event.target.closest(
+      "[data-editor-command]"
+    );
+
     if (!button) return;
 
     const command = button.dataset.editorCommand;
@@ -985,109 +1173,198 @@ image.style.height = "auto";
     restoreSelection();
 
     if (command === "link") {
-      const url = prompt("Masukkan alamat tautan:");
+      const url = prompt(
+        "Masukkan alamat tautan:"
+      );
+
       if (!url) return;
 
       try {
         const parsed = new URL(url);
 
-        if (!["http:", "https:", "mailto:"].includes(parsed.protocol)) {
-          throw new Error("Jenis tautan tidak diizinkan.");
+        if (
+          !["http:", "https:", "mailto:"].includes(parsed.protocol)
+        ) {
+          throw new Error(
+            "Jenis tautan tidak diizinkan."
+          );
         }
 
-        document.execCommand("createLink", false, parsed.href);
+        document.execCommand(
+          "createLink",
+          false,
+          parsed.href
+        );
+
       } catch (error) {
-        alert(error.message || "Alamat tautan tidak valid.");
+        alert(
+          error.message || "Alamat tautan tidak valid."
+        );
       }
+
     } else if (command === "heading") {
-      document.execCommand("formatBlock", false, "H2");
+      document.execCommand(
+        "formatBlock",
+        false,
+        "H2"
+      );
+
     } else if (command === "subheading") {
-      document.execCommand("formatBlock", false, "H3");
+      document.execCommand(
+        "formatBlock",
+        false,
+        "H3"
+      );
+
     } else if (command === "paragraph") {
-      document.execCommand("formatBlock", false, "P");
+      document.execCommand(
+        "formatBlock",
+        false,
+        "P"
+      );
+
     } else if (command === "quote") {
-      document.execCommand("formatBlock", false, "BLOCKQUOTE");
+      document.execCommand(
+        "formatBlock",
+        false,
+        "BLOCKQUOTE"
+      );
+
     } else if (command === "separator") {
-      document.execCommand("insertHorizontalRule", false, null);
+      document.execCommand(
+        "insertHorizontalRule",
+        false,
+        null
+      );
+
     } else {
-      document.execCommand(command, false, null);
+      document.execCommand(
+        command,
+        false,
+        null
+      );
     }
 
     syncContent();
     saveSelection();
   });
 
+
+  // Sanitasi konten hasil paste.
   editor.addEventListener("paste", () => {
     setTimeout(() => {
-      editor.innerHTML = sanitizeRichHTML(editor.innerHTML);
+      editor.innerHTML = sanitizeRichHTML(
+        editor.innerHTML
+      );
+
       syncContent();
     }, 0);
   });
 }
 
-   
+
+/* =========================================================
+   4. UPLOAD PENDING IMAGES TO SUPABASE STORAGE
+   ========================================================= */
+
 async function uploadPendingEditorImages(materialId, html) {
   const parser = new DOMParser();
+
   const doc = parser.parseFromString(
     String(html || ""),
     "text/html"
   );
 
   const images = [
-    ...doc.querySelectorAll('img[alt^="__TARBIYAH_PENDING_"]')
+    ...doc.querySelectorAll("img")
   ];
 
+
   for (const image of images) {
-    const marker = image.alt
-      .replace("__TARBIYAH_PENDING_", "")
-      .replace(/__$/, "");
+    const alt = image.getAttribute("alt") || "";
 
-    const file = pendingEditorImages.get(marker);
+    // Gambar yang baru dipilih dari perangkat.
+    if (alt.startsWith("__TARBIYAH_PENDING_")) {
+      const marker = alt
+        .replace("__TARBIYAH_PENDING_", "")
+        .replace(/__$/, "");
 
-    if (!file) {
-      throw new Error(
-        "File gambar sementara tidak ditemukan. Silakan pilih ulang gambar."
+      const file = pendingEditorImages.get(marker);
+
+      if (!file) {
+        throw new Error(
+          "File gambar sementara tidak ditemukan. Silakan pilih ulang gambar."
+        );
+      }
+
+      const extensionMap = {
+        "image/jpeg": "jpg",
+        "image/png": "png",
+        "image/webp": "webp",
+        "image/gif": "gif"
+      };
+
+      const extension = extensionMap[file.type];
+
+      if (!extension) {
+        throw new Error(
+          "Format gambar tidak didukung."
+        );
+      }
+
+      const fileName =
+        `${crypto.randomUUID()}.${extension}`;
+
+      const storagePath =
+        `materials/${materialId}/images/${fileName}`;
+
+
+      const { error } = await db.storage
+        .from("learning-materials")
+        .upload(storagePath, file, {
+          contentType: file.type,
+          cacheControl: "3600",
+          upsert: false
+        });
+
+      if (error) throw error;
+
+
+      // Ganti preview sementara dengan path permanen.
+      image.removeAttribute("src");
+      image.removeAttribute("title");
+
+      image.alt = file.name.replace(
+        /\.[^/.]+$/,
+        ""
       );
+
+      image.setAttribute(
+        "data-storage-path",
+        storagePath
+      );
+
+      image.setAttribute(
+        "loading",
+        "lazy"
+      );
+
+      pendingEditorImages.delete(marker);
     }
 
-    const extensionMap = {
-      "image/jpeg": "jpg",
-      "image/png": "png",
-      "image/webp": "webp",
-      "image/gif": "gif"
-    };
 
-    const extension = extensionMap[file.type];
-
-    if (!extension) {
-      throw new Error("Format gambar tidak didukung.");
+    // Gambar lama: jangan simpan Signed URL ke database.
+    if (image.hasAttribute("data-storage-path")) {
+      image.removeAttribute("src");
     }
-
-    const fileName = `${crypto.randomUUID()}.${extension}`;
-    const storagePath =
-      `materials/${materialId}/images/${fileName}`;
-
-    const { error } = await db.storage
-      .from("learning-materials")
-      .upload(storagePath, file, {
-        contentType: file.type,
-        cacheControl: "3600",
-        upsert: false
-      });
-
-    if (error) throw error;
-
-    image.removeAttribute("src");
-    image.removeAttribute("title");
-    image.alt = file.name.replace(/\.[^/.]+$/, "");
-    image.setAttribute("data-storage-path", storagePath);
-    image.setAttribute("loading", "lazy");
-
-    pendingEditorImages.delete(marker);
   }
 
-  return doc.body.innerHTML;
-}
+
+  // Sanitasi hasil akhir sebelum disimpan.
+  return sanitizeRichHTML(
+    doc.body.innerHTML
+  );
+}   
 
   function openMaterialForm(item = null) {
     if (!programs.length) {
