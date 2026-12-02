@@ -1,4 +1,3 @@
-
 /* =========================================================
    TARBIYAH — PEMBELAJARAN ADMIN
    Versi: 1.0.0
@@ -719,6 +718,9 @@
     "DIV"
   ]);
 
+// Menyimpan file gambar pilihan pengguna sampai materi disimpan.
+const pendingEditorImages = new Map();
+   
   function sanitizeRichHTML(html) {
     const parser = new DOMParser();
     const doc = parser.parseFromString(
@@ -812,97 +814,245 @@
     return doc.body.innerHTML;
   }
 
-  function bindRichEditor(form) {
-    const editor = form.querySelector("[data-rich-editor]");
-    const hiddenInput = form.querySelector('[name="content"]');
+function bindRichEditor(form) {
+  const editor = form.querySelector("[data-rich-editor]");
+  const hiddenInput = form.querySelector('[name="content"]');
 
-    if (!editor || !hiddenInput) return;
+  if (!editor || !hiddenInput) return;
 
-    const toolbar = form.querySelector("[data-editor-toolbar]");
+  const toolbar = form.querySelector("[data-editor-toolbar]");
 
-    editor.innerHTML = sanitizeRichHTML(editor.innerHTML);
-    hiddenInput.value = editor.innerHTML;
+  // Input file dibuat otomatis, tidak perlu mengubah HTML form.
+  let imageInput = form.querySelector("[data-editor-image-input]");
 
-    editor.addEventListener("input", () => {
-      hiddenInput.value = editor.innerHTML;
-    });
-
-    toolbar?.addEventListener("mousedown", event => {
-      if (event.target.closest("button")) {
-        event.preventDefault();
-      }
-    });
-
-    toolbar?.addEventListener("click", event => {
-      const button = event.target.closest("[data-editor-command]");
-      if (!button) return;
-
-      const command = button.dataset.editorCommand;
-
-      editor.focus();
-
-      if (command === "image") {
-        const url = prompt("Masukkan URL gambar (https://):");
-
-        if (!url) return;
-
-        try {
-          const parsed = new URL(url);
-
-          if (!["http:", "https:"].includes(parsed.protocol)) {
-            throw new Error("URL gambar harus menggunakan HTTPS atau HTTP.");
-          }
-
-          document.execCommand(
-            "insertHTML",
-            false,
-            `<img src="${escapeHTML(parsed.href)}" alt="Ilustrasi artikel">`
-          );
-        } catch (error) {
-          alert(error.message || "URL gambar tidak valid.");
-        }
-      } else if (command === "link") {
-        const url = prompt("Masukkan alamat tautan:");
-
-        if (!url) return;
-
-        try {
-          const parsed = new URL(url);
-
-          if (!["http:", "https:", "mailto:"].includes(parsed.protocol)) {
-            throw new Error("Jenis tautan tidak diizinkan.");
-          }
-
-          document.execCommand("createLink", false, parsed.href);
-        } catch (error) {
-          alert(error.message || "Alamat tautan tidak valid.");
-        }
-      } else if (command === "heading") {
-        document.execCommand("formatBlock", false, "H2");
-      } else if (command === "subheading") {
-        document.execCommand("formatBlock", false, "H3");
-      } else if (command === "paragraph") {
-        document.execCommand("formatBlock", false, "P");
-      } else if (command === "quote") {
-        document.execCommand("formatBlock", false, "BLOCKQUOTE");
-      } else if (command === "separator") {
-        document.execCommand("insertHorizontalRule", false, null);
-      } else {
-        document.execCommand(command, false, null);
-      }
-
-      hiddenInput.value = editor.innerHTML;
-      editor.focus();
-    });
-
-    editor.addEventListener("paste", () => {
-      setTimeout(() => {
-        editor.innerHTML = sanitizeRichHTML(editor.innerHTML);
-        hiddenInput.value = editor.innerHTML;
-      }, 0);
-    });
+  if (!imageInput) {
+    imageInput = document.createElement("input");
+    imageInput.type = "file";
+    imageInput.accept = "image/jpeg,image/png,image/webp,image/gif";
+    imageInput.hidden = true;
+    imageInput.setAttribute("data-editor-image-input", "");
+    form.appendChild(imageInput);
   }
+
+  let savedRange = null;
+
+  function saveSelection() {
+    const selection = window.getSelection();
+
+    if (
+      selection &&
+      selection.rangeCount &&
+      editor.contains(selection.anchorNode)
+    ) {
+      savedRange = selection.getRangeAt(0).cloneRange();
+    }
+  }
+
+  function restoreSelection() {
+    editor.focus();
+
+    if (!savedRange) return;
+
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(savedRange);
+  }
+
+  function syncContent() {
+    hiddenInput.value = editor.innerHTML;
+  }
+
+  editor.innerHTML = sanitizeRichHTML(editor.innerHTML);
+  syncContent();
+
+  editor.addEventListener("keyup", saveSelection);
+  editor.addEventListener("mouseup", saveSelection);
+  editor.addEventListener("input", () => {
+    saveSelection();
+    syncContent();
+  });
+
+  toolbar?.addEventListener("mousedown", event => {
+    if (event.target.closest("button")) {
+      event.preventDefault();
+    }
+  });
+
+  imageInput.addEventListener("change", () => {
+    const file = imageInput.files?.[0];
+    imageInput.value = "";
+
+    if (!file) return;
+
+    const allowedTypes = [
+      "image/jpeg",
+      "image/png",
+      "image/webp",
+      "image/gif"
+    ];
+
+    if (!allowedTypes.includes(file.type)) {
+      alert("Format gambar harus JPG, PNG, WEBP, atau GIF.");
+      return;
+    }
+
+    // Batas ukuran gambar: 5 MB.
+    if (file.size > 5 * 1024 * 1024) {
+      alert("Ukuran gambar maksimal 5 MB.");
+      return;
+    }
+
+    const marker = crypto.randomUUID();
+
+    pendingEditorImages.set(marker, file);
+
+    restoreSelection();
+
+    const image = document.createElement("img");
+    image.src = "https://pending.tarbiyah.invalid/" + marker;
+    image.alt = "__TARBIYAH_PENDING_" + marker + "__";
+    image.title = file.name;
+
+    const selection = window.getSelection();
+
+    if (savedRange) {
+      savedRange.deleteContents();
+      savedRange.insertNode(image);
+
+      const range = document.createRange();
+      range.setStartAfter(image);
+      range.collapse(true);
+
+      selection.removeAllRanges();
+      selection.addRange(range);
+      savedRange = range.cloneRange();
+    } else {
+      editor.appendChild(image);
+    }
+
+    syncContent();
+  });
+
+  toolbar?.addEventListener("click", event => {
+    const button = event.target.closest("[data-editor-command]");
+    if (!button) return;
+
+    const command = button.dataset.editorCommand;
+
+    saveSelection();
+
+    if (command === "image") {
+      imageInput.click();
+      return;
+    }
+
+    restoreSelection();
+
+    if (command === "link") {
+      const url = prompt("Masukkan alamat tautan:");
+      if (!url) return;
+
+      try {
+        const parsed = new URL(url);
+
+        if (!["http:", "https:", "mailto:"].includes(parsed.protocol)) {
+          throw new Error("Jenis tautan tidak diizinkan.");
+        }
+
+        document.execCommand("createLink", false, parsed.href);
+      } catch (error) {
+        alert(error.message || "Alamat tautan tidak valid.");
+      }
+    } else if (command === "heading") {
+      document.execCommand("formatBlock", false, "H2");
+    } else if (command === "subheading") {
+      document.execCommand("formatBlock", false, "H3");
+    } else if (command === "paragraph") {
+      document.execCommand("formatBlock", false, "P");
+    } else if (command === "quote") {
+      document.execCommand("formatBlock", false, "BLOCKQUOTE");
+    } else if (command === "separator") {
+      document.execCommand("insertHorizontalRule", false, null);
+    } else {
+      document.execCommand(command, false, null);
+    }
+
+    syncContent();
+    saveSelection();
+  });
+
+  editor.addEventListener("paste", () => {
+    setTimeout(() => {
+      editor.innerHTML = sanitizeRichHTML(editor.innerHTML);
+      syncContent();
+    }, 0);
+  });
+}
+
    
+async function uploadPendingEditorImages(materialId, html) {
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(
+    String(html || ""),
+    "text/html"
+  );
+
+  const images = [
+    ...doc.querySelectorAll('img[alt^="__TARBIYAH_PENDING_"]')
+  ];
+
+  for (const image of images) {
+    const marker = image.alt
+      .replace("__TARBIYAH_PENDING_", "")
+      .replace(/__$/, "");
+
+    const file = pendingEditorImages.get(marker);
+
+    if (!file) {
+      throw new Error(
+        "File gambar sementara tidak ditemukan. Silakan pilih ulang gambar."
+      );
+    }
+
+    const extensionMap = {
+      "image/jpeg": "jpg",
+      "image/png": "png",
+      "image/webp": "webp",
+      "image/gif": "gif"
+    };
+
+    const extension = extensionMap[file.type];
+
+    if (!extension) {
+      throw new Error("Format gambar tidak didukung.");
+    }
+
+    const fileName = `${crypto.randomUUID()}.${extension}`;
+    const storagePath =
+      `materials/${materialId}/images/${fileName}`;
+
+    const { error } = await db.storage
+      .from("learning-materials")
+      .upload(storagePath, file, {
+        contentType: file.type,
+        cacheControl: "3600",
+        upsert: false
+      });
+
+    if (error) throw error;
+
+    image.removeAttribute("src");
+    image.removeAttribute("title");
+    image.alt = file.name.replace(/\.[^/.]+$/, "");
+    image.setAttribute("data-storage-path", storagePath);
+    image.setAttribute("loading", "lazy");
+
+    pendingEditorImages.delete(marker);
+  }
+
+  return doc.body.innerHTML;
+}
+
   function openMaterialForm(item = null) {
     if (!programs.length) {
       alert("Buat program pembelajaran terlebih dahulu.");
@@ -1070,58 +1220,98 @@
       bindRichEditor(materialForm);
     }
      
-    document.getElementById("tlMaterialForm")
-      ?.addEventListener("submit", async event => {
-        event.preventDefault();
+document.getElementById("tlMaterialForm")
+  ?.addEventListener("submit", async event => {
+    event.preventDefault();
 
-        const form = event.currentTarget;
+    const form = event.currentTarget;
+    const editor = form.querySelector("[data-rich-editor]");
+    const contentInput = form.querySelector('[name="content"]');
 
-        const editor = form.querySelector("[data-rich-editor]");
-        const contentInput = form.querySelector('[name="content"]');
+    if (editor && contentInput) {
+      contentInput.value = sanitizeRichHTML(editor.innerHTML);
+    }
 
-        if (editor && contentInput) {
-          contentInput.value = sanitizeRichHTML(editor.innerHTML);
-        }
+    const values = Object.fromEntries(new FormData(form));
 
-        const values = Object.fromEntries(new FormData(form));
+    const contentHTML = values.content.trim() || null;
 
-        const payload = {
-          program_id: values.program_id,
-          title: values.title.trim(),
-          description: values.description.trim() || null,
-          category: values.category,
-          material_type: values.material_type,
-          content: values.content.trim() || null,
-          file_url: values.file_url.trim() || null,
-          thumbnail_url: values.thumbnail_url.trim() || null,
-          status: values.status,
+    const payload = {
+      program_id: values.program_id,
+      title: values.title.trim(),
+      description: values.description.trim() || null,
+      category: values.category,
+      material_type: values.material_type,
+      file_url: values.file_url.trim() || null,
+      thumbnail_url: values.thumbnail_url.trim() || null,
+      status: values.status,
+      updated_by: currentUser.id
+    };
+
+    const button = form.querySelector('[type="submit"]');
+    button.disabled = true;
+    button.textContent = "Menyimpan...";
+
+    let materialId = editing ? item.id : null;
+
+    try {
+      // Simpan data materi terlebih dahulu.
+      if (editing) {
+        const { error } = await db
+          .from(TABLE_MATERIAL)
+          .update(payload)
+          .eq("id", materialId);
+
+        if (error) throw error;
+      } else {
+        payload.created_by = currentUser.id;
+
+        const { data, error } = await db
+          .from(TABLE_MATERIAL)
+          .insert(payload)
+          .select("id")
+          .single();
+
+        if (error) throw error;
+
+        materialId = data.id;
+      }
+
+      // Upload gambar pilihan pengguna setelah ID materi tersedia.
+      const finalContent = await uploadPendingEditorImages(
+        materialId,
+        contentHTML || ""
+      );
+
+      // Simpan HTML artikel dengan path Storage permanen.
+      const { error: contentError } = await db
+        .from(TABLE_MATERIAL)
+        .update({
+          content: finalContent || null,
           updated_by: currentUser.id
-        };
+        })
+        .eq("id", materialId);
 
-        if (!editing) payload.created_by = currentUser.id;
+      if (contentError) throw contentError;
 
-        const button = form.querySelector('[type="submit"]');
-        button.disabled = true;
-        button.textContent = "Menyimpan...";
+      pendingEditorImages.clear();
 
-        try {
-          const result = editing
-            ? await db.from(TABLE_MATERIAL)
-                .update(payload).eq("id", item.id)
-            : await db.from(TABLE_MATERIAL).insert(payload);
+      closeModal();
+      await loadData();
 
-          if (result.error) throw result.error;
+      log("Materi dan gambar berhasil disimpan.");
 
-          closeModal();
-          await loadData();
-          log("Materi berhasil disimpan.");
-        } catch (error) {
-          errorLog(error);
-          showMessage(error.message || "Gagal menyimpan materi.");
-          button.disabled = false;
-          button.textContent = "Simpan Materi";
-        }
-      });
+    } catch (error) {
+      errorLog(error);
+
+      showMessage(
+        error.message || "Gagal menyimpan materi atau mengunggah gambar."
+      );
+
+      button.disabled = false;
+      button.textContent = "Simpan Materi";
+    }
+  });
   }
 
   async function deleteItem(table, item, label) {
