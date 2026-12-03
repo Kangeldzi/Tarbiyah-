@@ -333,7 +333,6 @@ async function hydrateArticleImages(container) {
       .select("*")
       .eq("status", "published")
       .order("created_at", { ascending: false })
-      .limit(8);
 
     if (error) throw error;
     return data || [];
