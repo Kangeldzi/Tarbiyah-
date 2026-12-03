@@ -346,24 +346,18 @@ async function loadMaterials() {
         "[TARBIYAH PEMBELAJARAN] Gagal memuat materi:",
         error
       );
-
       throw error;
     }
 
     const batch = data || [];
-
     allMaterials.push(...batch);
 
-    // Jika data kurang dari batas halaman,
-    // berarti seluruh data yang dapat diakses sudah dimuat.
-    if (batch.length < PAGE_SIZE) {
-      break;
-    }
+    if (batch.length < PAGE_SIZE) break;
 
     from += PAGE_SIZE;
   }
 
-  log("Seluruh materi berhasil dimuat:", allMaterials.length);
+  log("Materi berhasil dimuat:", allMaterials.length);
 
   return allMaterials;
 }
@@ -1527,31 +1521,60 @@ const readingTime = Math.max(1, Math.ceil(wordCount / 200));
   /* =========================================
      INIT
   ========================================= */
+async function init() {
+  try {
+    log("Memulai koneksi database...");
 
-  async function init() {
+    await waitForClient();
+    createViewer();
+
+    // 1. Muat program dan materi terlebih dahulu.
+    await refresh();
+
+    log("Daftar materi berhasil dimuat.");
+
+    // 2. Muat progres secara terpisah.
+    // Kegagalan progres tidak boleh menghentikan daftar materi.
     try {
-      log("Memulai koneksi database...");
-      await waitForClient();
-      createViewer();
-
-      // Ambil progres milik anggota yang sedang login.
       await loadProgress();
 
-      await refresh();
-      log("Integrasi pembelajaran berhasil dijalankan.");
-    } catch (error) {
-      console.error("[TARBIYAH PEMBELAJARAN]", error);
+      // Perbarui tampilan progres setelah data tersedia.
+      const page = window.LearningPage;
 
-      const target =
-        document.querySelector("[data-learning-status]") ||
-        document.querySelector("[data-learning-programs]");
-
-      if (target) {
-        target.textContent =
-          error.message || "Gagal memuat data pembelajaran.";
+      if (page && typeof page.setMaterials === "function") {
+        const materials = page.getState().materials || [];
+        page.setMaterials(materials);
       }
+
+      log("Progres belajar berhasil dimuat.");
+
+    } catch (progressError) {
+      console.warn(
+        "[TARBIYAH PEMBELAJARAN] Progres belum dapat dimuat:",
+        progressError
+      );
+    }
+
+    log("Integrasi pembelajaran berhasil dijalankan.");
+
+  } catch (error) {
+    console.error(
+      "[TARBIYAH PEMBELAJARAN] Inisialisasi gagal:",
+      error
+    );
+
+    const target =
+      document.querySelector("[data-learning-status]") ||
+      document.querySelector("[data-learning-materials]") ||
+      document.querySelector("[data-learning-programs]");
+
+    if (target) {
+      target.textContent =
+        error.message || "Gagal memuat data pembelajaran.";
     }
   }
+}
+
 
     window.TARBIYAH_LEARNING = {
     refresh,
