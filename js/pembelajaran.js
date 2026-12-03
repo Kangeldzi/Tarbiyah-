@@ -327,37 +327,47 @@ async function hydrateArticleImages(container) {
     return data || [];
   }
 
-  async function loadMaterials() {
+
+async function loadMaterials() {
+  const PAGE_SIZE = 100;
+  const allMaterials = [];
+  let from = 0;
+
+  while (true) {
     const { data, error } = await supabase
       .from(TABLE_MATERIALS)
       .select("*")
       .eq("status", "published")
       .order("created_at", { ascending: false })
+      .range(from, from + PAGE_SIZE - 1);
 
-    if (error) throw error;
-    return data || [];
+    if (error) {
+      console.error(
+        "[TARBIYAH PEMBELAJARAN] Gagal memuat materi:",
+        error
+      );
+
+      throw error;
+    }
+
+    const batch = data || [];
+
+    allMaterials.push(...batch);
+
+    // Jika data kurang dari batas halaman,
+    // berarti seluruh data yang dapat diakses sudah dimuat.
+    if (batch.length < PAGE_SIZE) {
+      break;
+    }
+
+    from += PAGE_SIZE;
   }
 
-  async function refresh() {
-    const page = await waitForLearningPage();
+  log("Seluruh materi berhasil dimuat:", allMaterials.length);
 
-    const [programs, materials] = await Promise.all([
-      loadPrograms(),
-      loadMaterials()
-    ]);
+  return allMaterials;
+}
 
-    page.setPrograms(programs);
-    page.setMaterials(materials);
-
-    log("Data berhasil dimuat.", {
-      jumlahProgram: programs.length,
-      jumlahMateri: materials.length
-    });
-
-    return { programs, materials };
-  }
-
-  
   /* =========================================
      LEARNING PROGRESS
      Progres belajar pribadi setiap anggota
