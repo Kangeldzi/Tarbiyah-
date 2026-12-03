@@ -761,46 +761,48 @@ function getMaterialProgress(materialId) {
       }
       
 
-materialsEl.innerHTML = list.map((m) => {
-  const progress = getMaterialProgress(m.id);
+      materialsEl.innerHTML = list.map((m) => {
+        const progress = getMaterialProgress(m.id);
 
-  return `
-    <article class="learning-card">
-      <div class="learning-card-icon">${categoryIcon(m.category)}</div>
+        return `
+          <article class="learning-card">
+            <div class="learning-card-icon">${categoryIcon(m.category)}</div>
 
-      <div class="learning-card-body">
-        <h3>${escapeHtml(m.title || "Materi Kajian")}</h3>
-        <p>${escapeHtml(m.description || "")}</p>
+            <div class="learning-card-body">
+              <h3>${escapeHtml(m.title || "Materi Kajian")}</h3>
+              <p>${escapeHtml(m.description || "")}</p>
 
-        <div class="tl-material-progress ${progress.className}">
-          <span class="tl-material-progress-icon">${progress.icon}</span>
-          <span>${progress.label}</span>
-        </div>
+              <div class="tl-material-progress ${progress.className}">
+                <span class="tl-material-progress-icon">${progress.icon}</span>
+                <span>${progress.label}</span>
+              </div>
 
-        <button
-          type="button"
-          class="tl-open-material"
-          data-open-material="${escapeHtml(m.id)}">
-          📖 Buka Materi
-        </button>
-      </div>
-    </article>
-  `;
-}).join("");
+              <button
+                type="button"
+                class="tl-open-material"
+                data-open-material="${escapeHtml(m.id)}">
+                📖 Buka Materi
+              </button>
+            </div>
+          </article>
+        `;
+      }).join("");
 
-  
-document.addEventListener("click", (event) => {
-  const button = event.target.closest("[data-open-material]");
-  if (!button) return;
+    } // PENUTUP renderMaterials()
 
-  const id = button.dataset.openMaterial;
+    // Event listener dipasang satu kali, bukan setiap render.
+    document.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-open-material]");
+      if (!button) return;
 
-  if (window.TARBIYAH_LEARNING?.openMaterial) {
-    window.TARBIYAH_LEARNING.openMaterial(id);
-  } else {
-    alert("Penampil materi belum siap. Silakan muat ulang halaman.");
-  }
-});
+      const id = button.dataset.openMaterial;
+
+      if (window.TARBIYAH_LEARNING?.openMaterial) {
+        window.TARBIYAH_LEARNING.openMaterial(id);
+      } else {
+        alert("Penampil materi belum siap. Silakan muat ulang halaman.");
+      }
+    });
 
     function applyAll() {
       applyCategoryFilter();
