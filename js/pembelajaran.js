@@ -362,6 +362,75 @@ async function loadMaterials() {
   return allMaterials;
 }
 
+  
+  /* =========================================
+     REFRESH LEARNING DATA
+     Memuat program dan materi secara terpisah
+  ========================================= */
+
+  async function refresh() {
+    const page = await waitForLearningPage();
+
+    const [programResult, materialResult] =
+      await Promise.allSettled([
+        loadPrograms(),
+        loadMaterials()
+      ]);
+
+    let successCount = 0;
+
+    // Perbarui daftar program.
+    if (programResult.status === "fulfilled") {
+      page.setPrograms(programResult.value);
+      successCount++;
+
+      log(
+        "Program berhasil dimuat:",
+        programResult.value.length
+      );
+    } else {
+      console.error(
+        "[TARBIYAH PEMBELAJARAN] Gagal memuat program:",
+        programResult.reason
+      );
+    }
+
+    // Perbarui daftar materi.
+    if (materialResult.status === "fulfilled") {
+      page.setMaterials(materialResult.value);
+      successCount++;
+
+      log(
+        "Materi berhasil dimuat:",
+        materialResult.value.length
+      );
+    } else {
+      console.error(
+        "[TARBIYAH PEMBELAJARAN] Gagal memuat materi:",
+        materialResult.reason
+      );
+    }
+
+    // Hentikan proses hanya jika keduanya gagal.
+    if (successCount === 0) {
+      throw new Error(
+        "Program dan materi pembelajaran gagal dimuat."
+      );
+    }
+
+    return {
+      programs:
+        programResult.status === "fulfilled"
+          ? programResult.value
+          : [],
+
+      materials:
+        materialResult.status === "fulfilled"
+          ? materialResult.value
+          : []
+    };
+  }
+
   /* =========================================
      LEARNING PROGRESS
      Progres belajar pribadi setiap anggota
