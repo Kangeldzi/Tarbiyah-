@@ -327,41 +327,28 @@ async function hydrateArticleImages(container) {
     return data || [];
   }
 
-
 async function loadMaterials() {
-  const PAGE_SIZE = 100;
+  const PAGE_SIZE = 500;
   const allMaterials = [];
-  let from = 0;
 
-  while (true) {
+  for (let offset = 0; ; offset += PAGE_SIZE) {
     const { data, error } = await supabase
       .from(TABLE_MATERIALS)
       .select("*")
       .eq("status", "published")
       .order("created_at", { ascending: false })
-      .range(from, from + PAGE_SIZE - 1);
+      .range(offset, offset + PAGE_SIZE - 1);
 
-    if (error) {
-      console.error(
-        "[TARBIYAH PEMBELAJARAN] Gagal memuat materi:",
-        error
-      );
-      throw error;
-    }
+    if (error) throw error;
 
     const batch = data || [];
     allMaterials.push(...batch);
 
     if (batch.length < PAGE_SIZE) break;
-
-    from += PAGE_SIZE;
   }
-
-  log("Materi berhasil dimuat:", allMaterials.length);
 
   return allMaterials;
 }
-
   
   /* =========================================
      REFRESH LEARNING DATA
