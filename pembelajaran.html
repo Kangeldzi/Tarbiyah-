@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="id" data-theme="dark">
 <head>
@@ -197,33 +198,9 @@
       border-color: var(--color-primary);
     }
 
-    .learning-filters {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      margin-bottom: 20px;
+    .learning-section {
+      margin-top: 28px;
     }
-
-    .learning-filter {
-      padding: 9px 16px;
-      border: 1px solid var(--border-color);
-      border-radius: 30px;
-      background: var(--bg-primary);
-      color: var(--text-secondary);
-      font: inherit;
-      font-size: .82rem;
-      font-weight: 600;
-      cursor: pointer;
-      transition: .2s ease;
-    }
-
-    .learning-filter[aria-pressed="true"] {
-      border-color: var(--color-primary);
-      background: rgba(54,181,138,.13);
-      color: var(--color-primary);
-    }
-
-    .learning-section { margin-top: 28px; }
 
     .learning-section-heading {
       display: flex;
@@ -255,7 +232,9 @@
       cursor: pointer;
     }
 
-    .learning-view-all:hover { text-decoration: underline; }
+    .learning-view-all:hover {
+      text-decoration: underline;
+    }
 
     .learning-category-grid {
       display: grid;
@@ -287,7 +266,9 @@
       background: rgba(54,181,138,.10);
     }
 
-    .learning-category[hidden] { display: none; }
+    .learning-category[hidden] {
+      display: none;
+    }
 
     .learning-category-icon {
       display: grid;
@@ -439,7 +420,9 @@
       font-size: .78rem;
     }
 
-    [hidden] { display: none !important; }
+    [hidden] {
+      display: none !important;
+    }
 
     @media (max-width: 760px) {
       .learning-category-grid {
@@ -448,20 +431,36 @@
     }
 
     @media (max-width: 640px) {
-      .app-main { padding: 16px; }
-      .learning-search { width: 100%; }
+      .app-main {
+        padding: 16px;
+      }
+
+      .learning-search {
+        width: 100%;
+      }
+
       .learning-category {
         gap: 9px;
         padding: 13px 10px;
       }
+
       .learning-category-icon {
         width: 37px;
         height: 37px;
         font-size: 1.1rem;
       }
-      .learning-category strong { font-size: .78rem; }
-      .learning-category small { font-size: .68rem; }
-      .learning-card { padding: 14px; }
+
+      .learning-category strong {
+        font-size: .78rem;
+      }
+
+      .learning-category small {
+        font-size: .68rem;
+      }
+
+      .learning-card {
+        padding: 14px;
+      }
     }
   </style>
 </head>
@@ -473,9 +472,10 @@
       <div class="header-left">
         <div class="header-brand">
           <div class="brand-logo-wrap">
-            <img src="./assets/icons/icon-192.png"
-                 class="brand-logo"
-                 alt="Logo TARBIYAH">
+            <img
+              src="./assets/icons/icon-192.png"
+              class="brand-logo"
+              alt="Logo TARBIYAH">
           </div>
 
           <div class="header-brand-text">
@@ -486,16 +486,18 @@
       </div>
 
       <div class="header-right">
-        <button type="button"
-                id="btnTheme"
-                class="icon-button"
-                aria-label="Ubah tema">
+        <button
+          type="button"
+          id="btnTheme"
+          class="icon-button"
+          aria-label="Ubah tema">
           ☀
         </button>
 
-        <a href="./notifikasi.html"
-           class="icon-button"
-           aria-label="Notifikasi">
+        <a
+          href="./notifikasi.html"
+          class="icon-button"
+          aria-label="Notifikasi">
           ♧
         </a>
       </div>
@@ -504,19 +506,24 @@
     <main class="app-main learning-page">
 
       <header class="learning-page-header">
-        <a href="./dashboard.html"
-           class="tarbiyah-page-nav__button"
-           aria-label="Kembali ke Dashboard">
+        <a
+          href="./dashboard.html"
+          class="tarbiyah-page-nav__button"
+          aria-label="Kembali ke Dashboard">
+
           <span class="tarbiyah-page-nav__icon">
-            <svg viewBox="0 0 24 24"
-                 fill="none"
-                 stroke="currentColor"
-                 stroke-linecap="round"
-                 stroke-linejoin="round">
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-linecap="round"
+              stroke-linejoin="round">
+
               <line x1="19" y1="12" x2="5" y2="12"></line>
               <polyline points="12 19 5 12 12 5"></polyline>
             </svg>
           </span>
+
           <span class="tarbiyah-page-nav__label">
             Kembali ke Dashboard
           </span>
@@ -541,86 +548,110 @@
         </p>
       </section>
 
-      <form class="learning-search"
-            data-learning-search-form
-            role="search">
-        <input type="search"
-               placeholder="Cari program, kategori, atau materi..."
-               aria-label="Cari pembelajaran"
-               data-learning-search>
+      <form
+        class="learning-search"
+        data-learning-search-form
+        role="search">
+
+        <input
+          type="search"
+          placeholder="Cari program, kategori, atau materi..."
+          aria-label="Cari pembelajaran"
+          data-learning-search>
 
         <button type="submit" class="btn btn-primary">
           Cari
         </button>
       </form>
 
+      <!-- KATEGORI PEMBELAJARAN -->
       <section class="learning-section">
         <div class="learning-section-heading">
           <h3>Kategori Pembelajaran</h3>
         </div>
 
-        <div class="learning-category-grid" data-learning-categories>
+        <div
+          class="learning-category-grid"
+          data-learning-categories>
 
-          <a href="#materi-terbaru"
-             class="learning-category"
-             data-learning-category-link
-             data-category="akidah">
+          <a
+            href="#materi-terbaru"
+            class="learning-category"
+            data-learning-category-link
+            data-category="akidah">
+
             <span class="learning-category-icon">🌙</span>
+
             <span>
               <strong>Akidah & Tauhid</strong>
               <small>Dasar keimanan</small>
             </span>
           </a>
 
-          <a href="#materi-terbaru"
-             class="learning-category"
-             data-learning-category-link
-             data-category="ibadah">
+          <a
+            href="#materi-terbaru"
+            class="learning-category"
+            data-learning-category-link
+            data-category="ibadah">
+
             <span class="learning-category-icon">🕌</span>
+
             <span>
               <strong>Fikih Ibadah</strong>
               <small>Panduan beribadah</small>
             </span>
           </a>
 
-          <a href="#materi-terbaru"
-             class="learning-category"
-             data-learning-category-link
-             data-category="quran">
+          <a
+            href="#materi-terbaru"
+            class="learning-category"
+            data-learning-category-link
+            data-category="quran">
+
             <span class="learning-category-icon">📖</span>
+
             <span>
               <strong>Al-Qur'an</strong>
               <small>Tilawah & tadabbur</small>
             </span>
           </a>
 
-          <a href="#materi-terbaru"
-             class="learning-category"
-             data-learning-category-link
-             data-category="hadis">
+          <a
+            href="#materi-terbaru"
+            class="learning-category"
+            data-learning-category-link
+            data-category="hadis">
+
             <span class="learning-category-icon">📚</span>
+
             <span>
               <strong>Hadis</strong>
               <small>Belajar sunnah</small>
             </span>
           </a>
 
-          <a href="#materi-terbaru"
-             class="learning-category"
-             data-learning-category-link
-             data-category="akhlak">
+          <a
+            href="#materi-terbaru"
+            class="learning-category"
+            data-learning-category-link
+            data-category="akhlak">
+
             <span class="learning-category-icon">🌱</span>
+
             <span>
               <strong>Akhlak & Adab</strong>
               <small>Pembinaan karakter</small>
             </span>
           </a>
 
-          <a href="#materi-terbaru"
-             class="learning-category"
-             data-learning-category-link
-             data-category="sejarah">
+          <a
+            href="#materi-terbaru"
+            class="learning-category"
+            data-learning-category-link
+            data-category="sejarah">
+
             <span class="learning-category-icon">🏛️</span>
+
             <span>
               <strong>Sejarah Islam</strong>
               <small>Sirah & peradaban</small>
@@ -630,44 +661,59 @@
         </div>
       </section>
 
+      <!-- PROGRAM PEMBELAJARAN -->
       <section class="learning-section">
         <div class="learning-section-heading">
           <h3>Program Pembelajaran</h3>
           <a href="./agenda-tarbiyah.html">Lihat jadwal</a>
         </div>
 
-        <div class="learning-list" data-learning-programs>
+        <div
+          class="learning-list"
+          data-learning-programs>
+
           <div class="learning-empty">
             <span class="learning-empty-icon">🌿</span>
             <strong>Memuat program pembelajaran...</strong>
             <br>
             Mohon tunggu sebentar.
           </div>
+
         </div>
       </section>
 
-      <section class="learning-section" id="materi-terbaru">
+      <!-- MATERI PEMBELAJARAN -->
+      <section
+        class="learning-section"
+        id="materi-terbaru">
+
         <div class="learning-section-heading">
           <h3>Materi Pembelajaran</h3>
 
-          <button type="button"
-                  class="learning-view-all"
-                  data-learning-view-all
-                  hidden>
+          <button
+            type="button"
+            class="learning-view-all"
+            data-learning-view-all
+            hidden>
             Lihat Semua Materi
           </button>
         </div>
 
-        <div class="learning-list" data-learning-materials>
+        <div
+          class="learning-list"
+          data-learning-materials>
+
           <div class="learning-empty">
             <span class="learning-empty-icon">📚</span>
             <strong>Memuat materi pembelajaran...</strong>
             <br>
             Mohon tunggu sebentar.
           </div>
+
         </div>
       </section>
 
+      <!-- PERKEMBANGAN PEMBELAJARAN -->
       <section class="learning-section">
         <div class="learning-section-heading">
           <h3>Perkembangan Pembelajaran Saya</h3>
@@ -682,13 +728,15 @@
           </p>
 
           <div style="display:flex;gap:10px;flex-wrap:wrap;">
-            <a href="./profil-anggota.html"
-               class="btn btn-primary">
+            <a
+              href="./profil-anggota.html"
+              class="btn btn-primary">
               Lihat Profil Saya
             </a>
 
-            <a href="./kehadiran.html"
-               class="btn btn-secondary">
+            <a
+              href="./kehadiran.html"
+              class="btn btn-secondary">
               Riwayat Kehadiran
             </a>
           </div>
@@ -697,6 +745,7 @@
 
       <footer class="learning-footer">
         <p>Belajar, Bertumbuh, dan Berukhuwah.</p>
+
         <small>
           © <span data-dashboard-year>2026</span>
           TARBIYAH — Pembelajaran Muslim
@@ -752,11 +801,20 @@
       initialized: false
     };
 
-    const programsEl = document.querySelector("[data-learning-programs]");
-    const materialsEl = document.querySelector("[data-learning-materials]");
-    const searchForm = document.querySelector("[data-learning-search-form]");
-    const searchInput = document.querySelector("[data-learning-search]");
-    const viewAllButton = document.querySelector("[data-learning-view-all]");
+    const programsEl =
+      document.querySelector("[data-learning-programs]");
+
+    const materialsEl =
+      document.querySelector("[data-learning-materials]");
+
+    const searchForm =
+      document.querySelector("[data-learning-search-form]");
+
+    const searchInput =
+      document.querySelector("[data-learning-search]");
+
+    const viewAllButton =
+      document.querySelector("[data-learning-view-all]");
 
     function escapeHtml(value) {
       return String(value ?? "").replace(/[&<>"']/g, char => ({
@@ -769,7 +827,8 @@
     }
 
     function categoryIcon(category) {
-      return CATEGORY_ICONS[category] || CATEGORY_ICONS.default;
+      const key = normalizeText(category);
+      return CATEGORY_ICONS[key] || CATEGORY_ICONS.default;
     }
 
     function normalizeText(value) {
@@ -777,9 +836,11 @@
     }
 
     function getProgress(materialId) {
-      const progress = window.TARBIYAH_LEARNING?.getProgress?.();
+      const progress =
+        window.TARBIYAH_LEARNING?.getProgress?.();
+
       const item = progress instanceof Map
-        ? progress.get(materialId)
+        ? progress.get(String(materialId))
         : null;
 
       if (!item) {
@@ -817,7 +878,8 @@
           `${program.title || ""} ${program.description || ""} ${program.category || ""}`
         );
 
-        return categoryMatch && (!query || searchable.includes(query));
+        return categoryMatch &&
+          (!query || searchable.includes(query));
       });
     }
 
@@ -833,33 +895,38 @@
           `${material.title || ""} ${material.description || ""} ${material.category || ""}`
         );
 
-        return categoryMatch && (!query || searchable.includes(query));
+        return categoryMatch &&
+          (!query || searchable.includes(query));
       });
     }
+
+    /* =====================================
+       RENDER KARTU KATEGORI
+    ===================================== */
 
     function renderCategorySelection() {
       const query = normalizeText(state.query);
 
-      document.querySelectorAll("[data-learning-category-link]").forEach(link => {
-        const category = link.dataset.category || "";
-        const searchable = normalizeText(link.textContent);
+      document
+        .querySelectorAll("[data-learning-category-link]")
+        .forEach(link => {
+          const category = link.dataset.category || "";
+          const searchable = normalizeText(link.textContent);
 
-        link.setAttribute(
-          "aria-current",
-          String(state.filter === category)
-        );
+          link.setAttribute(
+            "aria-current",
+            String(state.filter === category)
+          );
 
-        // Kartu kategori tidak disembunyikan hanya karena filter kategori aktif.
-        link.hidden = Boolean(query && !searchable.includes(query));
-      });
-
-      document.querySelectorAll("[data-learning-filter]").forEach(button => {
-        button.setAttribute(
-          "aria-pressed",
-          String((button.dataset.learningFilter || "all") === state.filter)
-        );
-      });
+          link.hidden = Boolean(
+            query && !searchable.includes(query)
+          );
+        });
     }
+
+    /* =====================================
+       RENDER PROGRAM
+    ===================================== */
 
     function renderPrograms() {
       if (!programsEl) return;
@@ -880,17 +947,28 @@
 
       programsEl.innerHTML = list.map(program => `
         <article class="learning-card">
+
           <div class="learning-card-icon">
             ${categoryIcon(program.category)}
           </div>
 
           <div class="learning-card-body">
-            <h3>${escapeHtml(program.title || "Program Pembelajaran")}</h3>
-            <p>${escapeHtml(program.description || "Informasi program pembelajaran.")}</p>
+            <h3>
+              ${escapeHtml(program.title || "Program Pembelajaran")}
+            </h3>
+
+            <p>
+              ${escapeHtml(program.description || "Informasi program pembelajaran.")}
+            </p>
           </div>
+
         </article>
       `).join("");
     }
+
+    /* =====================================
+       RENDER MATERI
+    ===================================== */
 
     function renderMaterials() {
       if (!materialsEl) return;
@@ -907,7 +985,10 @@
           </div>
         `;
 
-        if (viewAllButton) viewAllButton.hidden = true;
+        if (viewAllButton) {
+          viewAllButton.hidden = true;
+        }
+
         return;
       }
 
@@ -916,13 +997,17 @@
         state.filter !== "all" ||
         Boolean(normalizeText(state.query));
 
-      const visibleList = shouldShowAll ? list : list.slice(0, 5);
+      const visibleList = shouldShowAll
+        ? list
+        : list.slice(0, 5);
 
       if (viewAllButton) {
         viewAllButton.hidden = list.length <= 5;
+
         viewAllButton.textContent = shouldShowAll
           ? "Tampilkan Lebih Sedikit"
           : "Lihat Semua Materi";
+
         viewAllButton.setAttribute(
           "aria-expanded",
           String(shouldShowAll)
@@ -934,12 +1019,16 @@
 
         return `
           <article class="learning-card">
+
             <div class="learning-card-icon">
               ${categoryIcon(material.category)}
             </div>
 
             <div class="learning-card-body">
-              <h3>${escapeHtml(material.title || "Materi Kajian")}</h3>
+
+              <h3>
+                ${escapeHtml(material.title || "Materi Kajian")}
+              </h3>
 
               <p>
                 ${escapeHtml(material.description || "Materi pembelajaran TARBIYAH.")}
@@ -958,11 +1047,16 @@
                   📖 Buka Materi
                 </button>
               </div>
+
             </div>
           </article>
         `;
       }).join("");
     }
+
+    /* =====================================
+       RENDER SEMUA KOMPONEN
+    ===================================== */
 
     function renderAll() {
       renderCategorySelection();
@@ -970,28 +1064,52 @@
       renderMaterials();
     }
 
+    /* =====================================
+       FILTER KATEGORI
+    ===================================== */
+
     function setFilter(category) {
       state.filter = category || "all";
-      state.showAllMaterials = state.filter !== "all";
+
+      state.showAllMaterials =
+        state.filter !== "all";
+
       renderAll();
     }
 
-      document.querySelectorAll("[data-learning-category-link]").forEach(link => {
-        link.addEventListener("click", event => {
-          event.preventDefault();
+    /* =====================================
+       EVENT LISTENERS
+    ===================================== */
 
-          setFilter(link.dataset.category || "all");
+    function bindEvents() {
 
-          document.getElementById("materi-terbaru")?.scrollIntoView({
-            behavior: "smooth",
-            block: "start"
+      // Klik kartu kategori
+      document
+        .querySelectorAll("[data-learning-category-link]")
+        .forEach(link => {
+
+          link.addEventListener("click", event => {
+            event.preventDefault();
+
+            setFilter(link.dataset.category || "all");
+
+            document
+              .getElementById("materi-terbaru")
+              ?.scrollIntoView({
+                behavior: "smooth",
+                block: "start"
+              });
           });
-        });
-      });
 
+        });
+
+      // Tombol lihat semua materi
       if (viewAllButton) {
         viewAllButton.addEventListener("click", () => {
-          state.showAllMaterials = !state.showAllMaterials;
+
+          state.showAllMaterials =
+            !state.showAllMaterials;
+
           renderMaterials();
 
           if (state.showAllMaterials) {
@@ -1000,62 +1118,104 @@
               block: "start"
             });
           }
+
         });
       }
 
+      // Form pencarian
       if (searchForm) {
         searchForm.addEventListener("submit", event => {
           event.preventDefault();
+
           state.query = searchInput?.value || "";
-          state.showAllMaterials = Boolean(normalizeText(state.query));
+          state.showAllMaterials =
+            Boolean(normalizeText(state.query));
+
           renderAll();
         });
       }
 
+      // Pencarian langsung saat mengetik
       if (searchInput) {
         searchInput.addEventListener("input", () => {
+
           state.query = searchInput.value || "";
-          state.showAllMaterials = Boolean(normalizeText(state.query));
+
+          state.showAllMaterials =
+            Boolean(normalizeText(state.query));
+
           renderAll();
+
         });
       }
 
+      // Membuka materi
       document.addEventListener("click", event => {
-        const button = event.target.closest("[data-open-material]");
+
+        const button =
+          event.target.closest("[data-open-material]");
+
         if (!button) return;
 
-        const materialId = button.dataset.openMaterial;
+        const materialId =
+          button.dataset.openMaterial;
 
         if (!materialId) {
-          console.error("[TARBIYAH] ID materi tidak ditemukan.");
+          console.error(
+            "[TARBIYAH] ID materi tidak ditemukan."
+          );
           return;
         }
 
-        const openMaterial = window.TARBIYAH_LEARNING?.openMaterial;
+        const openMaterial =
+          window.TARBIYAH_LEARNING?.openMaterial;
 
         if (typeof openMaterial === "function") {
+
           openMaterial(materialId);
+
         } else {
-          console.error("[TARBIYAH] Fungsi openMaterial belum tersedia.");
-          alert("Penampil materi belum siap. Silakan muat ulang halaman.");
+
+          console.error(
+            "[TARBIYAH] Fungsi openMaterial belum tersedia."
+          );
+
+          alert(
+            "Penampil materi belum siap. Silakan muat ulang halaman."
+          );
+
         }
+
       });
+
     }
 
+    /* =====================================
+       API UNTUK PEMBELAJARAN.JS
+    ===================================== */
+
     function setPrograms(list) {
-      state.programs = Array.isArray(list) ? list : [];
+      state.programs = Array.isArray(list)
+        ? list
+        : [];
+
       renderPrograms();
     }
 
     function setMaterials(list) {
-      state.materials = Array.isArray(list) ? list : [];
+      state.materials = Array.isArray(list)
+        ? list
+        : [];
+
       renderMaterials();
     }
 
     window.LearningPage = {
-      version: "3.0.0",
+      version: "3.1.0",
+
       setPrograms,
       setMaterials,
+
       getState() {
         return {
           ...state,
@@ -1063,39 +1223,66 @@
           materials: [...state.materials]
         };
       },
+
       refresh() {
         renderAll();
       }
     };
 
     window.TARBIYAH_LEARNING_PAGE = {
-      version: "3.0.0",
+      version: "3.1.0",
       refresh: renderAll
     };
 
+    /* =====================================
+       INISIALISASI HALAMAN
+    ===================================== */
+
     function initialize() {
       if (state.initialized) return;
+
       state.initialized = true;
 
       bindEvents();
       renderAll();
 
-      const year = document.querySelector("[data-dashboard-year]");
-      if (year) year.textContent = new Date().getFullYear();
+      const year =
+        document.querySelector("[data-dashboard-year]");
 
-      console.info("[TARBIYAH] Learning Page v3.0.0 aktif.");
+      if (year) {
+        year.textContent =
+          new Date().getFullYear();
+      }
+
+      console.info(
+        "[TARBIYAH] Learning Page v3.1.0 aktif."
+      );
+
+      console.info(
+        "[TARBIYAH] Navigasi kategori menggunakan kartu akses cepat."
+      );
     }
 
     if (document.readyState === "loading") {
-      document.addEventListener("DOMContentLoaded", initialize, { once: true });
+
+      document.addEventListener(
+        "DOMContentLoaded",
+        initialize,
+        { once: true }
+      );
+
     } else {
+
       initialize();
+
     }
+
   })(window, document);
   </script>
 
   <!-- ERUDA CONSOLE -->
   <script src="https://cdn.jsdelivr.net/npm/eruda"></script>
+
   <script>
     if (window.eruda) {
       eruda.init();
