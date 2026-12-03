@@ -169,11 +169,199 @@
         font-size:18px;
       }
 
-      .tl-admin-actions {
-        display:flex;
-        flex-wrap:wrap;
-        gap:8px;
-      }
+      
+.tl-admin-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+/* Sistem tombol Admin */
+.tl-admin button {
+  min-height: 42px;
+  padding: 10px 16px;
+  border: 1px solid transparent;
+  border-radius: 11px;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: .01em;
+  cursor: pointer;
+  transition:
+    background .2s ease,
+    color .2s ease,
+    border-color .2s ease,
+    box-shadow .2s ease,
+    transform .2s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.tl-admin button:focus-visible {
+  outline: 3px solid rgba(54,181,138,.35);
+  outline-offset: 3px;
+}
+
+.tl-admin button:disabled {
+  opacity: .6;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+}
+
+/* + Program dan + Materi */
+.tl-admin .tl-admin-actions .tl-btn-primary {
+  min-height: 44px;
+  padding: 11px 18px;
+  border: 1px solid #2b9278;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #278b70, #176b5c);
+  color: #fff;
+  box-shadow: 0 5px 14px rgba(23,107,92,.18);
+}
+
+.tl-admin .tl-admin-actions .tl-btn-primary:hover {
+  background: linear-gradient(135deg, #32a486, #207b68);
+  border-color: #42b996;
+  box-shadow: 0 7px 18px rgba(23,107,92,.25);
+  transform: translateY(-2px);
+}
+
+.tl-admin .tl-admin-actions .tl-btn-primary:active {
+  transform: translateY(0) scale(.98);
+}
+
+/* Navigasi tab Program dan Materi */
+.tl-admin-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 5px;
+  margin: 0 0 18px;
+  border: 1px solid var(--border-color, #dce8e5);
+  border-radius: 13px;
+  background: var(--bg-primary, rgba(120,140,130,.07));
+}
+
+.tl-admin .tl-admin-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 43px;
+  padding: 10px 16px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text-secondary, #71817c);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.tl-admin .tl-admin-tab:hover {
+  background: rgba(54,181,138,.09);
+  color: var(--color-primary, #36b58a);
+}
+
+.tl-admin .tl-admin-tab.active {
+  border-color: rgba(54,181,138,.25);
+  background: var(--bg-secondary, #fff);
+  color: var(--color-primary, #267a78);
+  box-shadow: 0 2px 8px rgba(0,0,0,.08);
+}
+
+/* Tema gelap */
+html[data-theme="dark"] .tl-admin .tl-admin-tab.active {
+  background: rgba(54,181,138,.16);
+  color: #65d6ad;
+  border-color: rgba(101,214,173,.25);
+  box-shadow: 0 2px 10px rgba(0,0,0,.14);
+}
+
+/* Tablet dan layar menengah */
+@media (min-width: 601px) and (max-width: 900px) {
+  .tl-admin {
+    padding: 18px;
+  }
+
+  .tl-admin-actions {
+    gap: 9px;
+  }
+
+  .tl-admin .tl-admin-actions .tl-btn-primary {
+    min-height: 43px;
+    padding-inline: 16px;
+  }
+}
+
+/* Mobile */
+@media (max-width: 600px) {
+  .tl-admin {
+    padding: 15px;
+    border-radius: 16px;
+  }
+
+  .tl-admin-header {
+    align-items: flex-start;
+    gap: 14px;
+  }
+
+  .tl-admin-header > div:first-child {
+    min-width: 0;
+  }
+
+  .tl-admin-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+    gap: 9px;
+  }
+
+  .tl-admin .tl-admin-actions .tl-btn-primary {
+    width: 100%;
+    min-width: 0;
+    min-height: 44px;
+    padding: 10px 8px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+
+  .tl-admin-tabs {
+    gap: 5px;
+    padding: 4px;
+    margin-bottom: 15px;
+  }
+
+  .tl-admin .tl-admin-tab {
+    min-height: 42px;
+    padding: 9px 8px;
+    font-size: 12px;
+  }
+}
+
+/* Layar sangat kecil */
+@media (max-width: 360px) {
+  .tl-admin {
+    padding: 12px;
+  }
+
+  .tl-admin .tl-admin-actions .tl-btn-primary {
+    font-size: 11px;
+    padding-inline: 5px;
+  }
+}
+
+/* Kurangi animasi jika pengguna memilih reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  .tl-admin button {
+    transition: none;
+  }
+}
 
       .tl-admin button {
         cursor:pointer;
