@@ -22,6 +22,9 @@
   let pptxRenderer = null;
   let currentMaterial = null;
   let currentSignedUrl = null;
+  let currentUserId = null;
+  let learningProgress = new Map();
+  let progressSaving = false;
 
   const log = (...args) =>
     console.info("[TARBIYAH PEMBELAJARAN]", ...args);
@@ -355,6 +358,166 @@ async function hydrateArticleImages(container) {
     return { programs, materials };
   }
 
+  
+  /* =========================================
+     LEARNING PROGRESS
+     Progres belajar pribadi setiap anggota
+  ========================================= */
+
+  async function getCurrentUser() {
+    const { data, error } = await supabase.auth.getUser();
+
+    if (error) throw error;
+
+    if (!data?.user) {
+      throw new Error("Sesi login tidak ditemukan.");
+    }
+
+    currentUserId = data.user.id;
+    return data.user;
+  }
+
+  async function loadProgress() {
+    await getCurrentUser();
+
+    const { data, error } = await supabase
+      .from("learning_progress")
+      .select("material_id, status, started_at, completed_at")
+      .eq("user_id", currentUserId);
+
+    if (error) throw error;
+
+    learningProgress.clear();
+
+    (data || []).forEach(item => {
+      learningProgress.set(String(item.material_id), item);
+    });
+
+    log("Progres belajar berhasil dimuat.", {
+      jumlah: learningProgress.size
+    });
+
+    return learningProgress;
+  }
+
+  async function ensureProgress(materialId) {
+    if (!currentUserId) {
+      await getCurrentUser();
+    }
+
+    const key = String(materialId);
+    const existing = learningProgress.get(key);
+
+    // Jangan mengubah materi yang sudah selesai.
+    if (existing) return existing;
+
+    const now = new Date().toISOString();
+
+    const { data, error } = await supabase
+      .from("learning_progress")
+      .upsert({
+        user_id: currentUserId,
+        material_id: materialId,
+        status: "in_progress",
+        started_at: now,
+        completed_at: null,
+        updated_at: now
+      }, {
+        onConflict: "user_id,material_id"
+      })
+      .select("material_id, status, started_at, completed_at")
+      .single();
+
+    if (error) throw error;
+
+    learningProgress.set(key, data);
+    return data;
+  }
+
+  async function completeMaterial(materialId) {
+    if (progressSaving) return;
+
+    if (!currentUserId) {
+      await getCurrentUser();
+    }
+
+    const key = String(materialId);
+    const existing = learningProgress.get(key);
+
+    if (existing?.status === "completed") return existing;
+
+    progressSaving = true;
+    updateProgressButton("Menyimpan...", true);
+
+    try {
+      const now = new Date().toISOString();
+
+      const { data, error } = await supabase
+        .from("learning_progress")
+        .upsert({
+          user_id: currentUserId,
+          material_id: materialId,
+          status: "completed",
+          started_at: existing?.started_at || now,
+          completed_at: now,
+          updated_at: now
+        }, {
+          onConflict: "user_id,material_id"
+        })
+        .select("material_id, status, started_at, completed_at")
+        .single();
+
+      if (error) throw error;
+
+      learningProgress.set(key, data);
+      updateProgressButton("✓ Materi Selesai", true);
+
+      log("Materi berhasil ditandai selesai.", materialId);
+
+      return data;
+
+    } catch (error) {
+      console.error(
+        "[TARBIYAH PEMBELAJARAN] Gagal menyimpan progres:",
+        error
+      );
+
+      updateProgressButton("Coba Lagi", false);
+      alert(error.message || "Gagal menyimpan progres belajar.");
+
+    } finally {
+      progressSaving = false;
+    }
+  }
+
+  function updateProgressButton(label, completed = false) {
+    const button = document.getElementById("tlProgressButton");
+    if (!button) return;
+
+    button.textContent = label;
+    button.disabled = completed || progressSaving;
+
+    button.classList.toggle("is-completed", completed);
+  }
+
+  function renderProgressButton(materialId) {
+    const button = document.getElementById("tlProgressButton");
+    if (!button) return;
+
+    const progress = learningProgress.get(String(materialId));
+
+    if (progress?.status === "completed") {
+      updateProgressButton("✓ Materi Selesai", true);
+      return;
+    }
+
+    updateProgressButton("✓ Tandai Selesai", false);
+
+    button.onclick = () => {
+      completeMaterial(materialId);
+    };
+  }
+
   /* =========================================
      STORAGE SIGNED URL
   ========================================= */
@@ -445,6 +608,35 @@ async function hydrateArticleImages(container) {
         font-size:20px;
       }
 
+            .tl-progress-button {
+        flex: 0 0 auto;
+        padding: 9px 12px;
+        border: 1px solid #267a78;
+        border-radius: 9px;
+        background: #267a78;
+        color: #fff;
+        font-size: 12px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+
+      .tl-progress-button:disabled {
+        opacity: .75;
+        cursor: default;
+      }
+
+      .tl-progress-button.is-completed {
+        border-color: #28734f;
+        background: #28734f;
+      }
+
+      @media(max-width:480px) {
+        .tl-progress-button {
+          padding: 8px 9px;
+          font-size: 11px;
+        }
+      }
+      
       .tl-viewer-content {
         flex:1;
         min-height:0;
@@ -947,10 +1139,19 @@ async function hydrateArticleImages(container) {
       <section class="tl-viewer-dialog" role="dialog"
         aria-modal="true" aria-label="Penampil materi">
 
-        <header class="tl-viewer-header">
+                <header class="tl-viewer-header">
           <div class="tl-viewer-title" id="tlViewerTitle">
             Materi Pembelajaran
           </div>
+
+          <button
+            type="button"
+            class="tl-progress-button"
+            id="tlProgressButton"
+          >
+            ✓ Tandai Selesai
+          </button>
+
           <button type="button" class="tl-viewer-close"
             id="tlViewerClose" aria-label="Tutup">×</button>
         </header>
@@ -1115,7 +1316,13 @@ async function hydrateArticleImages(container) {
     content.innerHTML =
       `<div class="tl-viewer-message">Menyiapkan materi...</div>`;
 
-    try {
+        try {
+      // Catat progres saat anggota membuka materi.
+      await ensureProgress(material.id);
+
+      // Tampilkan status progres pada tombol Viewer.
+      renderProgressButton(material.id);
+
       const path = material.file_url;
 
       if (!path && material.material_type !== "article") {
@@ -1317,6 +1524,10 @@ const readingTime = Math.max(1, Math.ceil(wordCount / 200));
       log("Memulai koneksi database...");
       await waitForClient();
       createViewer();
+
+      // Ambil progres milik anggota yang sedang login.
+      await loadProgress();
+
       await refresh();
       log("Integrasi pembelajaran berhasil dijalankan.");
     } catch (error) {
@@ -1333,13 +1544,16 @@ const readingTime = Math.max(1, Math.ceil(wordCount / 200));
     }
   }
 
-  window.TARBIYAH_LEARNING = {
+    window.TARBIYAH_LEARNING = {
     refresh,
     loadPrograms,
     loadMaterials,
     createFileUrl,
     openMaterial,
-    closeViewer
+    closeViewer,
+    loadProgress,
+    completeMaterial,
+    getProgress: () => learningProgress
   };
 
   if (document.readyState === "loading") {
