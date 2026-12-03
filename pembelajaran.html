@@ -554,37 +554,6 @@
         </button>
       </form>
 
-      <section class="learning-filters" aria-label="Filter kategori">
-        <button type="button" class="learning-filter"
-                data-learning-filter="all" aria-pressed="true">
-          Semua
-        </button>
-        <button type="button" class="learning-filter"
-                data-learning-filter="akidah" aria-pressed="false">
-          Akidah & Tauhid
-        </button>
-        <button type="button" class="learning-filter"
-                data-learning-filter="ibadah" aria-pressed="false">
-          Fikih Ibadah
-        </button>
-        <button type="button" class="learning-filter"
-                data-learning-filter="quran" aria-pressed="false">
-          Al-Qur'an
-        </button>
-        <button type="button" class="learning-filter"
-                data-learning-filter="hadis" aria-pressed="false">
-          Hadis
-        </button>
-        <button type="button" class="learning-filter"
-                data-learning-filter="akhlak" aria-pressed="false">
-          Akhlak & Adab
-        </button>
-        <button type="button" class="learning-filter"
-                data-learning-filter="sejarah" aria-pressed="false">
-          Sejarah Islam
-        </button>
-      </section>
-
       <section class="learning-section">
         <div class="learning-section-heading">
           <h3>Kategori Pembelajaran</h3>
@@ -1006,13 +975,6 @@
       state.showAllMaterials = state.filter !== "all";
       renderAll();
     }
-
-    function bindEvents() {
-      document.querySelectorAll("[data-learning-filter]").forEach(button => {
-        button.addEventListener("click", () => {
-          setFilter(button.dataset.learningFilter || "all");
-        });
-      });
 
       document.querySelectorAll("[data-learning-category-link]").forEach(link => {
         link.addEventListener("click", event => {
