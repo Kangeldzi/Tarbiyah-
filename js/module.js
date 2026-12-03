@@ -1,4 +1,3 @@
-
 /* ============================================================
    TARBIYAH — MODULE INTEGRATION ENGINE
    File    : js/module.js
@@ -60,14 +59,6 @@
       description: "Ruang pembelajaran dan pengembangan ilmu.",
       icon: "book-open",
       url: "./pembelajaran.html",
-      access: "member"
-    },
-    materi: {
-      id: "materi",
-      title: "Materi Pembelajaran",
-      description: "Kumpulan materi pembelajaran TARBIYAH.",
-      icon: "book-text",
-      url: "./materi-pembelajaran.html",
       access: "member"
     },
     kajian: {
@@ -168,8 +159,10 @@
     anggota: "profil",
     "agenda-tarbiyah": "agenda",
     jadwal: "agenda",
-    "materi-pembelajaran": "materi",
-    "materi-tarbiyah": "materi",
+// Materi kini menjadi bagian dari modul Pembelajaran.
+    "materi": "pembelajaran",
+    "materi-pembelajaran": "pembelajaran",
+    "materi-tarbiyah": "pembelajaran",
     "berita-pengumuman": "berita",
     pengumuman: "berita",
     "galeri-foto-video": "galeri",
