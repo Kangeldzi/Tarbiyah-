@@ -22,18 +22,6 @@ const ROLE_CONTENT_MANAGER = [
   ...ROLE_FULL_ADMIN,
   ...ROLE_MENTOR
 ];
-
-const canManagePrograms = () =>
-  hasRole(ROLE_CONTENT_MANAGER);
-
-const canManageMaterials = () =>
-  hasRole(ROLE_CONTENT_MANAGER);
-
-const canManage = () =>
-  canManagePrograms() || canManageMaterials();
-
-const canDelete = () =>
-  hasRole(ROLE_CONTENT_MANAGER);
    
   const CATEGORIES = [
     ["akidah", "Akidah"],
@@ -76,20 +64,18 @@ const canDelete = () =>
     const hasRole = (roles) =>
     currentRoles.some(role => roles.includes(role));
 
-  // Super Admin dan Admin mengelola seluruh modul.
+    // Hak pengelolaan penuh untuk Super Admin, Admin, dan Mentor.
   const canManagePrograms = () =>
-    hasRole(ROLE_FULL_ADMIN);
+    hasRole(ROLE_CONTENT_MANAGER);
 
-  // Mentor hanya mengelola materi pembelajaran.
   const canManageMaterials = () =>
-    hasRole([...ROLE_FULL_ADMIN, ...ROLE_MENTOR]);
+    hasRole(ROLE_CONTENT_MANAGER);
 
   const canManage = () =>
     canManagePrograms() || canManageMaterials();
 
-  // Penghapusan hanya untuk Super Admin dan Admin.
   const canDelete = () =>
-    canManagePrograms();
+    hasRole(ROLE_CONTENT_MANAGER);
 
   function wait(ms) {
     return new Promise(resolve => setTimeout(resolve, ms));
