@@ -15,8 +15,8 @@
   const TABLE_PROGRAM = "learning_programs";
   const TABLE_MATERIAL = "learning_materials";
 
-  const ROLE_ADMIN = ["super_admin", "admin", "mentor"];
-  const ROLE_DELETE = ["super_admin", "admin"];
+  const ROLE_FULL_ADMIN = ["super_admin", "admin"];
+  const ROLE_MENTOR = ["mentor"];
 
   const CATEGORIES = [
     ["akidah", "Akidah"],
@@ -56,11 +56,23 @@
       "'": "&#39;"
     })[char]);
 
-  const hasRole = (roles) =>
+    const hasRole = (roles) =>
     currentRoles.some(role => roles.includes(role));
 
-  const canManage = () => hasRole(ROLE_ADMIN);
-  const canDelete = () => hasRole(ROLE_DELETE);
+  // Super Admin dan Admin mengelola seluruh modul.
+  const canManagePrograms = () =>
+    hasRole(ROLE_FULL_ADMIN);
+
+  // Mentor hanya mengelola materi pembelajaran.
+  const canManageMaterials = () =>
+    hasRole([...ROLE_FULL_ADMIN, ...ROLE_MENTOR]);
+
+  const canManage = () =>
+    canManagePrograms() || canManageMaterials();
+
+  // Penghapusan hanya untuk Super Admin dan Admin.
+  const canDelete = () =>
+    canManagePrograms();
 
   function wait(ms) {
     return new Promise(resolve => setTimeout(resolve, ms));
@@ -651,29 +663,42 @@
     panel.id = "tlAdminPanel";
     panel.className = "tl-admin";
 
-    panel.innerHTML = `
+        panel.innerHTML = `
       <div class="tl-admin-header">
         <div>
           <h3>Pengelolaan Pembelajaran</h3>
           <small>Kelola program dan materi pembelajaran</small>
         </div>
+
         <div class="tl-admin-actions">
-          <button class="tl-btn-primary" data-action="add-program">
-            + Program
-          </button>
-          <button class="tl-btn-primary" data-action="add-material">
-            + Materi
-          </button>
+          ${canManagePrograms() ? `
+            <button class="tl-btn-primary" data-action="add-program">
+              + Program
+            </button>
+          ` : ""}
+
+          ${canManageMaterials() ? `
+            <button class="tl-btn-primary" data-action="add-material">
+              + Materi
+            </button>
+          ` : ""}
         </div>
       </div>
 
       <div class="tl-admin-tabs">
-        <button class="tl-admin-tab active" data-tab="program">
-          Program
-        </button>
-        <button class="tl-admin-tab" data-tab="material">
-          Materi
-        </button>
+        ${canManagePrograms() ? `
+          <button class="tl-admin-tab ${activeTab === "program" ? "active" : ""}"
+            data-tab="program">
+            Program
+          </button>
+        ` : ""}
+
+        ${canManageMaterials() ? `
+          <button class="tl-admin-tab ${activeTab === "material" ? "active" : ""}"
+            data-tab="material">
+            Materi
+          </button>
+        ` : ""}
       </div>
 
       <div id="tlAdminList" class="tl-admin-list">
@@ -701,7 +726,7 @@
     document.body.appendChild(modal);
   }
 
-  let activeTab = "program";
+ let activeTab = "program";
 
   function renderList() {
     const list = document.getElementById("tlAdminList");
@@ -820,6 +845,11 @@
 
   function openProgramForm(item = null) {
     const editing = Boolean(item);
+
+   if (!canManagePrograms()) {
+      alert("Akses pengelolaan Program hanya untuk Admin.");
+      return;
+    }
 
     openModal(
       editing ? "Edit Program Pembelajaran" : "Tambah Program Pembelajaran",
@@ -1694,6 +1724,10 @@
 
 
   function openMaterialForm(item = null) {
+    if (!canManageMaterials()) {
+      alert("Anda tidak memiliki izin mengelola materi.");
+      return;
+    }
     if (!programs.length) {
       alert("Buat program pembelajaran terlebih dahulu.");
       return;
@@ -2216,35 +2250,46 @@
       const id = button.dataset.id;
 
       if (tab) {
+        if (tab === "program" && !canManagePrograms()) return;
+        if (tab === "material" && !canManageMaterials()) return;
+
         activeTab = tab;
 
         panel.querySelectorAll("[data-tab]").forEach(element =>
-          element.classList.toggle("active", element.dataset.tab === tab)
+          element.classList.toggle(
+            "active",
+            element.dataset.tab === tab
+          )
         );
 
         renderList();
         return;
       }
 
-      if (action === "add-program") openProgramForm();
-      if (action === "add-material") openMaterialForm();
+      if (action === "add-program" && canManagePrograms()) {
+        openProgramForm();
+      }
 
-      if (action === "edit-program") {
+      if (action === "add-material" && canManageMaterials()) {
+        openMaterialForm();
+      }
+
+      if (action === "edit-program" && canManagePrograms()) {
         const item = programs.find(row => row.id === id);
         if (item) openProgramForm(item);
       }
 
-      if (action === "edit-material") {
+      if (action === "edit-material" && canManageMaterials()) {
         const item = materials.find(row => row.id === id);
         if (item) openMaterialForm(item);
       }
 
-      if (action === "delete-program") {
+      if (action === "delete-program" && canManagePrograms()) {
         const item = programs.find(row => row.id === id);
         if (item) deleteItem(TABLE_PROGRAM, item, "program");
       }
 
-      if (action === "delete-material") {
+      if (action === "delete-material" && canManagePrograms()) {
         const item = materials.find(row => row.id === id);
         if (item) deleteItem(TABLE_MATERIAL, item, "materi");
       }
@@ -2273,6 +2318,9 @@
     try {
       await waitForClient();
       await loadIdentity();
+      activeTab = canManagePrograms()
+        ? "program"
+        : "material";
 
       if (!canManage()) {
         log("Panel tidak ditampilkan. Role tidak memiliki akses pengelolaan.");
