@@ -1008,26 +1008,28 @@
   <!-- LOGIC HALAMAN PEMBELAJARAN -->
   <script>
  
+<script>
 (function (window, document) {
   "use strict";
 
-  if (window.TARBIYAH_LEARNING_PAGE) {
+  /*
+   * TARBIYAH LEARNING PAGE
+   * Versi pemulihan: 4.0.1
+   *
+   * Kompatibilitas:
+   * window.LearningPage
+   * - setPrograms()
+   * - setMaterials()
+   * - getState()
+   * - refresh()
+   *
+   * Mesin pembelajaran dan admin tidak diubah.
+   */
+
+  if (window.TARBIYAH_LEARNING_PAGE?.initialized) {
     console.warn("[TARBIYAH] Learning Page sudah aktif.");
     return;
   }
-
-  /* =====================================
-     KONFIGURASI KATEGORI
-  ===================================== */
-
-  const CATEGORY_LABELS = {
-    akidah: "Akidah & Tauhid",
-    ibadah: "Fikih Ibadah",
-    quran: "Al-Qur'an",
-    hadis: "Hadis",
-    akhlak: "Akhlak & Adab",
-    sejarah: "Sejarah Islam"
-  };
 
   const CATEGORY_ICONS = {
     akidah: "🌙",
@@ -1049,12 +1051,6 @@
     other: "Dokumen Lainnya"
   };
 
-  const ALLOWED_CATEGORIES = Object.keys(CATEGORY_LABELS);
-
-  /* =====================================
-     STATE
-  ===================================== */
-
   const state = {
     programs: [],
     materials: [],
@@ -1066,97 +1062,25 @@
     initialized: false
   };
 
-  const $ = selector => document.querySelector(selector);
+  const $ = (selector, root = document) =>
+    root.querySelector(selector);
 
-  const programsEl = $("[data-learning-programs]");
-  const latestEl = $("[data-learning-materials]");
-  const libraryEl = $("[data-learning-library]");
+  const $$ = (selector, root = document) =>
+    Array.from(root.querySelectorAll(selector));
 
-  const searchForm = $("[data-learning-search-form]");
-  const searchInput = $("[data-learning-search]");
-  const librarySearch = $("[data-library-search]");
-  const libraryType = $("[data-library-type]");
-
-  const libraryTotal = $("[data-library-total]");
-  const libraryResult = $("[data-library-result]");
-
-  /* =====================================
-     NORMALISASI TEKS
-  ===================================== */
-
-  function normalizeText(value) {
-    return String(value ?? "")
-      .toLowerCase()
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .replace(/[^a-z0-9]+/g, " ")
-      .trim()
-      .replace(/\s+/g, " ");
-  }
-
-  function normalize(value) {
-    return normalizeText(value);
-  }
-
-  /* =====================================
-     NORMALISASI KATEGORI
-  ===================================== */
-
-  function normalizeCategory(value) {
-    const category = normalizeText(value);
-
-    const aliases = {
-      aqidah: "akidah",
-      akidah: "akidah",
-      tauhid: "akidah",
-      "akidah tauhid": "akidah",
-      "aqidah tauhid": "akidah",
-
-      fiqih: "ibadah",
-      fikih: "ibadah",
-      ibadah: "ibadah",
-      "fikih ibadah": "ibadah",
-      "fiqih ibadah": "ibadah",
-
-      alquran: "quran",
-      "al quran": "quran",
-      quran: "quran",
-      qur an: "quran",
-
-      hadis: "hadis",
-      hadits: "hadis",
-      hadith: "hadis",
-
-      akhlak: "akhlak",
-      adab: "akhlak",
-      "akhlak adab": "akhlak",
-      "akhlak dan adab": "akhlak",
-
-      sirah: "sejarah",
-      sejarah: "sejarah",
-      "sejarah islam": "sejarah"
-    };
-
-    return aliases[category] || category;
-  }
-
-  function categoryIcon(category) {
-    const key = normalizeCategory(category);
-
-    return CATEGORY_ICONS[key] ||
-      CATEGORY_ICONS.default;
-  }
-
-  function categoryLabel(category) {
-    const key = normalizeCategory(category);
-
-    return CATEGORY_LABELS[key] ||
-      String(category || "Umum");
-  }
-
-  /* =====================================
-     HTML SECURITY
-  ===================================== */
+  const elements = {
+    programs: $("[data-learning-programs]"),
+    latest: $("[data-learning-materials]"),
+    library: $("[data-learning-library]"),
+    searchForm: $("[data-learning-search-form]"),
+    search: $("[data-learning-search]"),
+    librarySearch: $("[data-library-search]"),
+    libraryType: $("[data-library-type]"),
+    libraryTotal: $("[data-library-total]"),
+    libraryResult: $("[data-library-result]"),
+    libraryReset: $("[data-library-reset]"),
+    scrollLibrary: $("[data-scroll-library]")
+  };
 
   function escapeHTML(value) {
     return String(value ?? "").replace(/[&<>"']/g, char => ({
@@ -1168,9 +1092,35 @@
     })[char]);
   }
 
-  /* =====================================
-     FORMAT MATERI
-  ===================================== */
+  function normalize(value) {
+    return String(value ?? "")
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
+  }
+
+  function normalizeCategory(value) {
+    const category = normalize(value);
+
+    const aliases = {
+      aqidah: "akidah",
+      tauhid: "akidah",
+      fiqih: "ibadah",
+      fikih: "ibadah",
+      "al quran": "quran",
+      alquran: "quran",
+      sirah: "sejarah"
+    };
+
+    return aliases[category] || category;
+  }
+
+  function categoryIcon(category) {
+    return CATEGORY_ICONS[normalizeCategory(category)] ||
+      CATEGORY_ICONS.default;
+  }
 
   function getMaterialType(material) {
     const type = normalize(material?.material_type);
@@ -1189,33 +1139,23 @@
 
     if (
       type === "video" ||
-      ["mp4", "webm", "mov", "mkv"].includes(extension)
-    ) {
-      return "video";
-    }
+      ["mp4", "webm", "mov"].includes(extension)
+    ) return "video";
 
     if (
       type === "audio" ||
       ["mp3", "mpeg", "m4a", "wav", "ogg", "weba"].includes(extension)
-    ) {
-      return "audio";
-    }
+    ) return "audio";
 
     if (
       type === "presentation" ||
       ["ppt", "pptx"].includes(extension)
-    ) {
-      return "presentation";
-    }
+    ) return "presentation";
 
     if (type === "link") return "link";
 
     return "other";
   }
-
-  /* =====================================
-     PROGRESS PEMBELAJARAN
-  ===================================== */
 
   function getProgress(materialId) {
     const progress =
@@ -1248,66 +1188,31 @@
     };
   }
 
-  function createProgressHTML(materialId) {
-    const progress = getProgress(materialId);
-
-    return `
-      <div class="tl-material-progress ${progress.className}">
-        <span>${progress.icon}</span>
-        <span>${progress.label}</span>
-      </div>
-    `;
-  }
-
-  /* =====================================
-     PENCARIAN DATA
-  ===================================== */
-
   function matchesQuery(item, query) {
-    const normalizedQuery = normalizeText(query);
+    if (!query) return true;
 
-    if (!normalizedQuery) return true;
-
-    const searchable = normalizeText([
+    const searchable = normalize([
       item?.title,
       item?.description,
       item?.category,
-      categoryLabel(item?.category),
-      item?.material_type,
-      item?.status
+      item?.material_type
     ].join(" "));
 
-    // Mendukung pencarian beberapa kata.
-    const keywords = normalizedQuery.split(" ");
-
-    return keywords.every(keyword =>
-      searchable.includes(keyword)
-    );
+    return searchable.includes(normalize(query));
   }
 
   function matchesCategory(item) {
     if (state.category === "all") return true;
 
-    return normalizeCategory(item?.category) ===
-      state.category;
+    return normalizeCategory(item?.category) === state.category;
   }
-
-  /* =====================================
-     FILTER PROGRAM
-  ===================================== */
 
   function getFilteredPrograms() {
-    return state.programs.filter(program => {
-      return (
-        matchesCategory(program) &&
-        matchesQuery(program, state.query)
-      );
-    });
+    return state.programs.filter(program =>
+      matchesCategory(program) &&
+      matchesQuery(program, state.query)
+    );
   }
-
-  /* =====================================
-     FILTER MATERI
-  ===================================== */
 
   function getFilteredMaterials(query = state.query) {
     return state.materials.filter(material => {
@@ -1317,16 +1222,33 @@
         state.type === "all" ||
         getMaterialType(material) === state.type;
 
-      const searchMatch =
+      return categoryMatch &&
+        typeMatch &&
         matchesQuery(material, query);
-
-      return categoryMatch && typeMatch && searchMatch;
     });
   }
 
-  /* =====================================
-     KARTU MATERI
-  ===================================== */
+  function createEmptyHTML(icon, title, description) {
+    return `
+      <div class="learning-empty">
+        <span class="learning-empty-icon">${icon}</span>
+        <strong>${escapeHTML(title)}</strong>
+        <br>
+        ${escapeHTML(description)}
+      </div>
+    `;
+  }
+
+  function createProgressHTML(materialId) {
+    const progress = getProgress(materialId);
+
+    return `
+      <div class="tl-material-progress ${progress.className}">
+        <span>${progress.icon}</span>
+        <span>${escapeHTML(progress.label)}</span>
+      </div>
+    `;
+  }
 
   function createMaterialCard(material) {
     const category = normalizeCategory(material.category) || "umum";
@@ -1355,7 +1277,7 @@
           <div class="learning-material-meta">
 
             <span class="learning-material-tag">
-              ${escapeHTML(categoryLabel(category))}
+              ${escapeHTML(category)}
             </span>
 
             <span class="learning-material-tag format">
@@ -1385,23 +1307,21 @@
   ===================================== */
 
   function renderPrograms() {
-    if (!programsEl) return;
+    const target = elements.programs;
+    if (!target) return;
 
     const list = getFilteredPrograms();
 
     if (!list.length) {
-      programsEl.innerHTML = `
-        <div class="learning-empty">
-          <span class="learning-empty-icon">🌿</span>
-          <strong>Belum ada program yang cocok.</strong>
-          <br>
-          Coba ubah kategori atau kata pencarian.
-        </div>
-      `;
+      target.innerHTML = createEmptyHTML(
+        "🌿",
+        "Belum ada program yang cocok.",
+        "Program yang telah dipublikasikan akan ditampilkan di sini."
+      );
       return;
     }
 
-    programsEl.innerHTML = list.map(program => `
+    target.innerHTML = list.map(program => `
       <article class="learning-card">
 
         <div class="learning-card-icon">
@@ -1423,12 +1343,6 @@
             )}
           </p>
 
-          <div class="learning-material-meta">
-            <span class="learning-material-tag">
-              ${escapeHTML(categoryLabel(program.category))}
-            </span>
-          </div>
-
         </div>
       </article>
     `).join("");
@@ -1439,19 +1353,17 @@
   ===================================== */
 
   function renderLatestMaterials() {
-    if (!latestEl) return;
+    const target = elements.latest;
+    if (!target) return;
 
     const list = getFilteredMaterials();
 
     if (!list.length) {
-      latestEl.innerHTML = `
-        <div class="learning-empty">
-          <span class="learning-empty-icon">📚</span>
-          <strong>Belum ada materi yang cocok.</strong>
-          <br>
-          Coba ubah kategori atau kata pencarian.
-        </div>
-      `;
+      target.innerHTML = createEmptyHTML(
+        "📚",
+        "Belum ada materi yang cocok.",
+        "Coba ubah kategori atau kata pencarian."
+      );
       return;
     }
 
@@ -1459,7 +1371,7 @@
       ? list
       : list.slice(0, 4);
 
-    latestEl.innerHTML = visible
+    target.innerHTML = visible
       .map(createMaterialCard)
       .join("");
   }
@@ -1469,34 +1381,32 @@
   ===================================== */
 
   function renderLibrary() {
-    if (!libraryEl) return;
+    const target = elements.library;
+    if (!target) return;
 
-    const query = state.libraryQuery;
+    const query = normalize(state.libraryQuery);
     const list = getFilteredMaterials(query);
 
-    if (libraryTotal) {
-      libraryTotal.textContent =
+    if (elements.libraryTotal) {
+      elements.libraryTotal.textContent =
         `${state.materials.length} Materi`;
     }
 
-    if (libraryResult) {
-      libraryResult.textContent =
+    if (elements.libraryResult) {
+      elements.libraryResult.textContent =
         `Menampilkan ${list.length} dari ${state.materials.length} materi`;
     }
 
     if (!list.length) {
-      libraryEl.innerHTML = `
-        <div class="learning-empty">
-          <span class="learning-empty-icon">🔎</span>
-          <strong>Materi tidak ditemukan.</strong>
-          <br>
-          Coba kata pencarian atau filter yang berbeda.
-        </div>
-      `;
+      target.innerHTML = createEmptyHTML(
+        "🔎",
+        "Materi tidak ditemukan.",
+        "Coba kata pencarian atau filter yang berbeda."
+      );
       return;
     }
 
-    libraryEl.innerHTML = list
+    target.innerHTML = list
       .map(createMaterialCard)
       .join("");
   }
@@ -1506,22 +1416,18 @@
   ===================================== */
 
   function renderCategories() {
-    document
-      .querySelectorAll("[data-learning-category-link]")
-      .forEach(link => {
-        const category = normalizeCategory(
-          link.dataset.category
-        );
+    $$("[data-learning-category-link]").forEach(link => {
+      const category = normalizeCategory(link.dataset.category);
 
-        link.setAttribute(
-          "aria-current",
-          String(category === state.category)
-        );
-      });
+      link.setAttribute(
+        "aria-current",
+        String(category === state.category)
+      );
+    });
   }
 
   /* =====================================
-     RENDER SEMUA KOMPONEN
+     RENDER SEMUA
   ===================================== */
 
   function renderAll() {
@@ -1532,36 +1438,19 @@
   }
 
   /* =====================================
-     PILIH KATEGORI
+     FILTER KATEGORI
   ===================================== */
 
   function setCategory(category) {
-    const selected = normalizeCategory(category);
-
-    if (
-      selected !== "all" &&
-      !ALLOWED_CATEGORIES.includes(selected)
-    ) {
-      console.warn(
-        "[TARBIYAH] Kategori tidak dikenal:",
-        category
-      );
-      return;
-    }
-
-    state.category = selected || "all";
+    state.category = normalizeCategory(category) || "all";
     state.showAllLatest = true;
 
     renderAll();
 
-    const library = $("#perpustakaan");
-
-    if (library) {
-      library.scrollIntoView({
-        behavior: "smooth",
-        block: "start"
-      });
-    }
+    $("#perpustakaan")?.scrollIntoView({
+      behavior: "smooth",
+      block: "start"
+    });
   }
 
   /* =====================================
@@ -1569,27 +1458,16 @@
   ===================================== */
 
   function handleMainSearch() {
-    state.query = searchInput?.value || "";
+    state.query = elements.search?.value || "";
     state.libraryQuery = state.query;
 
-    if (librarySearch) {
-      librarySearch.value = state.libraryQuery;
+    if (elements.librarySearch) {
+      elements.librarySearch.value = state.libraryQuery;
     }
 
-    state.showAllLatest =
-      Boolean(normalizeText(state.query));
+    state.showAllLatest = Boolean(normalize(state.query));
 
     renderAll();
-  }
-
-  /* =====================================
-     PENCARIAN PERPUSTAKAAN
-  ===================================== */
-
-  function handleLibrarySearch() {
-    state.libraryQuery = librarySearch?.value || "";
-
-    renderLibrary();
   }
 
   /* =====================================
@@ -1603,52 +1481,41 @@
     state.libraryQuery = "";
     state.showAllLatest = false;
 
-    if (searchInput) {
-      searchInput.value = "";
+    if (elements.search) {
+      elements.search.value = "";
     }
 
-    if (librarySearch) {
-      librarySearch.value = "";
+    if (elements.librarySearch) {
+      elements.librarySearch.value = "";
     }
 
-    if (libraryType) {
-      libraryType.value = "all";
+    if (elements.libraryType) {
+      elements.libraryType.value = "all";
     }
 
     renderAll();
   }
 
   /* =====================================
-     BUKA MATERI
+     BACA KATEGORI DARI URL
   ===================================== */
 
-  function handleOpenMaterial(event) {
-    const button = event.target.closest(
-      "[data-open-material]"
-    );
+  function readInitialCategory() {
+    const params = new URLSearchParams(window.location.search);
+    const category = normalizeCategory(params.get("category"));
 
-    if (!button) return;
+    const allowed = [
+      "akidah",
+      "ibadah",
+      "quran",
+      "hadis",
+      "akhlak",
+      "sejarah"
+    ];
 
-    const materialId = button.dataset.openMaterial;
-
-    if (!materialId) return;
-
-    const openMaterial =
-      window.TARBIYAH_LEARNING?.openMaterial;
-
-    if (typeof openMaterial !== "function") {
-      console.error(
-        "[TARBIYAH] Fungsi openMaterial belum tersedia."
-      );
-
-      alert(
-        "Penampil materi belum siap. Silakan muat ulang halaman."
-      );
-
-      return;
+    if (allowed.includes(category)) {
+      state.category = category;
     }
-
-    openMaterial(materialId);
   }
 
   /* =====================================
@@ -1656,66 +1523,44 @@
   ===================================== */
 
   function bindEvents() {
-
-    // Klik kategori.
-    document
-      .querySelectorAll("[data-learning-category-link]")
-      .forEach(link => {
-        link.addEventListener("click", event => {
-          event.preventDefault();
-
-          setCategory(link.dataset.category);
-        });
+    $$("[data-learning-category-link]").forEach(link => {
+      link.addEventListener("click", event => {
+        event.preventDefault();
+        setCategory(link.dataset.category);
       });
+    });
 
-    // Submit pencarian utama.
-    if (searchForm) {
-      searchForm.addEventListener("submit", event => {
+    if (elements.searchForm) {
+      elements.searchForm.addEventListener("submit", event => {
         event.preventDefault();
         handleMainSearch();
       });
     }
 
-    // Pencarian utama otomatis saat mengetik.
-    if (searchInput) {
-      searchInput.addEventListener(
-        "input",
-        handleMainSearch
-      );
+    if (elements.search) {
+      elements.search.addEventListener("input", handleMainSearch);
     }
 
-    // Pencarian khusus perpustakaan.
-    if (librarySearch) {
-      librarySearch.addEventListener(
-        "input",
-        handleLibrarySearch
-      );
+    if (elements.librarySearch) {
+      elements.librarySearch.addEventListener("input", () => {
+        state.libraryQuery = elements.librarySearch.value || "";
+        renderLibrary();
+      });
     }
 
-    // Filter format materi.
-    if (libraryType) {
-      libraryType.addEventListener("change", () => {
-        state.type = libraryType.value || "all";
+    if (elements.libraryType) {
+      elements.libraryType.addEventListener("change", () => {
+        state.type = elements.libraryType.value || "all";
         renderAll();
       });
     }
 
-    // Reset filter.
-    const resetButton = $("[data-library-reset]");
-
-    if (resetButton) {
-      resetButton.addEventListener(
-        "click",
-        resetFilters
-      );
+    if (elements.libraryReset) {
+      elements.libraryReset.addEventListener("click", resetFilters);
     }
 
-    // Tombol menuju perpustakaan.
-    const scrollLibraryButton =
-      $("[data-scroll-library]");
-
-    if (scrollLibraryButton) {
-      scrollLibraryButton.addEventListener("click", () => {
+    if (elements.scrollLibrary) {
+      elements.scrollLibrary.addEventListener("click", () => {
         $("#perpustakaan")?.scrollIntoView({
           behavior: "smooth",
           block: "start"
@@ -1723,31 +1568,57 @@
       });
     }
 
-    // Event delegation untuk tombol buka materi.
-    document.addEventListener(
-      "click",
-      handleOpenMaterial
-    );
+    document.addEventListener("click", event => {
+      const button = event.target.closest("[data-open-material]");
+      if (!button) return;
+
+      const materialId = button.dataset.openMaterial;
+      if (!materialId) return;
+
+      const openMaterial =
+        window.TARBIYAH_LEARNING?.openMaterial;
+
+      if (typeof openMaterial !== "function") {
+        console.error(
+          "[TARBIYAH] Fungsi openMaterial belum tersedia."
+        );
+
+        alert(
+          "Penampil materi belum siap. Silakan muat ulang halaman."
+        );
+        return;
+      }
+
+      try {
+        openMaterial(materialId);
+      } catch (error) {
+        console.error(
+          "[TARBIYAH] Gagal membuka materi:",
+          error
+        );
+
+        alert("Materi belum dapat dibuka. Silakan coba kembali.");
+      }
+    });
   }
 
   /* =====================================
-     API INTEGRASI MESIN PEMBELAJARAN
+     API UNTUK MESIN PEMBELAJARAN
+     Daftarkan segera, jangan menunggu DOMContentLoaded.
   ===================================== */
 
   function setPrograms(list) {
     state.programs = Array.isArray(list) ? list : [];
-
     renderPrograms();
   }
 
   function setMaterials(list) {
     state.materials = Array.isArray(list) ? list : [];
-
     renderAll();
   }
 
-  window.LearningPage = {
-    version: "4.1.0",
+  const learningPageAPI = {
+    version: "4.0.1",
 
     setPrograms,
     setMaterials,
@@ -1761,64 +1632,63 @@
     }
   };
 
+  window.LearningPage = learningPageAPI;
+
   window.TARBIYAH_LEARNING_PAGE = {
-    version: "4.1.0",
+    version: "4.0.1",
+    initialized: false,
 
     refresh: renderAll,
-
     setCategory,
+    resetFilters,
 
-    resetFilters
+    getState() {
+      return state;
+    }
   };
 
   /* =====================================
-     BACA KATEGORI DARI URL
-  ===================================== */
-
-  function readInitialCategory() {
-    const params = new URLSearchParams(
-      window.location.search
-    );
-
-    const category = normalizeCategory(
-      params.get("category")
-    );
-
-    if (ALLOWED_CATEGORIES.includes(category)) {
-      state.category = category;
-    }
-  }
-
-  /* =====================================
-     INISIALISASI
+     INIT
   ===================================== */
 
   function initialize() {
     if (state.initialized) return;
 
-    state.initialized = true;
+    try {
+      readInitialCategory();
+      bindEvents();
 
-    readInitialCategory();
-    bindEvents();
-    renderAll();
+      state.initialized = true;
 
-    const year = $("[data-dashboard-year]");
+      window.TARBIYAH_LEARNING_PAGE.initialized = true;
 
-    if (year) {
-      year.textContent = new Date().getFullYear();
+      renderAll();
+
+      const year = $("[data-dashboard-year]");
+
+      if (year) {
+        year.textContent = new Date().getFullYear();
+      }
+
+      console.info(
+        "[TARBIYAH] Learning Page v4.0.1 aktif."
+      );
+
+      console.info(
+        "[TARBIYAH] LearningPage API tersedia:",
+        typeof window.LearningPage,
+        Object.keys(window.LearningPage)
+      );
+
+    } catch (error) {
+      console.error(
+        "[TARBIYAH] Gagal menginisialisasi Learning Page:",
+        error
+      );
+
+      state.initialized = false;
+      window.TARBIYAH_LEARNING_PAGE.initialized = false;
     }
-
-    console.info(
-      "[TARBIYAH] Learning Page v4.1.0 aktif."
-    );
-
-    console.info(
-      "[TARBIYAH] Pencarian, kategori, dan perpustakaan siap."
-    );
-
-    console.info(
-      "[TARBIYAH] Integrasi viewer dan progress dipertahankan."
-    );
   }
 
   if (document.readyState === "loading") {
