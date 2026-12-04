@@ -2,12 +2,15 @@
  * ============================================================
  * TARBIYAH — PEMBELAJARAN ENGINE
  * File    : js/pembelajaran.js
- * Version : 3.1.0
+ * Version : 3.2.0
  *
  * Perbaikan:
  * - YouTube video dapat diputar langsung di artikel dan viewer video.
  * - Link YouTube video/channel tetap menjadi tautan aktif.
- * - thumbnail_url ditampilkan pada bagian atas artikel.
+ * - thumbnail_url eksternal maupun path Supabase Storage ditampilkan pada artikel.
+ * - Gambar artikel mendukung path Storage materials/<id>/images/.
+ * - Video, thumbnail, dan file materi dari Storage memakai Signed URL.
+ * - Ekstensi URL dibaca dari pathname agar query parameter tidak mengacaukan tipe file.
  * - Sanitasi iframe hanya mengizinkan YouTube embed yang valid.
  * - Progres belajar memakai loading lock dan save lock per materi.
  * - Kegagalan membaca progres tidak mengosongkan cache progres.
@@ -21,7 +24,7 @@
 (function (window, document) {
   "use strict";
 
-  const VERSION = "3.1.0";
+  const VERSION = "3.2.0";
   const TABLE_PROGRAMS = "learning_programs";
   const TABLE_MATERIALS = "learning_materials";
   const TABLE_PROGRESS = "learning_progress";
@@ -192,7 +195,7 @@
     return data.user;
   }
 
-  async function loadProgress(force = false) {
+   async function loadProgress(force = false) {
     if (progressLoadPromise && !force) return progressLoadPromise;
     if (progressLoaded && !force) return learningProgress;
 
@@ -325,11 +328,21 @@
     return Boolean(safeExternalURL(value));
   }
 
+  // Path internal TARBIYAH harus berada di folder materi yang dikenal.
+  // URL http/https tetap diperlakukan sebagai sumber eksternal.
+  function isLearningStoragePath(value) {
+    return /^materials\/[^/]+\/(?:images|thumbnails|videos|files)\/[^/]+$/i
+      .test(String(value || "").trim());
+  }
+
   async function createFileUrl(path) {
     if (!path) throw new Error("File materi belum tersedia.");
     const value = String(path).trim();
     const external = safeExternalURL(value);
     if (external) return external;
+    if (!isLearningStoragePath(value)) {
+      throw new Error("Path file materi tidak dikenali. Periksa lokasi file di Storage.");
+    }
     if (!supabase) await waitForClient();
     const { data, error } = await supabase.storage.from(STORAGE_BUCKET)
       .createSignedUrl(value, SIGNED_URL_TTL);
@@ -542,58 +555,19 @@
   }
 
   function extensionOf(path) {
-    const clean = String(path || "").split("?")[0].split("#")[0];
-    return (clean.split(".").pop() || "").toLowerCase();
-  }
-
-  async function openPPTX(url) {
-    const content = byId("tlViewerContent");
-    content.innerHTML = `
-      <div class="tl-viewer-message" id="tlPptxLoading">Memuat presentasi...</div>
-      <div class="tl-pptx-stage" id="tlPptxStage"></div>
-      <div class="tl-pptx-controls" id="tlPptxControls" hidden>
-        <button id="tlPptxPrev" type="button">← Sebelumnya</button>
-        <span id="tlPptxCounter"></span>
-        <button id="tlPptxNext" type="button">Berikutnya →</button>
-      </div>`;
+    const value = String(path || "").trim();
+    if (!value) return "";
+    let pathname = value;
     try {
-      const response = await fetch(url);
-      if (!response.ok) throw new Error("Gagal mengambil file PPTX.");
-      const blob = await response.blob();
-      const module = await import("https://esm.sh/pptx-browser@4.1.5");
-      const PptxRenderer = module.PptxRenderer;
-      if (!PptxRenderer) throw new Error("Pustaka PPTX tidak menyediakan PptxRenderer.");
-      pptxRenderer = new PptxRenderer();
-      await pptxRenderer.load(blob);
-      const count = pptxRenderer.slideCount;
-      if (!count) throw new Error("Presentasi tidak memiliki slide.");
-      const stage = byId("tlPptxStage");
-      const controls = byId("tlPptxControls");
-      const counter = byId("tlPptxCounter");
-      const previous = byId("tlPptxPrev");
-      const next = byId("tlPptxNext");
-      const canvas = document.createElement("canvas");
-      stage.appendChild(canvas);
-      let current = 0;
-      async function renderSlide(index) {
-        current = index;
-        await pptxRenderer.renderSlide(index, canvas, 1280);
-        counter.textContent = `Slide ${index + 1} dari ${count}`;
-        previous.disabled = index <= 0;
-        next.disabled = index >= count - 1;
-      }
-      previous.addEventListener("click", () => { if (current > 0) renderSlide(current - 1).catch(console.error); });
-      next.addEventListener("click", () => { if (current < count - 1) renderSlide(current + 1).catch(console.error); });
-      await renderSlide(0);
-      byId("tlPptxLoading")?.remove();
-      controls.hidden = false;
-    } catch (error) {
-      console.error("[TARBIYAH PPTX]", error);
-      viewerMessage("Pratinjau PPTX tidak dapat dibuka di perangkat ini. Silakan unduh file dan buka menggunakan aplikasi PowerPoint.");
-    }
+      // URL signed/external: ambil pathname, bukan query token.
+      if (/^https?:\/\//i.test(value)) pathname = new URL(value).pathname;
+    } catch (_) {}
+    const filename = pathname.split("/").pop() || "";
+    const dot = filename.lastIndexOf(".");
+    return dot >= 0 ? filename.slice(dot + 1).toLowerCase() : "";
   }
 
-  function normalizeForCompare(value) {
+   function normalizeForCompare(value) {
     const safe = safeExternalURL(value);
     if (!safe) return "";
     try {
@@ -616,9 +590,25 @@
     const articleText = parsedArticle.body.textContent || "";
     const wordCount = articleText.trim().split(/\s+/).filter(Boolean).length;
     const readingTime = Math.max(1, Math.ceil(wordCount / 200));
-    const thumbnailURL = safeExternalURL(material.thumbnail_url || "");
-    const existingImageURLs = [...parsedArticle.querySelectorAll("img[src]")].map(img => normalizeForCompare(img.getAttribute("src")));
-    const showThumbnail = thumbnailURL && !existingImageURLs.includes(normalizeForCompare(thumbnailURL));
+
+    // thumbnail_url bisa berupa URL eksternal atau path Supabase Storage.
+    const thumbnailValue = String(material.thumbnail_url || "").trim();
+    let thumbnailURL = null;
+
+    if (thumbnailValue) {
+      try {
+        thumbnailURL = await createFileUrl(thumbnailValue);
+      } catch (error) {
+        warn("Thumbnail tidak dapat dibuatkan URL:", thumbnailValue, error);
+      }
+    }
+
+    const existingImageURLs = [
+      ...parsedArticle.querySelectorAll("img[src]")
+    ].map(img => normalizeForCompare(img.getAttribute("src")));
+
+    const showThumbnail = Boolean(thumbnailURL) &&
+      !existingImageURLs.includes(normalizeForCompare(thumbnailURL));
 
     content.innerHTML = `
       <article class="tl-article">
@@ -649,20 +639,30 @@
       </article>`;
 
     await hydrateArticleImages(content.querySelector(".tl-article-body"));
+
     const thumbnail = content.querySelector(".tl-article-thumbnail");
-    if (thumbnail) thumbnail.addEventListener("error", () => {
-      thumbnail.remove();
-      warn("Thumbnail eksternal gagal dimuat:", thumbnailURL);
-    }, { once: true });
+    if (thumbnail) {
+      thumbnail.addEventListener("error", () => {
+        thumbnail.remove();
+        warn("Thumbnail gagal dimuat:", thumbnailValue);
+      }, { once: true });
+    }
   }
 
   function findMaterial(materialId) {
     const stateMaterials = window.LearningPage?.getState?.()?.materials;
-    const sources = [materialsCache, Array.isArray(stateMaterials) ? stateMaterials : []];
+    const sources = [
+      materialsCache,
+      Array.isArray(stateMaterials) ? stateMaterials : []
+    ];
+
     for (const source of sources) {
-      const found = source.find(item => String(item.id) === String(materialId));
+      const found = source.find(item =>
+        String(item.id) === String(materialId)
+      );
       if (found) return found;
     }
+
     return null;
   }
 
@@ -680,6 +680,7 @@
 
   async function openMaterial(materialId) {
     const material = findMaterial(materialId);
+
     if (!material) {
       notify("Materi tidak ditemukan atau belum dimuat.", "error");
       return;
@@ -687,30 +688,55 @@
 
     currentMaterial = material;
     showViewer(material.title);
+
     const content = byId("tlViewerContent");
     content.innerHTML = `<div class="tl-viewer-message">Menyiapkan materi...</div>`;
 
     try {
-      try { await ensureProgress(material.id); }
-      catch (progressError) { warn("Progres belum dapat dicatat:", progressError); }
+      try {
+        await ensureProgress(material.id);
+      } catch (progressError) {
+        warn("Progres belum dapat dicatat:", progressError);
+      }
+
       renderProgressButton(material.id);
 
       const path = String(material.file_url || "").trim();
       const type = String(material.material_type || "article").toLowerCase();
       const ext = extensionOf(path);
-      const isArticle = type === "article" || type === "text" || type === "text/html";
 
-      if (!path && !isArticle) throw new Error("File atau tautan materi belum tersedia.");
+      const isArticle = [
+        "article",
+        "text",
+        "text/html"
+      ].includes(type);
 
-      // YouTube ditangani sebelum createFileUrl karena iframe tidak memakai signed URL.
+      if (!path && !isArticle) {
+        throw new Error("File atau tautan materi belum tersedia.");
+      }
+
+      // YouTube ditangani sebelum createFileUrl karena iframe tidak memakai Signed URL.
       const youtubeEmbed = path ? getYouTubeEmbedURL(path) : null;
+
       if (type === "video" && youtubeEmbed) {
-        renderYouTubeFrame(youtubeEmbed, material.title || "Video YouTube");
+        renderYouTubeFrame(
+          youtubeEmbed,
+          material.title || "Video YouTube"
+        );
         return;
       }
+
       if (type === "video" && isYouTubeURL(path) && !youtubeEmbed) {
         const channelURL = safeExternalURL(path);
-        content.innerHTML = `<div class="tl-viewer-message"><p>Tautan YouTube ini tidak mengarah ke video yang dapat disematkan.</p><a href="${escapeHTML(channelURL)}" target="_blank" rel="noopener noreferrer">Buka kanal YouTube</a></div>`;
+
+        content.innerHTML = `
+          <div class="tl-viewer-message">
+            <p>Tautan YouTube ini tidak mengarah ke video yang dapat disematkan.</p>
+            <a href="${escapeHTML(channelURL)}"
+              target="_blank" rel="noopener noreferrer">
+              Buka kanal YouTube
+            </a>
+          </div>`;
         return;
       }
 
@@ -718,44 +744,124 @@
       currentSignedUrl = url;
       const safeUrl = url ? escapeHTML(url) : "";
 
-      if (isArticle) { await renderArticle(material); return; }
+      if (isArticle) {
+        await renderArticle(material);
+        return;
+      }
 
+      // PDF
       if (type === "pdf" || ext === "pdf") {
-        content.innerHTML = `<iframe src="${safeUrl}" title="Dokumen PDF" allow="fullscreen"></iframe>`;
+        content.innerHTML = `
+          <iframe src="${safeUrl}"
+            title="Dokumen PDF"
+            allow="fullscreen"></iframe>`;
         return;
       }
 
-      if (type === "video" || ["mp4", "webm", "mov", "m4v"].includes(ext)) {
-        content.innerHTML = `<video controls playsinline preload="metadata"><source src="${safeUrl}">Browser tidak mendukung pemutaran video ini.</video>`;
+      // Video dari URL langsung atau Supabase Storage.
+      if (
+        type === "video" ||
+        ["mp4", "webm", "mov", "m4v"].includes(ext)
+      ) {
+        content.innerHTML = `
+          <video controls playsinline preload="metadata">
+            <source src="${safeUrl}">
+            Browser tidak mendukung pemutaran video ini.
+          </video>`;
         return;
       }
 
-      if (type === "audio" || ["mp3", "mpeg", "m4a", "wav", "ogg", "weba", "aac"].includes(ext)) {
-        content.innerHTML = `<div style="max-width:650px;margin:50px auto;text-align:center;color:white;"><div style="font-size:48px">🎧</div><h3>${escapeHTML(material.title)}</h3><p>${escapeHTML(material.description || "")}</p><audio controls preload="metadata"><source src="${safeUrl}">Browser tidak mendukung pemutaran audio ini.</audio></div>`;
+      // Audio
+      if (
+        type === "audio" ||
+        ["mp3", "mpeg", "m4a", "wav", "ogg", "weba", "aac"].includes(ext)
+      ) {
+        content.innerHTML = `
+          <div style="max-width:650px;margin:50px auto;text-align:center;color:white;">
+            <div style="font-size:48px">🎧</div>
+            <h3>${escapeHTML(material.title)}</h3>
+            <p>${escapeHTML(material.description || "")}</p>
+            <audio controls preload="metadata">
+              <source src="${safeUrl}">
+              Browser tidak mendukung pemutaran audio ini.
+            </audio>
+          </div>`;
         return;
       }
 
-      if (type === "pptx" || ((["presentation", "ppt"].includes(type)) && ext === "pptx")) {
+      // PowerPoint PPTX
+      if (
+        type === "pptx" ||
+        (["presentation", "ppt"].includes(type) && ext === "pptx")
+      ) {
         await openPPTX(url);
         return;
       }
 
-      if (type === "ppt" || (type === "presentation" && ext === "ppt")) {
-        content.innerHTML = `<div class="tl-viewer-message"><div style="font-size:48px">📊</div><h3>Presentasi PowerPoint</h3><p>Format PPT lama perlu dibuka melalui aplikasi PowerPoint.</p><a href="${safeUrl}" target="_blank" rel="noopener noreferrer" download>Unduh Presentasi PPT</a></div>`;
+      // PowerPoint PPT lama
+      if (
+        type === "ppt" ||
+        (type === "presentation" && ext === "ppt")
+      ) {
+        content.innerHTML = `
+          <div class="tl-viewer-message">
+            <div style="font-size:48px">📊</div>
+            <h3>Presentasi PowerPoint</h3>
+            <p>Format PPT lama perlu dibuka melalui aplikasi PowerPoint.</p>
+            <a href="${safeUrl}" target="_blank"
+              rel="noopener noreferrer" download>
+              Unduh Presentasi PPT
+            </a>
+          </div>`;
         return;
       }
 
+          // Tautan eksternal dan YouTube tetap didukung.
       if (type === "link" || type === "external_link" || type === "url") {
         const embed = getYouTubeEmbedURL(path);
+
         if (embed) {
-          content.innerHTML = `<div style="width:100%;max-width:1000px;margin:0 auto;"><iframe src="${escapeHTML(embed)}" title="${escapeHTML(material.title || "Video YouTube")}" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen sandbox="allow-scripts allow-same-origin allow-presentation allow-popups" style="display:block;width:100%;aspect-ratio:16/9;min-height:220px;height:auto;border:0;border-radius:12px;"></iframe><p class="tl-viewer-message"><a href="${safeUrl}" target="_blank" rel="noopener noreferrer">Buka di YouTube</a></p></div>`;
+          content.innerHTML = `
+            <div style="width:100%;max-width:1000px;margin:0 auto;">
+              <iframe src="${escapeHTML(embed)}"
+                title="${escapeHTML(material.title || "Video YouTube")}"
+                loading="lazy"
+                referrerpolicy="strict-origin-when-cross-origin"
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                allowfullscreen
+                sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
+                style="display:block;width:100%;aspect-ratio:16/9;min-height:220px;height:auto;border:0;border-radius:12px;">
+              </iframe>
+              <p class="tl-viewer-message">
+                <a href="${safeUrl}" target="_blank" rel="noopener noreferrer">
+                  Buka di YouTube
+                </a>
+              </p>
+            </div>`;
         } else {
-          content.innerHTML = `<div class="tl-viewer-message"><p>Materi ini berupa tautan eksternal.</p><a href="${safeUrl}" target="_blank" rel="noopener noreferrer">Buka Tautan Materi</a></div>`;
+          content.innerHTML = `
+            <div class="tl-viewer-message">
+              <p>Materi ini berupa tautan eksternal.</p>
+              <a href="${safeUrl}" target="_blank" rel="noopener noreferrer">
+                Buka Tautan Materi
+              </a>
+            </div>`;
         }
         return;
       }
 
-      content.innerHTML = `<div class="tl-viewer-message"><p>Format file belum didukung untuk pratinjau.</p><br><a href="${safeUrl}" target="_blank" rel="noopener noreferrer" download>Unduh File Materi</a></div>`;
+      // Format yang tidak bisa dipratinjau tetap dapat diunduh.
+      content.innerHTML = `
+        <div class="tl-viewer-message">
+          <p>Format file belum didukung untuk pratinjau langsung di browser.</p>
+          <p>Anda tetap dapat membuka atau mengunduh file ini menggunakan aplikasi yang sesuai.</p>
+          <br>
+          <a href="${safeUrl}" target="_blank"
+            rel="noopener noreferrer" download>
+            Unduh File Materi
+          </a>
+        </div>`;
+
     } catch (error) {
       console.error("[TARBIYAH VIEWER]", error);
       viewerMessage(error.message || "Gagal membuka materi.");
@@ -772,23 +878,30 @@
   async function init() {
     if (initialized || initializing) return;
     initializing = true;
+
     try {
       log("Memulai engine pembelajaran v" + VERSION);
+
       await waitForClient();
       createViewer();
+
       try {
         await loadProgress();
       } catch (progressError) {
         // Jangan reset learningProgress saat pembacaan gagal.
         warn("Progres belum dapat dimuat; cache tidak diubah:", progressError);
       }
+
       await refresh();
+
       initialized = true;
       setPageStatus("Pembelajaran berhasil dimuat.", "success");
       log("Engine pembelajaran siap.");
+
     } catch (error) {
       console.error("[TARBIYAH PEMBELAJARAN]", error);
       setPageStatus(error.message || "Gagal memuat pembelajaran.", "error");
+
     } finally {
       initializing = false;
     }
@@ -823,4 +936,5 @@
   } else {
     init();
   }
+
 })(window, document);
