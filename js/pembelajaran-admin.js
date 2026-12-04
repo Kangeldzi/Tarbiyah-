@@ -16,8 +16,25 @@
   const TABLE_MATERIAL = "learning_materials";
 
   const ROLE_FULL_ADMIN = ["super_admin", "admin"];
-  const ROLE_MENTOR = ["mentor"];
+const ROLE_MENTOR = ["mentor"];
 
+const ROLE_CONTENT_MANAGER = [
+  ...ROLE_FULL_ADMIN,
+  ...ROLE_MENTOR
+];
+
+const canManagePrograms = () =>
+  hasRole(ROLE_CONTENT_MANAGER);
+
+const canManageMaterials = () =>
+  hasRole(ROLE_CONTENT_MANAGER);
+
+const canManage = () =>
+  canManagePrograms() || canManageMaterials();
+
+const canDelete = () =>
+  hasRole(ROLE_CONTENT_MANAGER);
+   
   const CATEGORIES = [
     ["akidah", "Akidah"],
     ["ibadah", "Ibadah"],
