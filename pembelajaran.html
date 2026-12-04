@@ -1,11 +1,10 @@
-
 <!DOCTYPE html>
 <html lang="id" data-theme="dark">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#102a22">
-  <meta name="description" content="Program dan materi pembelajaran Islam TARBIYAH">
+  <meta name="description" content="Program pembelajaran Islam TARBIYAH">
   <meta name="application-name" content="TARBIYAH">
 
   <title>Pembelajaran — TARBIYAH</title>
@@ -24,13 +23,13 @@
   <link rel="stylesheet" href="./css/brand-logo.css">
   <link rel="stylesheet" href="./css/module.css">
   <link rel="stylesheet" href="./css/module-shell.css">
-  <link rel="stylesheet" href="./css/page-navigation.css">
+  <link rel="stylesheet" href="./css/page-navigation.css"> 
 
   <style>
     /* =========================================
-       HEADER
+       HEADER & UI (IDENTIK DENGAN PROFIL-ANGGOTA)
     ========================================= */
-
+    /* Kunci ukuran logo agar tidak pecah/melar */
     .brand-logo-wrap {
       display: inline-flex;
       align-items: center;
@@ -38,62 +37,72 @@
       width: 40px;
       height: 40px;
       flex: 0 0 40px;
-      overflow: hidden;
       border-radius: 10px;
+      overflow: hidden;
     }
 
-    .brand-logo-wrap img {
+    .brand-logo-wrap .brand-logo {
       width: 100%;
       height: 100%;
-      display: block;
       object-fit: contain;
+      display: block;
     }
-
     .app-header {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      height: 70px;
       padding: 12px 20px;
+      background: var(--bg-secondary);
+      border-bottom: 1px solid var(--border-color);
+      height: 70px;
       position: sticky;
       top: 0;
       z-index: 100;
-      background: var(--bg-secondary);
-      border-bottom: 1px solid var(--border-color);
     }
 
-    .header-left,
-    .header-brand,
-    .header-right {
+    .header-left {
       display: flex;
       align-items: center;
+      gap: 14px;
     }
 
     .header-brand {
+      display: flex;
+      align-items: center;
       gap: 10px;
     }
 
-    .header-right {
-      gap: 10px;
+    .header-brand img {
+      width: 38px;
+      height: 38px;
+      object-fit: contain;
     }
 
     .header-brand-text h1 {
       margin: 0;
-      color: var(--color-primary, #36b58a);
-      font-family: var(--font-heading);
       font-size: 1.15rem;
       font-weight: 800;
       letter-spacing: .05em;
+      color: var(--color-primary, #36b58a);
       line-height: 1.1;
+      font-family: var(--font-heading);
     }
 
     .header-brand-text span {
       display: block;
-      margin-top: 2px;
-      color: var(--text-secondary);
       font-size: .75rem;
+      color: var(--text-secondary);
+      font-weight: 500;
+      margin-top: 2px;
     }
 
+    .header-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    /* TOMBOL IKON (SESUAI REFERENSI GAMBAR) */
     .icon-button {
       display: inline-flex;
       align-items: center;
@@ -105,9 +114,9 @@
       background: var(--bg-secondary);
       color: var(--text-primary);
       cursor: pointer;
-      font-size: 1.2rem;
+      font-size: 1.25rem; /* Ukuran ikon teks */
       text-decoration: none;
-      transition: .2s ease;
+      transition: all .2s ease;
     }
 
     .icon-button:hover {
@@ -116,10 +125,10 @@
     }
 
     /* =========================================
-       PAGE LAYOUT
+       LAYOUT UTAMA
     ========================================= */
-
     .app-main {
+      flex: 1;
       width: 100%;
       max-width: 1000px;
       margin: 0 auto;
@@ -131,12 +140,34 @@
       padding-bottom: 35px;
     }
 
+    /* --- Tombol Back & Judul Halaman --- */
     .learning-page-header {
       display: flex;
       align-items: center;
-      gap: 16px;
-      margin-bottom: 40px !important;
-      padding-bottom: 10px !important;
+      gap: 14px;
+      margin-bottom: 40px; /* <-- TAMBAHKAN BARIS INI UNTUK JARAK */
+    }
+  
+
+    .learning-back-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 42px;
+      height: 42px;
+      flex: 0 0 42px;
+      border: 1px solid var(--border-color);
+      border-radius: 12px;
+      background: var(--bg-secondary);
+      color: var(--text-primary);
+      cursor: pointer;
+      text-decoration: none;
+      transition: all .2s ease;
+    }
+
+    .learning-back-btn:hover {
+      background: var(--bg-tertiary);
+      border-color: var(--color-primary);
     }
 
     .learning-page-header h2 {
@@ -151,12 +182,10 @@
       margin-top: 2px;
       color: var(--text-secondary);
       font-size: .78rem;
+      font-weight: 500;
     }
 
-    /* =========================================
-       HERO
-    ========================================= */
-
+    /* --- Hero --- */
     .learning-hero {
       position: relative;
       overflow: hidden;
@@ -178,26 +207,23 @@
 
     .learning-hero h2 {
       margin: 10px 0;
-      color: var(--text-primary);
       font-family: var(--font-heading);
       font-size: clamp(1.5rem, 4vw, 2rem);
+      color: var(--text-primary);
     }
 
     .learning-hero p {
       max-width: 680px;
       margin: 0;
       color: var(--text-secondary);
-      font-size: .9rem;
       line-height: 1.7;
+      font-size: .9rem;
     }
 
-    /* =========================================
-       SEARCH
-    ========================================= */
-
+    /* --- Search --- */
     .learning-search {
       display: flex;
-      width: min(100%, 520px);
+      width: min(100%, 480px);
       gap: 8px;
       margin: 22px 0;
     }
@@ -208,25 +234,46 @@
       padding: 11px 14px;
       border: 1px solid var(--border-color);
       border-radius: 12px;
-      outline: none;
       background: var(--bg-primary);
       color: var(--text-primary);
       font: inherit;
       font-size: .88rem;
+      outline: none;
     }
 
     .learning-search input:focus {
       border-color: var(--color-primary);
     }
 
-    /* =========================================
-       SECTION
-    ========================================= */
-
-    .learning-section {
-      margin-top: 28px;
-      scroll-margin-top: 90px;
+    /* --- Filter chips --- */
+    .learning-filters {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 20px;
     }
+
+    .learning-filter {
+      padding: 9px 16px;
+      border: 1px solid var(--border-color);
+      border-radius: 30px;
+      background: var(--bg-primary);
+      color: var(--text-secondary);
+      font: inherit;
+      font-size: .82rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all .2s ease;
+    }
+
+    .learning-filter[aria-pressed="true"] {
+      border-color: var(--color-primary);
+      background: rgba(54,181,138,.13);
+      color: var(--color-primary);
+    }
+
+    /* --- Section --- */
+    .learning-section { margin-top: 28px; }
 
     .learning-section-heading {
       display: flex;
@@ -238,34 +285,19 @@
 
     .learning-section-heading h3 {
       margin: 0;
-      color: var(--text-primary);
       font-family: var(--font-heading);
       font-size: 1.08rem;
+      color: var(--text-primary);
     }
 
-    .learning-section-heading a,
-    .learning-view-all {
+    .learning-section-heading a {
       color: var(--color-primary);
       font-size: .82rem;
-      font-weight: 700;
+      font-weight: 600;
       text-decoration: none;
     }
 
-    .learning-view-all {
-      padding: 8px 0 8px 10px;
-      border: 0;
-      background: transparent;
-      cursor: pointer;
-    }
-
-    .learning-view-all:hover {
-      text-decoration: underline;
-    }
-
-    /* =========================================
-       CATEGORY
-    ========================================= */
-
+    /* --- Category grid --- */
     .learning-category-grid {
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -273,6 +305,10 @@
     }
 
     .learning-category {
+      width: 100%;
+      text-align: left;
+      font: inherit;
+      cursor: pointer;
       display: flex;
       align-items: center;
       gap: 12px;
@@ -291,14 +327,7 @@
       border-color: var(--color-primary);
     }
 
-    .learning-category[aria-current="true"] {
-      border-color: var(--color-primary);
-      background: rgba(54,181,138,.10);
-    }
-
-    .learning-category[hidden] {
-      display: none !important;
-    }
+    .learning-category[hidden] { display: none; }
 
     .learning-category-icon {
       display: grid;
@@ -311,26 +340,11 @@
       font-size: 1.35rem;
     }
 
-    .learning-category strong {
-      display: block;
-      font-size: .87rem;
-    }
+    .learning-category strong { display: block; font-size: .87rem; }
+    .learning-category small { display: block; margin-top: 4px; color: var(--text-secondary); font-size: .73rem; }
 
-    .learning-category small {
-      display: block;
-      margin-top: 4px;
-      color: var(--text-secondary);
-      font-size: .73rem;
-    }
-
-    /* =========================================
-       MATERIAL AND PROGRAM LIST
-    ========================================= */
-
-    .learning-list {
-      display: grid;
-      gap: 13px;
-    }
+    /* --- List --- */
+    .learning-list { display: grid; gap: 13px; }
 
     .learning-empty {
       padding: 28px 18px;
@@ -341,11 +355,7 @@
       line-height: 1.7;
     }
 
-    .learning-empty-icon {
-      display: block;
-      margin-bottom: 10px;
-      font-size: 2rem;
-    }
+    .learning-empty-icon { display: block; margin-bottom: 10px; font-size: 2rem; }
 
     .learning-card {
       display: flex;
@@ -355,11 +365,6 @@
       border: 1px solid var(--border-color);
       border-radius: 16px;
       background: var(--bg-secondary);
-      transition: border-color .2s ease, transform .2s ease;
-    }
-
-    .learning-card:hover {
-      border-color: rgba(54,181,138,.55);
     }
 
     .learning-card-icon {
@@ -373,178 +378,17 @@
       font-size: 1.4rem;
     }
 
-    .learning-card-body {
-      flex: 1;
-      min-width: 0;
-    }
+    .learning-card-body { flex: 1; min-width: 0; }
+    .learning-card-body h3 { margin: 0 0 5px; font-family: var(--font-heading); font-size: .96rem; }
+    .learning-card-body p { margin: 0 0 8px; color: var(--text-secondary); font-size: .85rem; line-height: 1.6; }
 
-    .learning-card-body h3 {
-      margin: 0 0 5px;
-      color: var(--text-primary);
-      font-family: var(--font-heading);
-      font-size: .96rem;
-      overflow-wrap: anywhere;
-    }
-
-    .learning-card-body p {
-      margin: 0 0 8px;
-      color: var(--text-secondary);
-      font-size: .85rem;
-      line-height: 1.6;
-      overflow-wrap: anywhere;
-    }
-
-    /* =========================================
-       PROGRESS
-    ========================================= */
-
+    /* --- Progress card --- */
     .learning-progress-card {
       padding: 20px;
       border: 1px solid var(--border-color);
       border-radius: 17px;
       background: var(--bg-secondary);
     }
-
-    .tl-material-progress {
-      display: inline-flex;
-      align-items: center;
-      gap: 7px;
-      width: fit-content;
-      max-width: 100%;
-      margin: 3px 0 12px;
-      padding: 6px 10px;
-      border: 1px solid transparent;
-      border-radius: 30px;
-      font-size: .73rem;
-      font-weight: 700;
-      line-height: 1.3;
-    }
-
-    .tl-material-progress.not-started {
-      border-color: var(--border-color);
-      background: rgba(130,145,140,.10);
-      color: var(--text-secondary);
-    }
-
-    .tl-material-progress.in-progress {
-      border-color: rgba(214,154,53,.25);
-      background: rgba(214,154,53,.12);
-      color: #d69a35;
-    }
-
-    .tl-material-progress.completed {
-      border-color: rgba(37,168,117,.25);
-      background: rgba(37,168,117,.12);
-      color: #25a875;
-    }
-
-    .tl-open-material {
-      min-height: 40px;
-      padding: 9px 14px;
-      border: 1px solid var(--color-primary);
-      border-radius: 10px;
-      background: rgba(54,181,138,.12);
-      color: var(--color-primary);
-      font: inherit;
-      font-size: .8rem;
-      font-weight: 700;
-      cursor: pointer;
-      transition: .2s ease;
-    }
-
-    .tl-open-material:hover {
-      background: var(--color-primary);
-      color: #fff;
-    }
-
-    /* =========================================
-       LIBRARY
-    ========================================= */
-
-    .learning-library-tools {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) 190px;
-      gap: 10px;
-      margin: 15px 0 12px;
-    }
-
-    .learning-library-tools input,
-    .learning-library-tools select {
-      width: 100%;
-      min-width: 0;
-      min-height: 44px;
-      padding: 10px 13px;
-      border: 1px solid var(--border-color);
-      border-radius: 11px;
-      background: var(--bg-secondary);
-      color: var(--text-primary);
-      font: inherit;
-      font-size: .84rem;
-    }
-
-    .learning-library-tools input:focus,
-    .learning-library-tools select:focus {
-      outline: none;
-      border-color: var(--color-primary);
-    }
-
-    .learning-library-info {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      margin: 8px 0 14px;
-      color: var(--text-secondary);
-      font-size: .78rem;
-    }
-
-    .learning-library-info button {
-      border: 0;
-      background: transparent;
-      color: var(--color-primary);
-      font: inherit;
-      font-weight: 700;
-      cursor: pointer;
-    }
-
-    .learning-library-info button:hover {
-      text-decoration: underline;
-    }
-
-    .learning-material-meta {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 7px;
-      margin: 7px 0;
-    }
-
-    .learning-material-tag {
-      display: inline-flex;
-      align-items: center;
-      padding: 5px 9px;
-      border: 1px solid var(--border-color);
-      border-radius: 20px;
-      color: var(--text-secondary);
-      font-size: .7rem;
-      font-weight: 700;
-    }
-
-    .learning-material-tag.format {
-      color: var(--color-primary);
-      border-color: rgba(54,181,138,.35);
-      background: rgba(54,181,138,.09);
-    }
-
-    .learning-library-count {
-      color: var(--text-secondary);
-      font-size: .78rem;
-      font-weight: 700;
-      white-space: nowrap;
-    }
-
-    /* =========================================
-       FOOTER
-    ========================================= */
 
     .learning-footer {
       padding: 24px 0 12px;
@@ -555,91 +399,101 @@
       font-size: .78rem;
     }
 
-    [hidden] {
-      display: none !important;
-    }
-
-    /* =========================================
-       RESPONSIVE
-    ========================================= */
-
+    /* Responsive */
     @media (max-width: 760px) {
-      .learning-category-grid {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-      }
+      .learning-category-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
-
     @media (max-width: 640px) {
-      .app-main {
-        padding: 16px;
-      }
-
-      .learning-search {
-        width: 100%;
-      }
-
-      .learning-category {
-        gap: 9px;
-        padding: 13px 10px;
-      }
-
-      .learning-category-icon {
-        width: 37px;
-        height: 37px;
-        font-size: 1.1rem;
-      }
-
-      .learning-category strong {
-        font-size: .78rem;
-      }
-
-      .learning-category small {
-        font-size: .68rem;
-      }
-
-      .learning-card {
-        padding: 14px;
-      }
-
-      .learning-library-tools {
-        grid-template-columns: 1fr;
-      }
-
-      .learning-library-info {
-        align-items: flex-start;
-      }
+      .app-main { padding: 16px; }
+      .learning-search { width: 100%; }
+      .learning-category { padding: 13px 10px; gap: 9px; }
+      .learning-category-icon { width: 37px; height: 37px; font-size: 1.1rem; }
+      .learning-category strong { font-size: .78rem; }
+      .learning-category small { font-size: .68rem; }
     }
 
-    @media (max-width: 360px) {
-      .learning-category-grid {
-        grid-template-columns: 1fr;
-      }
+    /* Memaksa jarak agar tidak ditimpa oleh CSS lain */
+.learning-page-header {
+  margin-bottom: 40px !important;
+  padding-bottom: 10px !important;
+}
 
-      .learning-page-header {
-        gap: 10px;
-      }
+  
+/* Indikator progres materi */
+.tl-material-progress {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  width: fit-content;
+  max-width: 100%;
+  margin: 3px 0 12px;
+  padding: 6px 10px;
+  border: 1px solid transparent;
+  border-radius: 30px;
+  font-size: .73rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
 
-      .learning-library-info {
-        flex-direction: column;
-      }
-    }
+.tl-material-progress-icon {
+  font-size: .9rem;
+  font-weight: 800;
+}
+
+.tl-material-progress.not-started {
+  color: var(--text-secondary);
+  background: rgba(130,145,140,.10);
+  border-color: var(--border-color);
+}
+
+.tl-material-progress.in-progress {
+  color: #d69a35;
+  background: rgba(214,154,53,.12);
+  border-color: rgba(214,154,53,.25);
+}
+
+.tl-material-progress.completed {
+  color: #25a875;
+  background: rgba(37,168,117,.12);
+  border-color: rgba(37,168,117,.25);
+}
+
+.tl-open-material {
+  min-height: 40px;
+  padding: 9px 14px;
+  border: 1px solid var(--color-primary);
+  border-radius: 10px;
+  background: rgba(54,181,138,.12);
+  color: var(--color-primary);
+  font: inherit;
+  font-size: .8rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: .2s ease;
+}
+
+.tl-open-material:hover {
+  background: var(--color-primary);
+  color: #fff;
+}
+
   </style>
 </head>
 
 <body class="auth-pending">
+
   <div class="app-shell">
 
-    <!-- HEADER -->
+    <!-- =========================================
+         HEADER (PERBAIKAN LOGO)
+    ========================================== -->
     <header class="app-header">
       <div class="header-left">
         <div class="header-brand">
+          <!-- Logo dibungkus brand-logo-wrap agar ukurannya terkunci rapi -->
           <div class="brand-logo-wrap">
-            <img
-              src="./assets/icons/icon-192.png"
-              class="brand-logo"
-              alt="Logo TARBIYAH">
+            <img src="./assets/icons/icon-192.png" class="brand-logo" alt="Logo TARBIYAH">
           </div>
-
           <div class="header-brand-text">
             <h1>TARBIYAH</h1>
             <span>Pembelajaran</span>
@@ -648,1072 +502,339 @@
       </div>
 
       <div class="header-right">
-        <button
-          type="button"
-          id="btnTheme"
-          class="icon-button"
-          aria-label="Ubah tema">
-          ☀
+      <button type="button" id="btnTheme" class="icon-button" aria-label="Ubah tema">
+         ☀
         </button>
 
-        <a
-          href="./notifikasi.html"
-          class="icon-button"
-          aria-label="Notifikasi">
+        <a href="./notifikasi.html" class="icon-button" aria-label="Notifikasi">
           ♧
         </a>
       </div>
-    </header>
+    </header>  
 
+    <!-- =========================================
+         MAIN CONTENT
+    ========================================== -->
     <main class="app-main learning-page">
 
-      <!-- PAGE HEADER -->
-      <header class="learning-page-header">
-        <a
-          href="./dashboard.html"
-          class="tarbiyah-page-nav__button"
-          aria-label="Kembali ke Dashboard">
+      <!-- Cari bagian ini di file pembelajaran.html -->
+<header class="learning-page-header" style="display: flex; align-items: center; gap: 16px; margin-bottom: 40px !important;">
+  
+  <!-- TOMBOL BACK -->
+  <a href="./dashboard.html" class="tarbiyah-page-nav__button" aria-label="Kembali ke Dashboard">
+    <span class="tarbiyah-page-nav__icon">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+        <line x1="19" y1="12" x2="5" y2="12"></line>
+        <polyline points="12 19 5 12 12 5"></polyline>
+      </svg>
+    </span>
+    <span class="tarbiyah-page-nav__label">Kembali ke Dashboard</span>
+  </a>
 
-          <span class="tarbiyah-page-nav__icon">
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-linecap="round"
-              stroke-linejoin="round">
+  <!-- JUDUL (H2 dan Small) -->
+  <div>
+    <h2>Pembelajaran</h2>
+    <small>TAUHID — Tarbiyah • Dakwah • Amaliyah</small>
+  </div>
 
-              <line x1="19" y1="12" x2="5" y2="12"></line>
-              <polyline points="12 19 5 12 12 5"></polyline>
-            </svg>
-          </span>
+</header>
+<!-- PASTIKAN TAG </header> BERADA TEPAT SETELAH DIV JUDUL -->
 
-          <span class="tarbiyah-page-nav__label">
-            Kembali ke Dashboard
-          </span>
-        </a>
-
-        <div>
-          <h2>Pembelajaran</h2>
-          <small>TAUHID — Tarbiyah • Dakwah • Amaliyah</small>
-        </div>
-      </header>
-
-      <!-- HERO -->
+      <!-- Hero Section -->
       <section class="learning-hero">
-        <span class="learning-eyebrow">
-          📖 ILMU & PEMBINAAN DIRI
-        </span>
-
+        <span class="learning-eyebrow">📖 ILMU & PEMBINAAN DIRI</span>
         <h2>Ruang Pembelajaran TARBIYAH</h2>
-
         <p>
           Tempat menambah ilmu, memperdalam pemahaman Islam,
           membangun kebiasaan baik, dan bertumbuh bersama dalam ukhuwah.
         </p>
       </section>
 
-      <!-- SEARCH UTAMA -->
-      <form
-        class="learning-search"
-        data-learning-search-form
-        role="search">
-
-        <input
-          type="search"
-          placeholder="Cari program, kategori, atau materi..."
-          aria-label="Cari pembelajaran"
-          data-learning-search>
-
-        <button type="submit" class="btn btn-primary">
-          Cari
-        </button>
+      <!-- Search & Filter -->
+      <form class="learning-search" data-learning-search-form role="search">
+        <input type="search" placeholder="Cari program, kategori, atau materi..." aria-label="Cari pembelajaran" data-learning-search>
+        <button type="submit" class="btn btn-primary">Cari</button>
       </form>
 
-      <!-- KATEGORI -->
+      <section class="learning-filters" aria-label="Filter kategori">
+        <button type="button" class="learning-filter" data-learning-filter="all" aria-pressed="true">Semua</button>
+        <button type="button" class="learning-filter" data-learning-filter="akidah" aria-pressed="false">Akidah & Tauhid</button>
+        <button type="button" class="learning-filter" data-learning-filter="ibadah" aria-pressed="false">Fikih Ibadah</button>
+        <button type="button" class="learning-filter" data-learning-filter="quran" aria-pressed="false">Al-Qur'an</button>
+        <button type="button" class="learning-filter" data-learning-filter="hadis" aria-pressed="false">Hadis</button>
+        <button type="button" class="learning-filter" data-learning-filter="akhlak" aria-pressed="false">Akhlak & Adab</button>
+        <button type="button" class="learning-filter" data-learning-filter="sejarah" aria-pressed="false">Sejarah Islam</button>
+      </section>
+
+      <!-- Kategori Grid -->
       <section class="learning-section">
         <div class="learning-section-heading">
           <h3>Kategori Pembelajaran</h3>
         </div>
-
-        <div
-          class="learning-category-grid"
-          data-learning-categories>
-
-          <a
-            href="#perpustakaan"
-            class="learning-category"
-            data-learning-category-link
-            data-category="akidah">
-
+        <div class="learning-category-grid" data-learning-categories>
+          <button type="button" class="learning-category" data-category="akidah" data-learning-category="akidah" aria-pressed="false">
             <span class="learning-category-icon">🌙</span>
-
-            <span>
-              <strong>Akidah & Tauhid</strong>
-              <small>Dasar keimanan</small>
-            </span>
-          </a>
-
-          <a
-            href="#perpustakaan"
-            class="learning-category"
-            data-learning-category-link
-            data-category="ibadah">
-
+            <span><strong>Akidah & Tauhid</strong><small>Dasar keimanan</small></span>
+          </button>
+          <button type="button" class="learning-category" data-category="ibadah" data-learning-category="ibadah" aria-pressed="false">
             <span class="learning-category-icon">🕌</span>
-
-            <span>
-              <strong>Fikih Ibadah</strong>
-              <small>Panduan beribadah</small>
-            </span>
-          </a>
-
-          <a
-            href="#perpustakaan"
-            class="learning-category"
-            data-learning-category-link
-            data-category="quran">
-
+            <span><strong>Fikih Ibadah</strong><small>Panduan beribadah</small></span>
+          </button>
+          <button type="button" class="learning-category" data-category="quran" data-learning-category="quran" aria-pressed="false">
             <span class="learning-category-icon">📖</span>
-
-            <span>
-              <strong>Al-Qur'an</strong>
-              <small>Tilawah & tadabbur</small>
-            </span>
-          </a>
-
-          <a
-            href="#perpustakaan"
-            class="learning-category"
-            data-learning-category-link
-            data-category="hadis">
-
+            <span><strong>Al-Qur'an</strong><small>Tilawah & tadabbur</small></span>
+          </button>
+          <button type="button" class="learning-category" data-category="hadis" data-learning-category="hadis" aria-pressed="false">
             <span class="learning-category-icon">📚</span>
-
-            <span>
-              <strong>Hadis</strong>
-              <small>Belajar sunnah</small>
-            </span>
-          </a>
-
-          <a
-            href="#perpustakaan"
-            class="learning-category"
-            data-learning-category-link
-            data-category="akhlak">
-
+            <span><strong>Hadis</strong><small>Belajar sunnah</small></span>
+          </button>
+          <button type="button" class="learning-category" data-category="akhlak" data-learning-category="akhlak" aria-pressed="false">
             <span class="learning-category-icon">🌱</span>
-
-            <span>
-              <strong>Akhlak & Adab</strong>
-              <small>Pembinaan karakter</small>
-            </span>
-          </a>
-
-          <a
-            href="#perpustakaan"
-            class="learning-category"
-            data-learning-category-link
-            data-category="sejarah">
-
+            <span><strong>Akhlak & Adab</strong><small>Pembinaan karakter</small></span>
+          </button>
+          <button type="button" class="learning-category" data-category="sejarah" data-learning-category="sejarah" aria-pressed="false">
             <span class="learning-category-icon">🏛️</span>
-
-            <span>
-              <strong>Sejarah Islam</strong>
-              <small>Sirah & peradaban</small>
-            </span>
-          </a>
-
+            <span><strong>Sejarah Islam</strong><small>Sirah & peradaban</small></span>
+          </button>
         </div>
       </section>
 
-      <!-- PROGRAM -->
-      <section class="learning-section" id="program-pembelajaran">
+      <!-- Program List -->
+      <section class="learning-section">
         <div class="learning-section-heading">
           <h3>Program Pembelajaran</h3>
           <a href="./agenda-tarbiyah.html">Lihat jadwal</a>
         </div>
-
-        <div
-          class="learning-list"
-          data-learning-programs>
-
+        <div class="learning-list" data-learning-programs>
           <div class="learning-empty">
             <span class="learning-empty-icon">🌿</span>
-            <strong>Memuat program pembelajaran...</strong>
-            <br>
-            Mohon tunggu sebentar.
+            <strong>Program pembelajaran akan ditampilkan di sini.</strong><br>
+            Informasi program akan dimuat dari database TARBIYAH.
           </div>
-
         </div>
       </section>
 
-      <!-- MATERI TERBARU -->
-      <section
-        class="learning-section"
-        id="materi-terbaru">
-
+      <!-- Materi List -->
+      <section class="learning-section">
         <div class="learning-section-heading">
           <h3>Materi Terbaru</h3>
-
-          <button
-            type="button"
-            class="learning-view-all"
-            data-scroll-library>
-            Lihat Perpustakaan
-          </button>
+          <a href="#perpustakaan-materi">Lihat semua materi</a>
         </div>
-
-        <div
-          class="learning-list"
-          data-learning-materials>
-
+        <div class="learning-list" data-learning-materials>
           <div class="learning-empty">
             <span class="learning-empty-icon">📚</span>
-            <strong>Memuat materi pembelajaran...</strong>
-            <br>
-            Mohon tunggu sebentar.
+            Belum ada materi yang ditampilkan.
           </div>
-
         </div>
       </section>
 
-      <!-- PERPUSTAKAAN MATERI -->
-      <section
-        class="learning-section"
-        id="perpustakaan">
-
+      <!-- Progress Card -->
+      <section class="learning-section" id="perpustakaan-materi" aria-labelledby="libraryHeading">
         <div class="learning-section-heading">
-          <div>
-            <h3>Perpustakaan Materi</h3>
-            <small style="color:var(--text-secondary)">
-              Jelajahi materi pembelajaran TARBIYAH
-            </small>
-          </div>
-
-          <strong
-            class="learning-library-count"
-            data-library-total>
-            0 Materi
-          </strong>
+          <h3 id="libraryHeading">Perpustakaan Materi</h3>
+          <span data-library-total aria-live="polite">0 materi</span>
         </div>
-
-        <div class="learning-library-tools">
-
-          <input
-            type="search"
-            data-library-search
-            placeholder="Cari judul atau deskripsi materi..."
-            aria-label="Cari di perpustakaan materi">
-
-          <select
-            data-library-type
-            aria-label="Filter jenis materi">
-
-            <option value="all">Semua Format</option>
-            <option value="article">Artikel</option>
-            <option value="pdf">PDF</option>
-            <option value="video">Video</option>
-            <option value="audio">Audio</option>
-            <option value="presentation">Presentasi</option>
-            <option value="link">Tautan Eksternal</option>
-            <option value="other">Dokumen Lainnya</option>
-          </select>
-
+        <p style="color:var(--text-secondary);font-size:.86rem;line-height:1.6;margin:0 0 14px;">Temukan materi berdasarkan kategori dan format file.</p>
+        <div class="learning-search" style="margin-top:0;">
+          <input type="search" data-library-search placeholder="Cari di perpustakaan materi..." aria-label="Cari di perpustakaan materi">
+          <button type="button" class="btn btn-secondary" data-library-reset>Reset</button>
         </div>
-
-        <div class="learning-library-info">
-          <span data-library-result>
-            Menyiapkan daftar materi...
-          </span>
-
-          <button
-            type="button"
-            data-library-reset>
-            Reset Filter
-          </button>
+        <div class="learning-filters" role="group" aria-label="Filter format materi">
+          <button type="button" class="learning-filter" data-library-format="all" aria-pressed="true">Semua</button>
+          <button type="button" class="learning-filter" data-library-format="article" aria-pressed="false">Artikel</button>
+          <button type="button" class="learning-filter" data-library-format="pdf" aria-pressed="false">PDF</button>
+          <button type="button" class="learning-filter" data-library-format="video" aria-pressed="false">Video</button>
+          <button type="button" class="learning-filter" data-library-format="audio" aria-pressed="false">Audio</button>
+          <button type="button" class="learning-filter" data-library-format="presentation" aria-pressed="false">Presentasi</button>
+          <button type="button" class="learning-filter" data-library-format="link" aria-pressed="false">Tautan Eksternal</button>
+          <button type="button" class="learning-filter" data-library-format="other" aria-pressed="false">Dokumen Lainnya</button>
         </div>
-
-        <div
-          class="learning-list"
-          data-learning-library>
-
-          <div class="learning-empty">
-            <span class="learning-empty-icon">📚</span>
-            Memuat perpustakaan materi...
-          </div>
-
+        <p data-library-result aria-live="polite" style="color:var(--text-secondary);font-size:.78rem;margin:0 0 12px;"></p>
+        <div class="learning-list" data-learning-library>
+          <div class="learning-empty">Materi akan ditampilkan setelah data berhasil dimuat.</div>
         </div>
       </section>
 
-      <!-- PERKEMBANGAN PEMBELAJARAN -->
       <section class="learning-section">
         <div class="learning-section-heading">
           <h3>Perkembangan Pembelajaran Saya</h3>
         </div>
-
         <div class="learning-progress-card">
           <h3>Perjalanan Menuntut Ilmu</h3>
-
           <p style="color:var(--text-secondary);margin:8px 0 16px;font-size:.9rem;line-height:1.6;">
-            Pantau aktivitas pembelajaran, kajian yang telah diikuti,
-            dan riwayat kehadiran melalui halaman profil anggota.
+            Pantau aktivitas pembelajaran, kajian yang telah diikuti, dan riwayat kehadiran melalui halaman profil anggota.
           </p>
-
-          <div style="display:flex;gap:10px;flex-wrap:wrap;">
-            <a
-              href="./profil-anggota.html"
-              class="btn btn-primary">
-              Lihat Profil Saya
-            </a>
-
-            <a
-              href="./kehadiran.html"
-              class="btn btn-secondary">
-              Riwayat Kehadiran
-            </a>
+          <div style="display:flex;gap:10px;">
+            <a href="./profil-anggota.html" class="btn btn-primary">Lihat Profil Saya</a>
+            <a href="./kehadiran.html" class="btn btn-secondary">Riwayat Kehadiran</a>
           </div>
         </div>
       </section>
 
-      <!-- FOOTER -->
       <footer class="learning-footer">
         <p>Belajar, Bertumbuh, dan Berukhuwah.</p>
-
-        <small>
-          © <span data-dashboard-year>2026</span>
-          TARBIYAH TAUHID — Pembelajaran Muslim
-        </small>
+        <small>© <span data-dashboard-year>2026</span> TARBIYAH — Pembelajaran Muslim</small>
       </footer>
 
     </main>
+
   </div>
 
-  <!-- DEPENDENSI UTAMA TARBIYAH -->
+  <!-- SUPABASE & SCRIPTS -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="./js/config.js"></script>
   <script src="./js/supabase-client.js"></script>
   <script src="./js/auth.js"></script>
   <script src="./js/auth-guard.js"></script>
-
-  <!-- TEMA DAN MODULE SHELL -->
+  
+  <!-- SCRIPT TEMA (Menggunakan file yang sudah Anda buat) -->
   <script src="./js/tarbiyah-theme.js"></script>
+
   <script src="./js/module.js"></script>
   <script src="./js/module-shell.js"></script>
-
-  <!-- MESIN PEMBELAJARAN ASLI -->
   <script src="./js/pembelajaran.js"></script>
   <script src="./js/pembelajaran-admin.js"></script>
   <script src="./js/pwa.js"></script>
 
-  <!-- LOGIC HALAMAN PEMBELAJARAN -->
+  <!-- LOGIC HALAMAN PEMBELAJARAN: KOMPATIBEL DENGAN ENGINE DAN ADMIN -->
   <script>
-(function (window, document) {
-  "use strict";
+  (function (window, document) {
+    "use strict";
+    if (window.__TARBIYAH_LEARNING_PAGE_V2__) return;
+    window.__TARBIYAH_LEARNING_PAGE_V2__ = true;
 
-  /*
-   * TARBIYAH LEARNING PAGE
-   * Versi pemulihan: 4.0.1
-   *
-   * Kompatibilitas:
-   * window.LearningPage
-   * - setPrograms()
-   * - setMaterials()
-   * - getState()
-   * - refresh()
-   *
-   * Mesin pembelajaran dan admin tidak diubah.
-   */
-
-  if (window.TARBIYAH_LEARNING_PAGE?.initialized) {
-    console.warn("[TARBIYAH] Learning Page sudah aktif.");
-    return;
-  }
-
-  const CATEGORY_ICONS = {
-    akidah: "🌙",
-    ibadah: "🕌",
-    quran: "📖",
-    hadis: "📚",
-    akhlak: "🌱",
-    sejarah: "🏛️",
-    default: "📘"
-  };
-
-  const FORMAT_LABELS = {
-    article: "Artikel",
-    pdf: "PDF",
-    video: "Video",
-    audio: "Audio",
-    presentation: "Presentasi",
-    link: "Tautan Eksternal",
-    other: "Dokumen Lainnya"
-  };
-
-  const state = {
-    programs: [],
-    materials: [],
-    category: "all",
-    type: "all",
-    query: "",
-    libraryQuery: "",
-    showAllLatest: false,
-    initialized: false
-  };
-
-  const $ = (selector, root = document) =>
-    root.querySelector(selector);
-
-  const $$ = (selector, root = document) =>
-    Array.from(root.querySelectorAll(selector));
-
-  const elements = {
-    programs: $("[data-learning-programs]"),
-    latest: $("[data-learning-materials]"),
-    library: $("[data-learning-library]"),
-    searchForm: $("[data-learning-search-form]"),
-    search: $("[data-learning-search]"),
-    librarySearch: $("[data-library-search]"),
-    libraryType: $("[data-library-type]"),
-    libraryTotal: $("[data-library-total]"),
-    libraryResult: $("[data-library-result]"),
-    libraryReset: $("[data-library-reset]"),
-    scrollLibrary: $("[data-scroll-library]")
-  };
-
-  function escapeHTML(value) {
-    return String(value ?? "").replace(/[&<>"']/g, char => ({
-      "&": "&amp;",
-      "<": "&lt;",
-      ">": "&gt;",
-      '"': "&quot;",
-      "'": "&#39;"
-    })[char]);
-  }
-
-  function normalize(value) {
-    return String(value ?? "")
-      .toLowerCase()
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .replace(/[^a-z0-9]+/g, " ")
-      .trim();
-  }
-
-  function normalizeCategory(value) {
-    const category = normalize(value);
-
-    const aliases = {
-      aqidah: "akidah",
-      tauhid: "akidah",
-      fiqih: "ibadah",
-      fikih: "ibadah",
-      "al quran": "quran",
-      alquran: "quran",
-      sirah: "sejarah"
+    const state = {
+      programs: [], materials: [], category: "all", format: "all",
+      query: "", libraryQuery: ""
     };
+    const $ = (selector, root = document) => root.querySelector(selector);
+    const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
+    const escapeHTML = value => String(value ?? "").replace(/[&<>"']/g, c => ({
+      "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"
+    })[c]);
+    const icons = {akidah:"🌙",aqidah:"🌙",ibadah:"🕌",quran:"📖",alquran:"📖",hadis:"📚",akhlak:"🌱",sejarah:"🏛️",default:"📘"};
+    const categoryName = {akidah:"Akidah & Tauhid",aqidah:"Akidah & Tauhid",ibadah:"Fikih Ibadah",quran:"Al-Qur'an",alquran:"Al-Qur'an",hadis:"Hadis",akhlak:"Akhlak & Adab",sejarah:"Sejarah Islam"};
+    const normalize = value => String(value ?? "").trim().toLowerCase();
+    function fileExtension(value) {
+      try { return new URL(String(value || ""), document.baseURI).pathname.split(".").pop().toLowerCase(); }
+      catch (_) { return String(value || "").split(/[?#]/)[0].split(".").pop().toLowerCase(); }
+    }
+    function materialFormat(material) {
+      const type = normalize(material.material_type || material.type);
+      const url = String(material.file_url || "");
+      const ext = fileExtension(url);
+      if (["article","text","text/html"].includes(type) || (!url && !type)) return "article";
+      if (type === "pdf" || ext === "pdf") return "pdf";
+      if (type === "video" || ["mp4","webm","mov","m4v"].includes(ext)) return "video";
+      if (type === "audio" || ["mp3","mpeg","m4a","wav","ogg","weba","aac"].includes(ext)) return "audio";
+      if (["presentation","ppt","pptx"].includes(type) || ["ppt","pptx"].includes(ext)) return "presentation";
+      if (["link","external_link","url"].includes(type)) return "link";
+      if (/^https?:\/\//i.test(url) && !ext) return "link";
+      return "other";
+    }
+    function categoryOf(item) { return normalize(item.category).replace(/[^a-z]/g, ""); }
+    function matchesCategory(item) {
+      if (state.category === "all") return true;
+      const value = categoryOf(item);
+      return value === state.category || (state.category === "quran" && value === "alquran") || (state.category === "akidah" && value === "aqidah");
+    }
+    function matchesQuery(item, query) {
+      if (!query) return true;
+      return normalize([item.title,item.description,item.category,item.content].join(" ")).includes(query);
+    }
+    function card(item, isMaterial) {
+      const category = categoryOf(item);
+      const icon = icons[category] || icons.default;
+      const meta = isMaterial ? `<small style="display:block;color:var(--text-secondary);margin:0 0 9px;">${escapeHTML(categoryName[category] || "Materi Pembelajaran")} · ${escapeHTML(({article:"Artikel",pdf:"PDF",video:"Video",audio:"Audio",presentation:"Presentasi",link:"Tautan Eksternal",other:"Dokumen Lainnya"})[materialFormat(item)])}</small>` : "";
+      const action = isMaterial ? `<button type="button" class="tl-open-material" data-open-material="${escapeHTML(item.id)}">📖 Buka Materi</button>` : "";
+      return `<article class="learning-card"><div class="learning-card-icon">${icon}</div><div class="learning-card-body"><h3>${escapeHTML(item.title || (isMaterial ? "Materi Pembelajaran" : "Program Pembelajaran"))}</h3><p>${escapeHTML(item.description || "")}</p>${meta}${action}</div></article>`;
+    }
+    function empty(message, icon = "📚") { return `<div class="learning-empty"><span class="learning-empty-icon">${icon}</span>${escapeHTML(message)}</div>`; }
+    function setPressed(selector, attribute, selected) {
+      $$(selector).forEach(button => button.setAttribute("aria-pressed", button.getAttribute(attribute) === selected ? "true" : "false"));
+    }
+    function renderPrograms() {
+      const target = $(`[data-learning-programs]`); if (!target) return;
+      const q = normalize(state.query);
+      const rows = state.programs.filter(item => matchesCategory(item) && matchesQuery(item,q));
+      target.innerHTML = rows.length ? rows.map(item => card(item,false)).join("") : empty("Belum ada program yang cocok dengan pencarian atau kategori ini.","🌿");
+    }
+    function renderLatest() {
+      const target = $(`[data-learning-materials]`); if (!target) return;
+      const q = normalize(state.query);
+      const rows = state.materials.filter(item => matchesCategory(item) && matchesQuery(item,q)).slice(0,6);
+      target.innerHTML = rows.length ? rows.map(item => card(item,true)).join("") : empty("Belum ada materi yang cocok.");
+    }
+    function renderLibrary() {
+      const target = $(`[data-learning-library]`); if (!target) return;
+      const q = normalize(state.libraryQuery);
+      const rows = state.materials.filter(item => matchesCategory(item) && (state.format === "all" || materialFormat(item) === state.format) && matchesQuery(item,q));
+      const total = $(`[data-library-total]`); if (total) total.textContent = `${rows.length} materi`;
+      const result = $(`[data-library-result]`); if (result) result.textContent = `Menampilkan ${rows.length} dari ${state.materials.length} materi yang tersedia.`;
+      target.innerHTML = rows.length ? rows.map(item => card(item,true)).join("") : empty("Tidak ada materi yang sesuai dengan filter yang dipilih.");
+    }
+    function renderCategories() {
+      $$(`[data-learning-category]`).forEach(button => {
+        const selected = button.dataset.learningCategory === state.category;
+        button.setAttribute("aria-pressed", selected ? "true" : "false");
+        button.style.borderColor = selected ? "var(--color-primary)" : "var(--border-color)";
+      });
+      $$(`[data-learning-filter]`).forEach(button => button.setAttribute("aria-pressed", button.dataset.learningFilter === state.category ? "true" : "false"));
+    }
+    function renderAll() { renderCategories(); renderPrograms(); renderLatest(); renderLibrary(); }
 
-    return aliases[category] || category;
-  }
-
-  function categoryIcon(category) {
-    return CATEGORY_ICONS[normalizeCategory(category)] ||
-      CATEGORY_ICONS.default;
-  }
-
-  function getMaterialType(material) {
-    const type = normalize(material?.material_type);
-
-    const path = String(material?.file_url || "")
-      .split("?")[0]
-      .split("#")[0]
-      .toLowerCase();
-
-    const extension = path.includes(".")
-      ? path.split(".").pop()
-      : "";
-
-    if (type === "article") return "article";
-    if (type === "pdf" || extension === "pdf") return "pdf";
-
-    if (
-      type === "video" ||
-      ["mp4", "webm", "mov"].includes(extension)
-    ) return "video";
-
-    if (
-      type === "audio" ||
-      ["mp3", "mpeg", "m4a", "wav", "ogg", "weba"].includes(extension)
-    ) return "audio";
-
-    if (
-      type === "presentation" ||
-      ["ppt", "pptx"].includes(extension)
-    ) return "presentation";
-
-    if (type === "link") return "link";
-
-    return "other";
-  }
-
-  
-function getProgress(materialId) {
-  // Ambil progres khusus berdasarkan ID materi.
-  const item = window.TARBIYAH_LEARNING
-    ?.getProgress?.(materialId);
-
-  // Materi belum memiliki catatan progres.
-  if (!item) {
-    return {
-      label: "Belum dimulai",
-      className: "not-started",
-      icon: "○"
+    // API ini harus tersedia sebelum pembelajaran.js memanggil refresh().
+    window.LearningPage = {
+      version: "5.0.0",
+      setPrograms(list) { state.programs = Array.isArray(list) ? list : []; renderPrograms(); },
+      setMaterials(list) { state.materials = Array.isArray(list) ? list : []; renderLatest(); renderLibrary(); },
+      getState() { return state; },
+      refresh: renderAll
     };
-  }
-
-  // Materi sudah diselesaikan.
-  if (item.status === "completed") {
-    return {
-      label: "Selesai",
-      className: "completed",
-      icon: "✓"
+    window.TARBIYAH_LEARNING_PAGE = {
+      initialized: true,
+      refresh: renderAll,
+      setCategory(value) { state.category = value || "all"; renderAll(); },
+      resetFilters() { state.category="all"; state.format="all"; state.query=""; state.libraryQuery=""; const a=$(`[data-learning-search]`),b=$(`[data-library-search]`); if(a)a.value=""; if(b)b.value=""; renderAll(); },
+      getState() { return state; }
     };
-  }
-
-  // Materi sedang dipelajari.
-  return {
-    label: "Sedang dipelajari",
-    className: "in-progress",
-    icon: "◷"
-  };
-}
-
-
-  function matchesQuery(item, query) {
-    if (!query) return true;
-
-    const searchable = normalize([
-      item?.title,
-      item?.description,
-      item?.category,
-      item?.material_type
-    ].join(" "));
-
-    return searchable.includes(normalize(query));
-  }
-
-  function matchesCategory(item) {
-    if (state.category === "all") return true;
-
-    return normalizeCategory(item?.category) === state.category;
-  }
-
-  function getFilteredPrograms() {
-    return state.programs.filter(program =>
-      matchesCategory(program) &&
-      matchesQuery(program, state.query)
-    );
-  }
-
-  function getFilteredMaterials(query = state.query) {
-    return state.materials.filter(material => {
-      const categoryMatch = matchesCategory(material);
-
-      const typeMatch =
-        state.type === "all" ||
-        getMaterialType(material) === state.type;
-
-      return categoryMatch &&
-        typeMatch &&
-        matchesQuery(material, query);
-    });
-  }
-
-  function createEmptyHTML(icon, title, description) {
-    return `
-      <div class="learning-empty">
-        <span class="learning-empty-icon">${icon}</span>
-        <strong>${escapeHTML(title)}</strong>
-        <br>
-        ${escapeHTML(description)}
-      </div>
-    `;
-  }
-
-  function createProgressHTML(materialId) {
-    const progress = getProgress(materialId);
-
-    return `
-      <div class="tl-material-progress ${progress.className}">
-        <span>${progress.icon}</span>
-        <span>${escapeHTML(progress.label)}</span>
-      </div>
-    `;
-  }
-
-  function createMaterialCard(material) {
-    const category = normalizeCategory(material.category) || "umum";
-    const type = getMaterialType(material);
-
-    return `
-      <article class="learning-card">
-
-        <div class="learning-card-icon">
-          ${categoryIcon(category)}
-        </div>
-
-        <div class="learning-card-body">
-
-          <h3>
-            ${escapeHTML(material.title || "Materi Pembelajaran")}
-          </h3>
-
-          <p>
-            ${escapeHTML(
-              material.description ||
-              "Materi pembelajaran TARBIYAH."
-            )}
-          </p>
-
-          <div class="learning-material-meta">
-
-            <span class="learning-material-tag">
-              ${escapeHTML(category)}
-            </span>
-
-            <span class="learning-material-tag format">
-              ${FORMAT_LABELS[type] || FORMAT_LABELS.other}
-            </span>
-
-          </div>
-
-          ${createProgressHTML(material.id)}
-
-          <div>
-            <button
-              type="button"
-              class="tl-open-material"
-              data-open-material="${escapeHTML(material.id)}">
-              📖 Buka Materi
-            </button>
-          </div>
-
-        </div>
-      </article>
-    `;
-  }
-
-  /* =====================================
-     RENDER PROGRAM
-  ===================================== */
-
-  function renderPrograms() {
-    const target = elements.programs;
-    if (!target) return;
-
-    const list = getFilteredPrograms();
-
-    if (!list.length) {
-      target.innerHTML = createEmptyHTML(
-        "🌿",
-        "Belum ada program yang cocok.",
-        "Program yang telah dipublikasikan akan ditampilkan di sini."
-      );
-      return;
-    }
-
-    target.innerHTML = list.map(program => `
-      <article class="learning-card">
-
-        <div class="learning-card-icon">
-          ${categoryIcon(program.category)}
-        </div>
-
-        <div class="learning-card-body">
-
-          <h3>
-            ${escapeHTML(
-              program.title || "Program Pembelajaran"
-            )}
-          </h3>
-
-          <p>
-            ${escapeHTML(
-              program.description ||
-              "Informasi program pembelajaran."
-            )}
-          </p>
-
-        </div>
-      </article>
-    `).join("");
-  }
-
-  /* =====================================
-     RENDER MATERI TERBARU
-  ===================================== */
-
-  function renderLatestMaterials() {
-    const target = elements.latest;
-    if (!target) return;
-
-    const list = getFilteredMaterials();
-
-    if (!list.length) {
-      target.innerHTML = createEmptyHTML(
-        "📚",
-        "Belum ada materi yang cocok.",
-        "Coba ubah kategori atau kata pencarian."
-      );
-      return;
-    }
-
-    const visible = state.showAllLatest
-      ? list
-      : list.slice(0, 4);
-
-    target.innerHTML = visible
-      .map(createMaterialCard)
-      .join("");
-  }
-
-  /* =====================================
-     RENDER PERPUSTAKAAN
-  ===================================== */
-
-  function renderLibrary() {
-    const target = elements.library;
-    if (!target) return;
-
-    const query = normalize(state.libraryQuery);
-    const list = getFilteredMaterials(query);
-
-    if (elements.libraryTotal) {
-      elements.libraryTotal.textContent =
-        `${state.materials.length} Materi`;
-    }
-
-    if (elements.libraryResult) {
-      elements.libraryResult.textContent =
-        `Menampilkan ${list.length} dari ${state.materials.length} materi`;
-    }
-
-    if (!list.length) {
-      target.innerHTML = createEmptyHTML(
-        "🔎",
-        "Materi tidak ditemukan.",
-        "Coba kata pencarian atau filter yang berbeda."
-      );
-      return;
-    }
-
-    target.innerHTML = list
-      .map(createMaterialCard)
-      .join("");
-  }
-
-  /* =====================================
-     RENDER KATEGORI
-  ===================================== */
-
-  function renderCategories() {
-    $$("[data-learning-category-link]").forEach(link => {
-      const category = normalizeCategory(link.dataset.category);
-
-      link.setAttribute(
-        "aria-current",
-        String(category === state.category)
-      );
-    });
-  }
-
-  /* =====================================
-     RENDER SEMUA
-  ===================================== */
-
-  function renderAll() {
-    renderCategories();
-    renderPrograms();
-    renderLatestMaterials();
-    renderLibrary();
-  }
-
-  /* =====================================
-     FILTER KATEGORI
-  ===================================== */
-
-  function setCategory(category) {
-    state.category = normalizeCategory(category) || "all";
-    state.showAllLatest = true;
-
-    renderAll();
-
-    $("#perpustakaan")?.scrollIntoView({
-      behavior: "smooth",
-      block: "start"
-    });
-  }
-
-  /* =====================================
-     PENCARIAN UTAMA
-  ===================================== */
-
-  function handleMainSearch() {
-    state.query = elements.search?.value || "";
-    state.libraryQuery = state.query;
-
-    if (elements.librarySearch) {
-      elements.librarySearch.value = state.libraryQuery;
-    }
-
-    state.showAllLatest = Boolean(normalize(state.query));
-
-    renderAll();
-  }
-
-  /* =====================================
-     RESET FILTER
-  ===================================== */
-
-  function resetFilters() {
-    state.category = "all";
-    state.type = "all";
-    state.query = "";
-    state.libraryQuery = "";
-    state.showAllLatest = false;
-
-    if (elements.search) {
-      elements.search.value = "";
-    }
-
-    if (elements.librarySearch) {
-      elements.librarySearch.value = "";
-    }
-
-    if (elements.libraryType) {
-      elements.libraryType.value = "all";
-    }
-
-    renderAll();
-  }
-
-  /* =====================================
-     BACA KATEGORI DARI URL
-  ===================================== */
-
-  function readInitialCategory() {
-    const params = new URLSearchParams(window.location.search);
-    const category = normalizeCategory(params.get("category"));
-
-    const allowed = [
-      "akidah",
-      "ibadah",
-      "quran",
-      "hadis",
-      "akhlak",
-      "sejarah"
-    ];
-
-    if (allowed.includes(category)) {
-      state.category = category;
-    }
-  }
-
-  /* =====================================
-     EVENT LISTENERS
-  ===================================== */
-
-  function bindEvents() {
-    $$("[data-learning-category-link]").forEach(link => {
-      link.addEventListener("click", event => {
-        event.preventDefault();
-        setCategory(link.dataset.category);
-      });
-    });
-
-    if (elements.searchForm) {
-      elements.searchForm.addEventListener("submit", event => {
-        event.preventDefault();
-        handleMainSearch();
-      });
-    }
-
-    if (elements.search) {
-      elements.search.addEventListener("input", handleMainSearch);
-    }
-
-    if (elements.librarySearch) {
-      elements.librarySearch.addEventListener("input", () => {
-        state.libraryQuery = elements.librarySearch.value || "";
-        renderLibrary();
-      });
-    }
-
-    if (elements.libraryType) {
-      elements.libraryType.addEventListener("change", () => {
-        state.type = elements.libraryType.value || "all";
-        renderAll();
-      });
-    }
-
-    if (elements.libraryReset) {
-      elements.libraryReset.addEventListener("click", resetFilters);
-    }
-
-    if (elements.scrollLibrary) {
-      elements.scrollLibrary.addEventListener("click", () => {
-        $("#perpustakaan")?.scrollIntoView({
-          behavior: "smooth",
-          block: "start"
-        });
-      });
-    }
 
     document.addEventListener("click", event => {
-      const button = event.target.closest("[data-open-material]");
-      if (!button) return;
-
-      const materialId = button.dataset.openMaterial;
-      if (!materialId) return;
-
-      const openMaterial =
-        window.TARBIYAH_LEARNING?.openMaterial;
-
-      if (typeof openMaterial !== "function") {
-        console.error(
-          "[TARBIYAH] Fungsi openMaterial belum tersedia."
-        );
-
-        alert(
-          "Penampil materi belum siap. Silakan muat ulang halaman."
-        );
-        return;
-      }
-
-      try {
-        openMaterial(materialId);
-      } catch (error) {
-        console.error(
-          "[TARBIYAH] Gagal membuka materi:",
-          error
-        );
-
-        alert("Materi belum dapat dibuka. Silakan coba kembali.");
+      const categoryButton = event.target.closest("[data-learning-category]");
+      if (categoryButton) { state.category = categoryButton.dataset.learningCategory || "all"; renderAll(); return; }
+      const categoryFilter = event.target.closest("[data-learning-filter]");
+      if (categoryFilter) { state.category = categoryFilter.dataset.learningFilter || "all"; renderAll(); return; }
+      const formatButton = event.target.closest("[data-library-format]");
+      if (formatButton) { state.format = formatButton.dataset.libraryFormat || "all"; setPressed("[data-library-format]","data-library-format",state.format); renderLibrary(); return; }
+      const openButton = event.target.closest("[data-open-material]");
+      if (openButton) {
+        const id = openButton.dataset.openMaterial;
+        if (window.TARBIYAH_LEARNING?.openMaterial) window.TARBIYAH_LEARNING.openMaterial(id);
+        else console.error("[TARBIYAH] Penampil materi belum siap.");
       }
     });
-  }
-
-  /* =====================================
-     API UNTUK MESIN PEMBELAJARAN
-     Daftarkan segera, jangan menunggu DOMContentLoaded.
-  ===================================== */
-
-  function setPrograms(list) {
-    state.programs = Array.isArray(list) ? list : [];
-    renderPrograms();
-  }
-
-  function setMaterials(list) {
-    state.materials = Array.isArray(list) ? list : [];
+    const searchForm = $(`[data-learning-search-form]`);
+    const searchInput = $(`[data-learning-search]`);
+    if (searchForm) searchForm.addEventListener("submit", event => { event.preventDefault(); state.query = searchInput?.value || ""; renderAll(); });
+    if (searchInput) searchInput.addEventListener("input", () => { state.query = searchInput.value; renderAll(); });
+    const librarySearch = $(`[data-library-search]`);
+    if (librarySearch) librarySearch.addEventListener("input", () => { state.libraryQuery = librarySearch.value; renderLibrary(); });
+    const reset = $(`[data-library-reset]`);
+    if (reset) reset.addEventListener("click", () => { state.category="all"; state.format="all"; state.libraryQuery=""; if(librarySearch)librarySearch.value=""; renderAll(); setPressed("[data-library-format]","data-library-format","all"); });
+    const year = $(`[data-dashboard-year]`); if (year) year.textContent = String(new Date().getFullYear());
     renderAll();
-  }
-
-  const learningPageAPI = {
-    version: "4.0.1",
-
-    setPrograms,
-    setMaterials,
-
-    getState() {
-      return state;
-    },
-
-    refresh() {
-      renderAll();
-    }
-  };
-
-  window.LearningPage = learningPageAPI;
-
-  window.TARBIYAH_LEARNING_PAGE = {
-    version: "4.0.1",
-    initialized: false,
-
-    refresh: renderAll,
-    setCategory,
-    resetFilters,
-
-    getState() {
-      return state;
-    }
-  };
-
-  /* =====================================
-     INIT
-  ===================================== */
-
-  function initialize() {
-    if (state.initialized) return;
-
-    try {
-      readInitialCategory();
-      bindEvents();
-
-      state.initialized = true;
-
-      window.TARBIYAH_LEARNING_PAGE.initialized = true;
-
-      renderAll();
-
-      const year = $("[data-dashboard-year]");
-
-      if (year) {
-        year.textContent = new Date().getFullYear();
-      }
-
-      console.info(
-        "[TARBIYAH] Learning Page v4.0.1 aktif."
-      );
-
-      console.info(
-        "[TARBIYAH] LearningPage API tersedia:",
-        typeof window.LearningPage,
-        Object.keys(window.LearningPage)
-      );
-
-    } catch (error) {
-      console.error(
-        "[TARBIYAH] Gagal menginisialisasi Learning Page:",
-        error
-      );
-
-      state.initialized = false;
-      window.TARBIYAH_LEARNING_PAGE.initialized = false;
-    }
-  }
-
-  if (document.readyState === "loading") {
-    document.addEventListener(
-      "DOMContentLoaded",
-      initialize,
-      { once: true }
-    );
-  } else {
-    initialize();
-  }
-
-})(window, document);
-  
+    console.info("[TARBIYAH] Halaman pembelajaran v5.0.0 siap.");
+  })(window, document);
   </script>
 
-  <!-- ERUDA CONSOLE -->
-  <script src="https://cdn.jsdelivr.net/npm/eruda"></script>
-
-  <script>
-    if (window.eruda) {
-      eruda.init();
-      console.log("[TARBIYAH] Eruda Console aktif.");
-    }
-  </script>
+  <!-- ERUDA CONSOLE - DEBUG TARBIYAH -->
+<script src="https://cdn.jsdelivr.net/npm/eruda"></script>
+<script>
+  if (window.eruda) {
+    eruda.init();
+    console.log("[TARBIYAH] Eruda Console aktif.");
+  }
+</script>
 
 </body>
 </html>
