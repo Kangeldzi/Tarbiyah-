@@ -1015,16 +1015,54 @@
       return;
     }
 
-    const CATEGORY_ICONS = {
-      akidah: "🌙",
-      ibadah: "🕌",
-      quran: "📖",
-      hadis: "📚",
-      akhlak: "🌱",
-      sejarah: "🏛️",
-      umum: "📘",
-      default: "📘"
-    };
+const CATEGORY_LABELS = {
+  akidah: "Akidah Tauhid",
+  ibadah: "Fikih Ibadah",
+  quran: "Al Quran",
+  hadis: "Hadis",
+  akhlak: "Akhlak Adab",
+  sejarah: "Sejarah Islam"
+};
+
+const CATEGORY_ICONS = {
+  akidah: "🌙",
+  ibadah: "🕌",
+  quran: "📖",
+  hadis: "📚",
+  akhlak: "🌱",
+  sejarah: "🏛️",
+  default: "📘"
+};
+
+function normalizeText(value) {
+  return String(value ?? "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+function normalizeCategory(value) {
+  const category = normalizeText(value);
+
+  const aliases = {
+    aqidah: "akidah",
+    tauhid: "akidah",
+    fiqih: "ibadah",
+    fikih: "ibadah",
+    alquran: "quran",
+    "al quran": "quran",
+    sirah: "sejarah"
+  };
+
+  return aliases[category] || category;
+}
+
+function categoryIcon(cat) {
+  return CATEGORY_ICONS[normalizeCategory(cat)] ||
+    CATEGORY_ICONS.default;
+}
 
     const FORMAT_LABELS = {
       article: "Artikel",
