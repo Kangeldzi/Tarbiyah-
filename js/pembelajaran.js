@@ -335,19 +335,46 @@
       .test(String(value || "").trim());
   }
 
-  async function createFileUrl(path) {
-    if (!path) throw new Error("File materi belum tersedia.");
+    async function createFileUrl(path) {
+    if (!path) {
+      throw new Error("File materi belum tersedia.");
+    }
+
     const value = String(path).trim();
+
+    // URL eksternal tidak perlu Signed URL.
     const external = safeExternalURL(value);
     if (external) return external;
-    if (!isLearningStoragePath(value)) {
-      throw new Error("Path file materi tidak dikenali. Periksa lokasi file di Storage.");
+
+    if (!supabase) {
+      await waitForClient();
     }
-    if (!supabase) await waitForClient();
-    const { data, error } = await supabase.storage.from(STORAGE_BUCKET)
+
+    // Mendukung path Storage materi:
+    // materials/{id}/images/...
+    // materials/{id}/thumbnails/...
+    // materials/{id}/videos/...
+    // materials/{id}/files/...
+    const validStoragePath =
+      /^materials\/[^/]+\/(?:images|thumbnails|videos|files)\/[^/]+$/.test(value);
+
+    if (!validStoragePath) {
+      throw new Error("Format path file Storage tidak valid.");
+    }
+
+    const { data, error } = await supabase.storage
+      .from(STORAGE_BUCKET)
       .createSignedUrl(value, SIGNED_URL_TTL);
-    if (error) throw error;
-    if (!data?.signedUrl) throw new Error("Supabase tidak mengembalikan Signed URL.");
+
+    if (error) {
+      console.error("[TARBIYAH STORAGE] Gagal membuat Signed URL:", error);
+      throw error;
+    }
+
+    if (!data?.signedUrl) {
+      throw new Error("Supabase tidak mengembalikan Signed URL.");
+    }
+
     return data.signedUrl;
   }
 
@@ -433,34 +460,55 @@
     return parsed.body.innerHTML;
   }
 
-  async function hydrateArticleImages(container) {
+    async function hydrateArticleImages(container) {
     if (!container) return;
-    const images = [...container.querySelectorAll("img[data-storage-path]")];
-    await Promise.all(images.map(async image => {
-      const path = image.getAttribute("data-storage-path");
-      if (!path || !/^materials\/[^/]+\/images\/[^/]+$/.test(path)) {
-        image.remove();
-        return;
-      }
-      try {
-        const signedUrl = await createFileUrl(path);
-        image.src = signedUrl;
-        image.style.display = "block";
-        image.style.maxWidth = "100%";
-        image.style.width = "auto";
-        image.style.height = "auto";
-        image.style.objectFit = "contain";
-        image.onerror = () => {
+
+    const images = [
+      ...container.querySelectorAll("img[data-storage-path]")
+    ];
+
+    await Promise.all(
+      images.map(async image => {
+        const path = image.getAttribute("data-storage-path");
+
+        if (
+          !path ||
+          !/^materials\/[^/]+\/images\/[^/]+$/.test(path)
+        ) {
+          image.remove();
+          return;
+        }
+
+        try {
+          const signedUrl = await createFileUrl(path);
+
+          image.src = signedUrl;
+          image.alt = image.getAttribute("alt") || "Gambar materi";
+          image.loading = "lazy";
+          image.style.display = "block";
+          image.style.maxWidth = "100%";
+          image.style.width = "auto";
+          image.style.height = "auto";
+          image.style.objectFit = "contain";
+
+          image.onerror = () => {
+            image.removeAttribute("src");
+            image.style.display = "none";
+            image.alt = "Gambar materi gagal dimuat.";
+            warn("Gambar editor gagal ditampilkan:", path);
+          };
+        } catch (error) {
           image.removeAttribute("src");
           image.style.display = "none";
-          image.alt = "Gambar gagal dimuat.";
-        };
-      } catch (error) {
-        image.removeAttribute("src");
-        image.style.display = "none";
-        warn("Gambar artikel gagal dimuat:", path, error);
-      }
-    }));
+
+          warn(
+            "Gambar editor gagal memperoleh Signed URL:",
+            path,
+            error
+          );
+        }
+      })
+    );
   }
 
   function injectViewerStyles() {
@@ -497,6 +545,114 @@
       #tlViewer .tl-article-body a{color:#23714d;font-weight:700;text-decoration:underline;overflow-wrap:anywhere}#tlViewer .tl-article-body img{display:block;max-width:100%;height:auto;margin:22px auto;border-radius:12px}#tlViewer .tl-article-body hr{margin:28px 0;border:0;border-top:1px solid #dce8df}
       #tlViewer .tl-article-body iframe{display:block;width:100%;max-width:100%;aspect-ratio:16/9;height:auto;min-height:220px;margin:24px auto;border:0;border-radius:14px;background:#000}
       #tlViewer .tl-article-thumbnail{display:block;width:100%;max-height:520px;object-fit:contain;margin:0 auto 28px;border-radius:14px;background:#f2f5f2}#tlViewer .tl-article-footer{margin-top:48px;padding:28px 12px 10px;text-align:center}#tlViewer .tl-footer-line{width:65px;height:2px;margin:0 auto 17px;background:linear-gradient(90deg,transparent,#c3a45f,transparent)}#tlViewer .tl-footer-symbol{color:#b99a58;font-size:20px}#tlViewer .tl-article-footer p{margin:9px 0;color:#536b5e;font-size:14px;font-style:italic}#tlViewer .tl-article-footer>span{color:#8a9b90;font-size:10px;font-weight:800;letter-spacing:1.6px}
+      #tlViewer .tl-article-attachment{
+        margin:35px 0 20px;
+        padding:22px;
+        border:1px solid #dce8df;
+        border-radius:16px;
+        background:#f5f8f5;
+      }
+
+      #tlViewer .tl-article-attachment h3{
+        margin:0 0 18px;
+        color:#174b38;
+        font-size:18px;
+        font-weight:800;
+      }
+
+      #tlViewer .tl-article-attachment iframe{
+        display:block;
+        width:100%;
+        min-height:350px;
+        aspect-ratio:16/9;
+        margin:15px 0;
+        border:0;
+        border-radius:12px;
+        background:#202522;
+      }
+
+      #tlViewer .tl-article-attachment video{
+        display:block;
+        width:100%;
+        max-height:560px;
+        margin:15px 0;
+        border-radius:12px;
+        background:#000;
+      }
+
+      #tlViewer .tl-article-attachment audio{
+        display:block;
+        width:100%;
+        margin:15px 0;
+      }
+
+      #tlViewer .tl-article-attachment>a{
+        display:inline-block;
+        margin-top:12px;
+        color:#23714d;
+        font-weight:800;
+        text-decoration:underline;
+      }
+
+      #tlViewer .tl-attachment-card{
+        display:flex;
+        align-items:center;
+        gap:13px;
+        flex-wrap:wrap;
+        padding:15px;
+        border:1px solid #dce8df;
+        border-radius:12px;
+        background:#fff;
+      }
+
+      #tlViewer .tl-attachment-icon{
+        font-size:30px;
+      }
+
+      #tlViewer .tl-attachment-info{
+        display:flex;
+        flex:1;
+        min-width:130px;
+        flex-direction:column;
+        gap:5px;
+        overflow-wrap:anywhere;
+      }
+
+      #tlViewer .tl-attachment-info strong{
+        color:#174b38;
+        font-size:14px;
+      }
+
+      #tlViewer .tl-attachment-info span{
+        color:#718078;
+        font-size:11px;
+        font-weight:700;
+      }
+
+      #tlViewer .tl-attachment-card a{
+        padding:10px 14px;
+        border-radius:9px;
+        background:#267a58;
+        color:#fff!important;
+        font-size:12px;
+        font-weight:800;
+        text-decoration:none!important;
+      }
+
+      @media(max-width:480px){
+        #tlViewer .tl-article-attachment{
+          padding:16px;
+        }
+
+        #tlViewer .tl-article-attachment iframe{
+          min-height:230px;
+        }
+
+        #tlViewer .tl-attachment-card a{
+          width:100%;
+          text-align:center;
+        }
+      }
       @media(max-width:600px){.tl-viewer-overlay{padding:0}.tl-viewer-dialog{width:100%;height:100%;max-height:100%;border-radius:0}}@media(max-width:480px){.tl-progress-button{padding:8px 9px;font-size:11px}#tlViewer .tl-article{border-radius:17px}#tlViewer .tl-article-hero{padding:30px 23px 34px}#tlViewer .tl-article-inner{padding:23px 19px}#tlViewer .tl-article-intro{padding:19px 17px}}
     `;
     document.head.appendChild(style);
@@ -554,17 +710,32 @@
     content.innerHTML = `<div class="tl-viewer-message">${escapeHTML(message)}</div>`;
   }
 
-  function extensionOf(path) {
-    const value = String(path || "").trim();
-    if (!value) return "";
-    let pathname = value;
+    function extensionOf(path) {
+    if (!path) return "";
+
     try {
-      // URL signed/external: ambil pathname, bukan query token.
-      if (/^https?:\/\//i.test(value)) pathname = new URL(value).pathname;
-    } catch (_) {}
-    const filename = pathname.split("/").pop() || "";
-    const dot = filename.lastIndexOf(".");
-    return dot >= 0 ? filename.slice(dot + 1).toLowerCase() : "";
+      const raw = String(path).trim();
+
+      // Mengambil ekstensi dari pathname agar query/hash
+      // Signed URL tidak mengacaukan pembacaan ekstensi.
+      const parsed = new URL(raw, document.baseURI);
+      const pathname = parsed.pathname || "";
+
+      const filename = pathname.split("/").pop() || "";
+      const dotIndex = filename.lastIndexOf(".");
+
+      if (dotIndex < 0) return "";
+
+      return filename.slice(dotIndex + 1).toLowerCase();
+    } catch (_) {
+      const clean = String(path).split("?")[0].split("#")[0];
+      const filename = clean.split("/").pop() || "";
+      const dotIndex = filename.lastIndexOf(".");
+
+      return dotIndex < 0
+        ? ""
+        : filename.slice(dotIndex + 1).toLowerCase();
+    }
   }
 
    function normalizeForCompare(value) {
@@ -577,75 +748,318 @@
     } catch (_) { return ""; }
   }
 
-  async function renderArticle(material) {
+    async function renderArticle(material) {
     const content = byId("tlViewerContent");
-    const categoryNames = {
-      akidah: "AKIDAH", aqidah: "AKIDAH", ibadah: "IBADAH", quran: "AL-QURAN",
-      alquran: "AL-QURAN", hadis: "HADIS", akhlak: "AKHLAK", sejarah: "SEJARAH", umum: "PENGETAHUAN ISLAM"
-    };
-    const categoryKey = String(material.category || "").toLowerCase();
-    const categoryLabel = categoryNames[categoryKey] || "MATERI PEMBELAJARAN";
-    const articleHTML = sanitizeArticleHTML(material.content || "<p>Belum ada isi materi.</p>");
-    const parsedArticle = new DOMParser().parseFromString(articleHTML, "text/html");
-    const articleText = parsedArticle.body.textContent || "";
-    const wordCount = articleText.trim().split(/\s+/).filter(Boolean).length;
-    const readingTime = Math.max(1, Math.ceil(wordCount / 200));
 
-    // thumbnail_url bisa berupa URL eksternal atau path Supabase Storage.
-    const thumbnailValue = String(material.thumbnail_url || "").trim();
+    if (!content) return;
+
+    const categoryNames = {
+      akidah: "AKIDAH",
+      aqidah: "AKIDAH",
+      ibadah: "IBADAH",
+      quran: "AL-QURAN",
+      alquran: "AL-QURAN",
+      hadis: "HADIS",
+      akhlak: "AKHLAK",
+      sejarah: "SEJARAH",
+      umum: "PENGETAHUAN ISLAM"
+    };
+
+    const categoryKey = String(
+      material.category || ""
+    ).toLowerCase();
+
+    const categoryLabel =
+      categoryNames[categoryKey] || "MATERI PEMBELAJARAN";
+
+    // Bersihkan dan siapkan isi artikel.
+    const articleHTML = sanitizeArticleHTML(
+      material.content || "<p>Belum ada isi materi.</p>"
+    );
+
+    const parsedArticle = new DOMParser().parseFromString(
+      articleHTML,
+      "text/html"
+    );
+
+    const articleText = parsedArticle.body.textContent || "";
+    const wordCount = articleText.trim()
+      .split(/\s+/)
+      .filter(Boolean).length;
+
+    const readingTime = Math.max(
+      1,
+      Math.ceil(wordCount / 200)
+    );
+
+    // Thumbnail bisa berupa URL eksternal atau path Storage.
     let thumbnailURL = null;
 
-    if (thumbnailValue) {
+    if (material.thumbnail_url) {
       try {
-        thumbnailURL = await createFileUrl(thumbnailValue);
+        thumbnailURL = await createFileUrl(
+          material.thumbnail_url
+        );
       } catch (error) {
-        warn("Thumbnail tidak dapat dibuatkan URL:", thumbnailValue, error);
+        warn(
+          "Thumbnail materi gagal dimuat:",
+          material.thumbnail_url,
+          error
+        );
       }
     }
 
     const existingImageURLs = [
       ...parsedArticle.querySelectorAll("img[src]")
-    ].map(img => normalizeForCompare(img.getAttribute("src")));
+    ].map(img =>
+      normalizeForCompare(img.getAttribute("src"))
+    );
 
-    const showThumbnail = Boolean(thumbnailURL) &&
-      !existingImageURLs.includes(normalizeForCompare(thumbnailURL));
+    const showThumbnail = Boolean(
+      thumbnailURL &&
+      !existingImageURLs.includes(
+        normalizeForCompare(thumbnailURL)
+      )
+    );
+
+    // Lampiran artikel: tetap ditampilkan walaupun material_type
+    // bernilai article.
+    const filePath = String(
+      material.file_url || ""
+    ).trim();
+
+    let attachmentHTML = "";
+
+    if (filePath) {
+      try {
+        const fileURL = await createFileUrl(filePath);
+        const safeURL = escapeHTML(fileURL);
+        const ext = extensionOf(filePath);
+        const type = String(
+          material.material_type || "article"
+        ).toLowerCase();
+
+        const attachmentTitle = escapeHTML(
+          material.title || "Lampiran Materi"
+        );
+
+        const youtubeEmbed = getYouTubeEmbedURL(filePath);
+
+        if (youtubeEmbed) {
+          attachmentHTML = `
+            <section class="tl-article-attachment">
+              <h3>Video Materi</h3>
+              <iframe
+                src="${escapeHTML(youtubeEmbed)}"
+                title="${attachmentTitle}"
+                loading="lazy"
+                referrerpolicy="strict-origin-when-cross-origin"
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                allowfullscreen
+                sandbox="allow-scripts allow-same-origin allow-presentation allow-popups">
+              </iframe>
+              <a href="${safeURL}" target="_blank"
+                 rel="noopener noreferrer">
+                Buka video di YouTube
+              </a>
+            </section>
+          `;
+        } else if (ext === "pdf" || type === "pdf") {
+          attachmentHTML = `
+            <section class="tl-article-attachment">
+              <h3>Dokumen Materi</h3>
+              <iframe
+                src="${safeURL}"
+                title="Dokumen PDF"
+                loading="lazy">
+              </iframe>
+              <a href="${safeURL}" target="_blank"
+                 rel="noopener noreferrer">
+                Buka atau unduh PDF
+              </a>
+            </section>
+          `;
+        } else if (
+          ["mp4", "webm", "mov", "m4v"].includes(ext) ||
+          type === "video"
+        ) {
+          attachmentHTML = `
+            <section class="tl-article-attachment">
+              <h3>Video Materi</h3>
+              <video controls playsinline preload="metadata">
+                <source src="${safeURL}">
+                Browser tidak mendukung pemutaran video ini.
+              </video>
+              <a href="${safeURL}" target="_blank"
+                 rel="noopener noreferrer" download>
+                Unduh video
+              </a>
+            </section>
+          `;
+        } else if (
+          ["mp3", "mpeg", "m4a", "wav", "ogg", "weba", "aac"].includes(ext) ||
+          type === "audio"
+        ) {
+          attachmentHTML = `
+            <section class="tl-article-attachment">
+              <h3>Audio Materi</h3>
+              <audio controls preload="metadata">
+                <source src="${safeURL}">
+                Browser tidak mendukung pemutaran audio ini.
+              </audio>
+              <a href="${safeURL}" target="_blank"
+                 rel="noopener noreferrer" download>
+                Unduh audio
+              </a>
+            </section>
+          `;
+        } else {
+          attachmentHTML = `
+            <section class="tl-article-attachment">
+              <h3>Lampiran Materi</h3>
+              <div class="tl-attachment-card">
+                <span class="tl-attachment-icon">📎</span>
+                <div class="tl-attachment-info">
+                  <strong>${attachmentTitle}</strong>
+                  <span>
+                    ${escapeHTML(ext ? ext.toUpperCase() : "FILE / TAUTAN")}
+                  </span>
+                </div>
+                <a href="${safeURL}" target="_blank"
+                   rel="noopener noreferrer" download>
+                  Buka / Unduh
+                </a>
+              </div>
+            </section>
+          `;
+        }
+      } catch (error) {
+        warn(
+          "Lampiran artikel gagal dimuat:",
+          filePath,
+          error
+        );
+
+        attachmentHTML = `
+          <section class="tl-article-attachment">
+            <h3>Lampiran Materi</h3>
+            <p>Lampiran tersimpan, tetapi belum dapat dibuka.</p>
+          </section>
+        `;
+      }
+    }
 
     content.innerHTML = `
       <article class="tl-article">
         <header class="tl-article-hero">
           <div class="tl-hero-pattern"></div>
+
           <div class="tl-article-hero-content">
             <div class="tl-article-meta">
-              <span class="tl-category">${escapeHTML(categoryLabel)}</span>
-              <span class="tl-reading-time">◷ ${readingTime} menit membaca</span>
+              <span class="tl-category">
+                ${escapeHTML(categoryLabel)}
+              </span>
+
+              <span class="tl-reading-time">
+                ◷ ${readingTime} menit membaca
+              </span>
             </div>
-            <h1 class="tl-article-title">${escapeHTML(material.title || "Materi Pembelajaran")}</h1>
-            <div class="tl-title-decoration"><span></span><span></span><span></span></div>
+
+            <h1 class="tl-article-title">
+              ${escapeHTML(
+                material.title || "Materi Pembelajaran"
+              )}
+            </h1>
+
+            <div class="tl-title-decoration">
+              <span></span>
+              <span></span>
+              <span></span>
+            </div>
           </div>
         </header>
+
         <div class="tl-article-inner">
-          ${material.description ? `<section class="tl-article-intro"><div class="tl-intro-label"><span>✦</span> PENGANTAR MATERI</div><p>${escapeHTML(material.description)}</p></section>` : ""}
-          <div class="tl-article-divider"><span></span><span class="tl-divider-symbol">✦</span><span></span></div>
+
+          ${
+            material.description
+              ? `
+                <section class="tl-article-intro">
+                  <div class="tl-intro-label">
+                    <span>✦</span> PENGANTAR MATERI
+                  </div>
+                  <p>${escapeHTML(material.description)}</p>
+                </section>
+              `
+              : ""
+          }
+
+          <div class="tl-article-divider">
+            <span></span>
+            <span class="tl-divider-symbol">✦</span>
+            <span></span>
+          </div>
+
           <section class="tl-article-body">
-            ${showThumbnail ? `<img class="tl-article-thumbnail" src="${escapeHTML(thumbnailURL)}" alt="${escapeHTML(material.title || "Thumbnail materi")}" loading="lazy" referrerpolicy="no-referrer">` : ""}
+
+            ${
+              showThumbnail
+                ? `
+                  <img
+                    class="tl-article-thumbnail"
+                    src="${escapeHTML(thumbnailURL)}"
+                    alt="${escapeHTML(
+                      material.title || "Thumbnail materi"
+                    )}"
+                    loading="lazy"
+                    referrerpolicy="no-referrer">
+                `
+                : ""
+            }
+
             ${articleHTML}
+
+            ${attachmentHTML}
+
           </section>
+
           <footer class="tl-article-footer">
-            <div class="tl-footer-line"></div><div class="tl-footer-symbol">✦</div>
-            <p>Semoga ilmu ini bermanfaat dan menjadi amal kebaikan.</p>
-            <span>TARBIYAH TAUHID — Pembelajaran Muslim</span>
+            <div class="tl-footer-line"></div>
+            <div class="tl-footer-symbol">✦</div>
+
+            <p>
+              Semoga ilmu ini bermanfaat dan menjadi amal kebaikan.
+            </p>
+
+            <span>
+              TARBIYAH TAUHID — Pembelajaran Muslim
+            </span>
           </footer>
         </div>
-      </article>`;
+      </article>
+    `;
 
-    await hydrateArticleImages(content.querySelector(".tl-article-body"));
+    // Tampilkan gambar yang diunggah melalui editor.
+    await hydrateArticleImages(
+      content.querySelector(".tl-article-body")
+    );
 
-    const thumbnail = content.querySelector(".tl-article-thumbnail");
+    const thumbnail = content.querySelector(
+      ".tl-article-thumbnail"
+    );
+
     if (thumbnail) {
-      thumbnail.addEventListener("error", () => {
-        thumbnail.remove();
-        warn("Thumbnail gagal dimuat:", thumbnailValue);
-      }, { once: true });
+      thumbnail.addEventListener(
+        "error",
+        () => {
+          thumbnail.remove();
+          warn(
+            "Thumbnail tidak berhasil ditampilkan:",
+            material.thumbnail_url
+          );
+        },
+        { once: true }
+      );
     }
   }
 
