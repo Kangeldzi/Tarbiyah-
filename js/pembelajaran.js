@@ -335,31 +335,21 @@
       .test(String(value || "").trim());
   }
 
-    async function createFileUrl(path) {
-    if (!path) {
-      throw new Error("File materi belum tersedia.");
-    }
+  
+async function createFileUrl(path) {
+  if (!path) {
+    throw new Error("File materi belum tersedia.");
+  }
 
-    const value = String(path).trim();
+  const value = String(path).trim();
 
-    // URL eksternal tidak perlu Signed URL.
-    const external = safeExternalURL(value);
-    if (external) return external;
+  // 1. Kenali path Storage SEBELUM memeriksa URL eksternal.
+  const validStoragePath =
+    /^materials\/[^/]+\/(?:images|thumbnails|videos|files)\/[^/]+$/.test(value);
 
+  if (validStoragePath) {
     if (!supabase) {
       await waitForClient();
-    }
-
-    // Mendukung path Storage materi:
-    // materials/{id}/images/...
-    // materials/{id}/thumbnails/...
-    // materials/{id}/videos/...
-    // materials/{id}/files/...
-    const validStoragePath =
-      /^materials\/[^/]+\/(?:images|thumbnails|videos|files)\/[^/]+$/.test(value);
-
-    if (!validStoragePath) {
-      throw new Error("Format path file Storage tidak valid.");
     }
 
     const { data, error } = await supabase.storage
@@ -367,16 +357,32 @@
       .createSignedUrl(value, SIGNED_URL_TTL);
 
     if (error) {
-      console.error("[TARBIYAH STORAGE] Gagal membuat Signed URL:", error);
+      console.error(
+        "[TARBIYAH STORAGE] Gagal membuat Signed URL:",
+        value,
+        error
+      );
       throw error;
     }
 
     if (!data?.signedUrl) {
-      throw new Error("Supabase tidak mengembalikan Signed URL.");
+      throw new Error("Signed URL tidak berhasil dibuat.");
     }
 
     return data.signedUrl;
   }
+
+  // 2. URL eksternal hanya diterima jika benar-benar
+  // menggunakan protokol http:// atau https://.
+  if (/^https?:\/\//i.test(value)) {
+    const external = safeExternalURL(value);
+
+    if (external) return external;
+  }
+
+  throw new Error("Path Storage atau URL file tidak valid.");
+}
+
 
   function sanitizeArticleHTML(html) {
     const allowedTags = new Set([
@@ -526,8 +532,25 @@
       .tl-progress-button:disabled{opacity:.75;cursor:default}.tl-progress-button.is-completed{border-color:#28734f;background:#28734f}
       .tl-viewer-content{flex:1;min-height:0;overflow:auto;padding:12px;background:#202522}
       .tl-viewer-content>iframe{display:block;width:100%;height:100%;min-height:450px;border:0;background:#fff}
-      .tl-viewer-content video,.tl-viewer-content audio{display:block;width:100%;max-height:100%;margin:auto}
-      .tl-viewer-content video{height:100%;min-height:250px}
+      .tl-viewer-content video{
+  display:block;
+  width:100%;
+  height:auto;
+  max-height:70vh;
+  min-height:0;
+  aspect-ratio:16/9;
+  object-fit:contain;
+  margin:0 auto;
+  background:#000;
+  border-radius:12px;
+}
+
+.tl-viewer-content audio{
+  display:block;
+  width:100%;
+  max-width:700px;
+  margin:20px auto;
+}
       .tl-viewer-message{padding:25px;color:#fff;text-align:center;line-height:1.7}.tl-viewer-message a{color:#70dfb7;font-weight:700}
       .tl-pptx-stage{display:grid;gap:14px;justify-items:center}.tl-pptx-stage canvas{display:block;width:100%;height:auto;background:#fff;border-radius:5px}
       .tl-pptx-controls{display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;padding:12px;color:#fff}
