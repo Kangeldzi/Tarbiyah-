@@ -1155,36 +1155,38 @@
     return "other";
   }
 
-  function getProgress(materialId) {
-    const progress =
-      window.TARBIYAH_LEARNING?.getProgress?.();
+  
+function getProgress(materialId) {
+  // Ambil progres khusus berdasarkan ID materi.
+  const item = window.TARBIYAH_LEARNING
+    ?.getProgress?.(materialId);
 
-    const item = progress instanceof Map
-      ? progress.get(String(materialId))
-      : null;
-
-    if (!item) {
-      return {
-        label: "Belum dimulai",
-        className: "not-started",
-        icon: "○"
-      };
-    }
-
-    if (item.status === "completed") {
-      return {
-        label: "Selesai",
-        className: "completed",
-        icon: "✓"
-      };
-    }
-
+  // Materi belum memiliki catatan progres.
+  if (!item) {
     return {
-      label: "Sedang dipelajari",
-      className: "in-progress",
-      icon: "◷"
+      label: "Belum dimulai",
+      className: "not-started",
+      icon: "○"
     };
   }
+
+  // Materi sudah diselesaikan.
+  if (item.status === "completed") {
+    return {
+      label: "Selesai",
+      className: "completed",
+      icon: "✓"
+    };
+  }
+
+  // Materi sedang dipelajari.
+  return {
+    label: "Sedang dipelajari",
+    className: "in-progress",
+    icon: "◷"
+  };
+}
+
 
   function matchesQuery(item, query) {
     if (!query) return true;
