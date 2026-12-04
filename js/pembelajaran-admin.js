@@ -108,8 +108,14 @@
 
     if (rolesError) throw rolesError;
 
-    currentRoles = (roleRows || [])
-      .map(row => String(row.name || "").toLowerCase());
+ currentRoles = (roleRows || [])
+  .map(row =>
+    String(row.name || "")
+      .trim()
+      .toLowerCase()
+      .replace(/[\s-]+/g, "_")
+  )
+  .filter(Boolean);
 
     log("Role pengguna:", currentRoles);
   }
