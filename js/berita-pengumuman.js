@@ -1,47 +1,68 @@
-
 /* =========================================================
    TARBIYAH — BERITA & PENGUMUMAN
    File: js/berita-pengumuman.js
-   Backend: Supabase
-   Table : public.news_articles
+   Version: 3.0.0
 
-   FITUR:
-   - Daftar publikasi, pencarian, dan filter kategori
-   - Detail artikel dengan rich HTML yang disanitasi
-   - Artikel unggulan
-   - Panel Admin untuk membuat dan mengedit publikasi
-   - Kelola Draft, Published, dan Archived
-   - Hapus permanen khusus Super Admin
-   - Rich text editor: bold, italic, underline, H2, H3,
-     paragraf, list, kutipan, tautan, gambar URL, YouTube
-   - Mempertahankan data dan struktur tabel yang tersedia
+   Backend:
+   - public.news_articles
+   - Storage: news-media (PRIVATE)
 
-   CATATAN STORAGE:
-   Upload gambar langsung dari perangkat belum diaktifkan.
-   Jangan gunakan bucket learning-materials untuk berita.
+   Role:
+   - Super Admin: seluruh hak termasuk hapus
+   - Admin: buat, edit, upload, ubah status
+   - Mentor: buat, edit, upload, ubah status
+   - Anggota: membaca berita terbit
+
+   Media:
+   - Foto maksimal 5 MB
+   - Video maksimal 100 MB
+   - Signed URL 1 jam
+   - Path unik, upsert false
    ========================================================= */
 
 (() => {
   "use strict";
 
-  if (window.TARBIYAH_NEWS?.version === "2.0.0") {
-    console.info("[TARBIYAH NEWS] Modul v2 sudah aktif.");
-    return;
-  }
+  if (window.TARBIYAH_NEWS?.version === "3.0.0") return;
 
   const CONFIG = {
     table: "news_articles",
-    categories: ["Pengumuman", "Kegiatan", "Berita", "Informasi"],
-    statuses: ["draft", "published", "archived"],
+    bucket: "news-media",
     pageSize: 100,
-    adminPageSize: 200
+    adminPageSize: 200,
+    signedUrlSeconds: 3600,
+    imageMax: 5 * 1024 * 1024,
+    videoMax: 100 * 1024 * 1024,
+
+    imageTypes: [
+      "image/jpeg",
+      "image/png",
+      "image/webp",
+      "image/gif"
+    ],
+
+    videoTypes: [
+      "video/mp4",
+      "video/webm",
+      "video/quicktime"
+    ],
+
+    categories: [
+      "Pengumuman",
+      "Kegiatan",
+      "Berita",
+      "Informasi"
+    ],
+
+    statuses: [
+      "draft",
+      "published",
+      "archived"
+    ]
   };
 
-  const $ = (selector, root = document) =>
-    root.querySelector(selector);
-
-  const $$ = (selector, root = document) =>
-    [...root.querySelectorAll(selector)];
+  const $ = (s, root = document) => root.querySelector(s);
+  const $$ = (s, root = document) => [...root.querySelectorAll(s)];
 
   const state = {
     supabase: null,
@@ -57,12 +78,6 @@
     initialized: false
   };
 
-  const log = (...args) =>
-    console.info("[TARBIYAH NEWS]", ...args);
-
-  const errorLog = (...args) =>
-    console.error("[TARBIYAH NEWS]", ...args);
-
   const elements = {
     form: $("[data-news-search-form]"),
     search: $("[data-news-search]"),
@@ -74,18 +89,24 @@
     toast: $("[data-news-toast]")
   };
 
-  /* =======================================================
-     1. UTILITAS DASAR
-     ======================================================= */
+  const log = (...args) =>
+    console.info("[TARBIYAH NEWS]", ...args);
+
+  const errorLog = (...args) =>
+    console.error("[TARBIYAH NEWS]", ...args);
+
+  /* =====================================================
+     1. UTILITAS
+     ===================================================== */
 
   function escapeHTML(value) {
-    return String(value ?? "").replace(/[&<>"']/g, char => ({
+    return String(value ?? "").replace(/[&<>"']/g, c => ({
       "&": "&amp;",
       "<": "&lt;",
       ">": "&gt;",
       '"': "&quot;",
       "'": "&#39;"
-    })[char]);
+    })[c]);
   }
 
   function clean(value) {
@@ -103,13 +124,11 @@
   }
 
   function statusName(value) {
-    const labels = {
+    return ({
       draft: "Draf",
       published: "Terbit",
       archived: "Arsip"
-    };
-
-    return labels[value] || value;
+    })[value] || value;
   }
 
   function formatDate(value) {
@@ -155,10 +174,9 @@
 
     elements.list.innerHTML = `
       <div class="news-empty">
-        <span class="news-empty-icon" aria-hidden="true">▤</span>
+        <span class="news-empty-icon">▤</span>
         <strong>${escapeHTML(title)}</strong>
-        <br>
-        ${escapeHTML(message)}
+        <br>${escapeHTML(message)}
       </div>
     `;
 
@@ -172,25 +190,21 @@
 
     elements.detail.innerHTML = `
       <div class="news-detail-placeholder">
-        <span class="detail-icon" aria-hidden="true">▧</span>
-        ${escapeHTML(
-          message ||
-          "Pilih salah satu publikasi untuk membaca informasi selengkapnya."
-        )}
+        <span class="detail-icon">▧</span>
+        ${escapeHTML(message ||
+          "Pilih salah satu publikasi untuk membaca informasi selengkapnya.")}
       </div>
     `;
   }
 
   function makeSlug(title) {
-    const slug = clean(title)
+    return clean(title)
       .toLocaleLowerCase("id-ID")
       .normalize("NFD")
       .replace(/[\u0300-\u036f]/g, "")
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-+|-+$/g, "")
-      .slice(0, 90);
-
-    return slug || `publikasi-${Date.now()}`;
+      .slice(0, 90) || `publikasi-${Date.now()}`;
   }
 
   async function createUniqueSlug(title, currentId = null) {
@@ -204,11 +218,9 @@
 
     if (error) throw error;
 
-    const duplicate = (data || []).some(
-      row => row.id !== currentId
-    );
-
-    if (!duplicate) return base;
+    if (!(data || []).some(row => row.id !== currentId)) {
+      return base;
+    }
 
     return `${base}-${Date.now().toString(36)}`;
   }
@@ -224,24 +236,169 @@
         ? ["http:", "https:", "mailto:"]
         : ["http:", "https:"];
 
-      return protocols.includes(url.protocol)
-        ? url.href
-        : null;
+      return protocols.includes(url.protocol) ? url.href : null;
     } catch (_) {
       return null;
     }
   }
 
-  /* =======================================================
-     2. SANITASI KONTEN RICH TEXT
-     ======================================================= */
+  function escapeAttribute(value) {
+    return escapeHTML(value);
+  }
 
-  const ALLOWED_TAGS = new Set([
-    "P", "BR", "H1", "H2", "H3",
-    "STRONG", "B", "EM", "I", "U",
-    "UL", "OL", "LI", "BLOCKQUOTE",
-    "A", "IMG", "IFRAME", "HR", "DIV"
-  ]);
+  function fileExtension(file) {
+    const name = file.name || "";
+    const ext = name.includes(".")
+      ? name.split(".").pop().toLowerCase()
+      : "";
+
+    const allowed = {
+      "image/jpeg": ["jpg", "jpeg"],
+      "image/png": ["png"],
+      "image/webp": ["webp"],
+      "image/gif": ["gif"],
+      "video/mp4": ["mp4"],
+      "video/webm": ["webm"],
+      "video/quicktime": ["mov"]
+    };
+
+    const valid = allowed[file.type] || [];
+
+    return valid.includes(ext) ? ext : valid[0] || null;
+  }
+
+  function isStoragePath(value) {
+    return typeof value === "string" &&
+      value.startsWith("news/") &&
+      !value.includes("..") &&
+      !value.startsWith("/") &&
+      !value.includes("\\");
+  }
+
+  /* =====================================================
+     2. STORAGE — UPLOAD DAN SIGNED URL
+     ===================================================== */
+
+  async function uploadMedia(file, articleId, kind) {
+    if (!file || !articleId) {
+      throw new Error("File atau ID publikasi tidak tersedia.");
+    }
+
+    const isImage = kind === "images";
+    const allowedTypes = isImage
+      ? CONFIG.imageTypes
+      : CONFIG.videoTypes;
+
+    const maxSize = isImage
+      ? CONFIG.imageMax
+      : CONFIG.videoMax;
+
+    if (!allowedTypes.includes(file.type)) {
+      throw new Error(
+        isImage
+          ? "Format foto tidak didukung."
+          : "Format video tidak didukung."
+      );
+    }
+
+    if (file.size > maxSize) {
+      throw new Error(
+        isImage
+          ? "Ukuran foto maksimal 5 MB."
+          : "Ukuran video maksimal 100 MB."
+      );
+    }
+
+    const ext = fileExtension(file);
+
+    if (!ext) {
+      throw new Error("Ekstensi file tidak valid.");
+    }
+
+    const folder = isImage ? "images" : "videos";
+    const path =
+      `news/${articleId}/${folder}/${crypto.randomUUID()}.${ext}`;
+
+    const { data, error } = await state.supabase.storage
+      .from(CONFIG.bucket)
+      .upload(path, file, {
+        cacheControl: "3600",
+        contentType: file.type,
+        upsert: false
+      });
+
+    if (error) throw error;
+
+    return data.path || path;
+  }
+
+  async function getSignedURL(path) {
+    if (!isStoragePath(path)) return null;
+
+    const { data, error } = await state.supabase.storage
+      .from(CONFIG.bucket)
+      .createSignedUrl(path, CONFIG.signedUrlSeconds);
+
+    if (error) {
+      errorLog("Signed URL:", error);
+      return null;
+    }
+
+    return data?.signedUrl || null;
+  }
+
+  async function hydrateMedia(root) {
+    if (!root) return;
+
+    const nodes = $$("[data-storage-path]", root);
+
+    for (const node of nodes) {
+      const path = node.dataset.storagePath;
+
+      if (!isStoragePath(path)) {
+        node.removeAttribute("src");
+        continue;
+      }
+
+      const url = await getSignedURL(path);
+
+      if (!url) continue;
+
+      if (node.tagName === "IMG") {
+        node.src = url;
+      } else if (node.tagName === "VIDEO") {
+        const source = $("source", node);
+
+        if (source) {
+          source.src = url;
+        } else {
+          node.src = url;
+        }
+
+        node.load();
+      }
+    }
+  }
+
+  async function hydrateCover(root) {
+    if (!root) return;
+
+    const nodes = $$("[data-cover-storage-path]", root);
+
+    for (const node of nodes) {
+      const path = node.dataset.coverStoragePath;
+
+      if (!isStoragePath(path)) continue;
+
+      const url = await getSignedURL(path);
+
+      if (url) node.src = url;
+    }
+  }
+
+  /* =====================================================
+     3. SANITASI HTML
+     ===================================================== */
 
   function getYouTubeEmbedURL(value) {
     try {
@@ -257,10 +414,11 @@
         id = url.pathname.split("/").filter(Boolean)[0] || null;
       }
 
-      if (
-        ["youtube.com", "m.youtube.com", "youtube-nocookie.com"]
-          .includes(host)
-      ) {
+      if ([
+        "youtube.com",
+        "m.youtube.com",
+        "youtube-nocookie.com"
+      ].includes(host)) {
         if (url.pathname === "/watch") {
           id = url.searchParams.get("v");
         } else if (/^\/(embed|shorts|live)\//.test(url.pathname)) {
@@ -277,6 +435,14 @@
       return null;
     }
   }
+
+  const ALLOWED_TAGS = new Set([
+    "P", "BR", "H1", "H2", "H3",
+    "STRONG", "B", "EM", "I", "U",
+    "UL", "OL", "LI", "BLOCKQUOTE",
+    "A", "IMG", "VIDEO", "SOURCE",
+    "IFRAME", "HR", "DIV"
+  ]);
 
   function sanitizeNewsHTML(html) {
     const doc = new DOMParser().parseFromString(
@@ -295,29 +461,29 @@
 
         const tag = node.tagName;
 
-        if (tag === "SCRIPT" || tag === "STYLE" ||
-            tag === "OBJECT" || tag === "EMBED") {
+        if ([
+          "SCRIPT", "STYLE", "OBJECT", "EMBED",
+          "FORM", "INPUT", "BUTTON"
+        ].includes(tag)) {
           node.remove();
           return;
         }
 
         if (tag === "IFRAME") {
-          const safeURL = getYouTubeEmbedURL(
+          const url = getYouTubeEmbedURL(
             node.getAttribute("src")
           );
 
-          if (!safeURL) {
+          if (!url) {
             node.remove();
             return;
           }
 
           const frame = doc.createElement("iframe");
-          frame.src = safeURL;
+          frame.src = url;
           frame.title = "Video YouTube";
           frame.loading = "lazy";
           frame.referrerPolicy = "strict-origin-when-cross-origin";
-          frame.allow =
-            "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share";
           frame.allowFullscreen = true;
           frame.setAttribute(
             "sandbox",
@@ -339,16 +505,100 @@
           return;
         }
 
+        if (tag === "IMG") {
+          const path = node.getAttribute("data-storage-path");
+          const src = node.getAttribute("src");
+
+          if (path && isStoragePath(path)) {
+            node.removeAttribute("src");
+            node.setAttribute("data-storage-path", path);
+          } else {
+            const safe = safeExternalURL(src);
+
+            if (!safe) {
+              node.remove();
+              return;
+            }
+
+            node.setAttribute("src", safe);
+            node.removeAttribute("data-storage-path");
+          }
+
+          node.setAttribute("loading", "lazy");
+          node.setAttribute("alt", node.getAttribute("alt") || "Gambar berita");
+
+          [...node.attributes].forEach(attr => {
+            if (![
+              "src", "alt", "title", "loading",
+              "data-storage-path"
+            ].includes(attr.name.toLowerCase())) {
+              node.removeAttribute(attr.name);
+            }
+          });
+
+          return;
+        }
+
+        if (tag === "VIDEO") {
+          const path = node.getAttribute("data-storage-path");
+
+          if (path && isStoragePath(path)) {
+            node.removeAttribute("src");
+            node.setAttribute("data-storage-path", path);
+          } else {
+            const src = safeExternalURL(node.getAttribute("src"));
+
+            if (src) node.setAttribute("src", src);
+            else node.removeAttribute("src");
+          }
+
+          [...node.attributes].forEach(attr => {
+            if (![
+              "controls", "playsinline", "preload",
+              "data-storage-path", "src"
+            ].includes(attr.name.toLowerCase())) {
+              node.removeAttribute(attr.name);
+            }
+          });
+
+          node.setAttribute("controls", "");
+          node.setAttribute("playsinline", "");
+          cleanNode(node);
+          return;
+        }
+
+        if (tag === "SOURCE") {
+          const path = node.getAttribute("data-storage-path");
+          const src = node.getAttribute("src");
+
+          if (path && isStoragePath(path)) {
+            node.removeAttribute("src");
+            node.setAttribute("data-storage-path", path);
+          } else {
+            const safe = safeExternalURL(src);
+
+            if (safe) node.setAttribute("src", safe);
+            else node.removeAttribute("src");
+          }
+
+          [...node.attributes].forEach(attr => {
+            if (![
+              "src", "type", "data-storage-path"
+            ].includes(attr.name.toLowerCase())) {
+              node.removeAttribute(attr.name);
+            }
+          });
+
+          return;
+        }
+
         [...node.attributes].forEach(attr => {
           const name = attr.name.toLowerCase();
 
           const allowed =
-            (tag === "A" && ["href", "title"].includes(name)) ||
-            (tag === "IMG" && ["src", "alt", "title"].includes(name));
+            (tag === "A" && ["href", "title", "target", "rel"].includes(name));
 
-          if (!allowed) {
-            node.removeAttribute(attr.name);
-          }
+          if (!allowed) node.removeAttribute(attr.name);
         });
 
         if (tag === "A") {
@@ -366,27 +616,11 @@
           }
         }
 
-        if (tag === "IMG") {
-          const src = safeExternalURL(
-            node.getAttribute("src")
-          );
-
-          if (!src) {
-            node.remove();
-            return;
-          }
-
-          node.setAttribute("src", src);
-          node.setAttribute("loading", "lazy");
-          node.setAttribute("referrerpolicy", "no-referrer");
-        }
-
         cleanNode(node);
       });
     }
 
     cleanNode(doc.body);
-
     return doc.body.innerHTML;
   }
 
@@ -399,23 +633,19 @@
     return clean(doc.body.textContent);
   }
 
-  /* =======================================================
-     3. FILTER DAN PENCARIAN
-     ======================================================= */
+  /* =====================================================
+     4. FILTER DAN PENCARIAN
+     ===================================================== */
 
   function getFilteredArticles() {
     const query = normalize(elements.search?.value);
-    const rawCategory = normalize(elements.category?.value);
+    const raw = normalize(elements.category?.value);
 
-    const category =
-      ["", "all", "semua"].includes(rawCategory)
-        ? ""
-        : rawCategory;
+    const category = ["", "all", "semua"].includes(raw) ? "" : raw;
 
     return state.articles.filter(article => {
       const categoryMatch =
-        !category ||
-        normalize(article.category) === category;
+        !category || normalize(article.category) === category;
 
       const searchable = normalize([
         article.title,
@@ -437,41 +667,52 @@
     }
 
     elements.chips.forEach(button => {
-      const chipValue = normalize(button.dataset.newsChip);
-      const active = chipValue === selected;
+      const active =
+        normalize(button.dataset.newsChip) === selected;
 
       button.classList.toggle("active", active);
-      button.setAttribute(
-        "aria-pressed",
-        active ? "true" : "false"
-      );
+      button.setAttribute("aria-pressed", active ? "true" : "false");
     });
   }
 
-  /* =======================================================
-     4. RENDER DETAIL ARTIKEL
-     ======================================================= */
+  /* =====================================================
+     5. RENDER DETAIL
+     ===================================================== */
 
   function renderDetail(id) {
-    const article = state.articles.find(
-      item => item.id === id
-    );
+    const article = state.articles.find(item => item.id === id);
 
     if (!article || !elements.detail) return;
 
     state.selectedId = id;
 
-    const cover = article.cover_url
-      ? `
-        <img
-          class="news-detail-cover"
-          src="${escapeHTML(article.cover_url)}"
-          alt="${escapeHTML(article.title)}"
-          loading="lazy"
-          referrerpolicy="no-referrer"
-        >
-      `
-      : "";
+    let cover = "";
+
+    if (article.cover_url) {
+      if (isStoragePath(article.cover_url)) {
+        cover = `
+          <img
+            class="news-detail-cover"
+            data-cover-storage-path="${escapeAttribute(article.cover_url)}"
+            alt="${escapeAttribute(article.title)}"
+            loading="lazy"
+          >
+        `;
+      } else {
+        const url = safeExternalURL(article.cover_url);
+
+        if (url) {
+          cover = `
+            <img
+              class="news-detail-cover"
+              src="${escapeAttribute(url)}"
+              alt="${escapeAttribute(article.title)}"
+              loading="lazy"
+            >
+          `;
+        }
+      }
+    }
 
     const adminActions = state.isAdmin
       ? `
@@ -479,21 +720,18 @@
           <button
             type="button"
             class="news-admin-button"
-            data-news-edit="${escapeHTML(article.id)}"
-          >
-            Edit publikasi
-          </button>
+            data-news-edit="${escapeAttribute(article.id)}"
+          >Edit publikasi</button>
         </div>
       `
       : "";
 
-    const featuredLabel = article.is_featured
-      ? `<span class="news-featured-label">✦ Publikasi unggulan</span>`
-      : "";
-
     elements.detail.innerHTML = `
       ${cover}
-      ${featuredLabel}
+
+      ${article.is_featured
+        ? `<span class="news-featured-label">✦ Publikasi unggulan</span>`
+        : ""}
 
       <span class="news-category">
         ${escapeHTML(categoryName(article.category))}
@@ -504,27 +742,24 @@
       </h3>
 
       <time class="news-detail-date">
-        ${escapeHTML(
-          formatDate(article.published_at || article.created_at)
-        )}
+        ${escapeHTML(formatDate(article.published_at || article.created_at))}
       </time>
 
-      ${
-        article.excerpt
-          ? `<p class="news-detail-excerpt">${escapeHTML(article.excerpt)}</p>`
-          : ""
-      }
+      ${article.excerpt
+        ? `<p class="news-detail-excerpt">${escapeHTML(article.excerpt)}</p>`
+        : ""}
 
       <div class="news-detail-content">
-        ${
-          article.content
-            ? sanitizeNewsHTML(article.content)
-            : "<p>Konten belum tersedia.</p>"
-        }
+        ${article.content
+          ? sanitizeNewsHTML(article.content)
+          : "<p>Konten belum tersedia.</p>"}
       </div>
 
       ${adminActions}
     `;
+
+    hydrateMedia(elements.detail);
+    hydrateCover(elements.detail);
 
     $$(".news-item", elements.list || document).forEach(card => {
       card.classList.toggle(
@@ -534,9 +769,9 @@
     });
   }
 
-  /* =======================================================
-     5. RENDER DAFTAR DAN PUBLIKASI UNGGULAN
-     ======================================================= */
+  /* =====================================================
+     6. RENDER DAFTAR
+     ===================================================== */
 
   function renderList() {
     if (!elements.list) return;
@@ -563,28 +798,38 @@
       return;
     }
 
-    const featured = articles.find(
-      article => article.is_featured
-    );
+    const featured = articles.find(item => item.is_featured);
 
     const ordered = featured
-      ? [
-          featured,
-          ...articles.filter(item => item.id !== featured.id)
-        ]
+      ? [featured, ...articles.filter(item => item.id !== featured.id)]
       : articles;
 
-    elements.list.innerHTML = ordered.map((article, index) => {
-      const cover = article.cover_url
-        ? `
-          <img
-            src="${escapeHTML(article.cover_url)}"
-            alt=""
-            loading="lazy"
-            referrerpolicy="no-referrer"
-          >
-        `
-        : `<span aria-hidden="true">✦</span>`;
+    elements.list.innerHTML = ordered.map(article => {
+      let cover = `<span aria-hidden="true">✦</span>`;
+
+      if (article.cover_url) {
+        if (isStoragePath(article.cover_url)) {
+          cover = `
+            <img
+              data-cover-storage-path="${escapeAttribute(article.cover_url)}"
+              alt=""
+              loading="lazy"
+            >
+          `;
+        } else {
+          const url = safeExternalURL(article.cover_url);
+
+          if (url) {
+            cover = `
+              <img
+                src="${escapeAttribute(url)}"
+                alt=""
+                loading="lazy"
+              >
+            `;
+          }
+        }
+      }
 
       const excerpt = article.excerpt ||
         plainTextFromHTML(article.content).slice(0, 180);
@@ -592,11 +837,9 @@
       return `
         <article
           class="news-item ${article.is_featured ? "news-item-featured" : ""}"
-          data-news-card="${escapeHTML(article.id)}"
+          data-news-card="${escapeAttribute(article.id)}"
         >
-          <div class="news-thumb">
-            ${cover}
-          </div>
+          <div class="news-thumb">${cover}</div>
 
           <div class="news-item-body">
             <div class="news-meta">
@@ -604,53 +847,43 @@
                 ${escapeHTML(categoryName(article.category))}
               </span>
 
-              ${
-                article.is_featured
-                  ? `<span class="news-featured-label">✦ Unggulan</span>`
-                  : ""
-              }
+              ${article.is_featured
+                ? `<span class="news-featured-label">✦ Unggulan</span>`
+                : ""}
 
               <time>
-                ${escapeHTML(
-                  formatDate(article.published_at || article.created_at)
-                )}
+                ${escapeHTML(formatDate(article.published_at || article.created_at))}
               </time>
             </div>
 
             <h4>${escapeHTML(article.title)}</h4>
-
             <p>${escapeHTML(excerpt)}</p>
 
             <button
               type="button"
               class="news-read-button"
-              data-news-open="${escapeHTML(article.id)}"
-            >
-              Baca selengkapnya →
-            </button>
+              data-news-open="${escapeAttribute(article.id)}"
+            >Baca selengkapnya →</button>
           </div>
         </article>
       `;
     }).join("");
 
-    const selectedStillExists = ordered.some(
-      article => article.id === state.selectedId
-    );
+    hydrateCover(elements.list);
 
-    if (selectedStillExists) {
-      renderDetail(state.selectedId);
-    } else {
-      renderDetail(ordered[0].id);
-    }
+    const selected = ordered.some(item => item.id === state.selectedId)
+      ? state.selectedId
+      : ordered[0].id;
+
+    renderDetail(selected);
   }
 
-  /* =======================================================
-     6. PEMERIKSAAN ROLE
-     ======================================================= */
+  /* =====================================================
+     7. ROLE DAN AKSES
+     ===================================================== */
 
   async function checkAccess() {
-    const { data, error } =
-      await state.supabase.auth.getUser();
+    const { data, error } = await state.supabase.auth.getUser();
 
     if (error) throw error;
 
@@ -672,47 +905,41 @@
 
     if (roleError) throw roleError;
 
-    const roleNames = [];
+    const names = [];
 
     (roleRows || []).forEach(row => {
       const relation = row.roles;
 
       if (Array.isArray(relation)) {
         relation.forEach(role => {
-          if (role?.name) {
-            roleNames.push(normalize(role.name));
-          }
+          if (role?.name) names.push(normalize(role.name));
         });
       } else if (relation?.name) {
-        roleNames.push(normalize(relation.name));
+        names.push(normalize(relation.name));
       }
     });
 
-    state.roleNames = [...new Set(roleNames)];
+    state.roleNames = [...new Set(names)];
 
     state.isSuperAdmin =
       state.roleNames.includes("super_admin");
 
     state.isAdmin =
       state.isSuperAdmin ||
-      state.roleNames.includes("admin");
-
-    // Mentor tidak otomatis memperoleh hak Admin berita.
+      state.roleNames.includes("admin") ||
+      state.roleNames.includes("mentor");
   }
 
-  /* =======================================================
-     7. MEMUAT PUBLIKASI TERBIT
-     ======================================================= */
+  /* =====================================================
+     8. LOAD BERITA
+     ===================================================== */
 
   async function loadNews() {
     if (!state.supabase || state.loading) return;
 
     state.loading = true;
 
-    showListMessage(
-      "Memuat publikasi…",
-      "Mohon tunggu sebentar."
-    );
+    showListMessage("Memuat publikasi…", "Mohon tunggu sebentar.");
 
     try {
       const { data, error } = await state.supabase
@@ -736,9 +963,7 @@
           ascending: false,
           nullsFirst: false
         })
-        .order("created_at", {
-          ascending: false
-        })
+        .order("created_at", { ascending: false })
         .limit(CONFIG.pageSize);
 
       if (error) throw error;
@@ -754,8 +979,7 @@
 
       showListMessage(
         "Publikasi belum dapat dimuat",
-        error.message ||
-          "Periksa koneksi Supabase dan kebijakan akses."
+        error.message || "Periksa koneksi Supabase dan kebijakan akses."
       );
 
     } finally {
@@ -763,9 +987,9 @@
     }
   }
 
-  /* =======================================================
-     8. STYLE PANEL ADMIN DAN EDITOR
-     ======================================================= */
+  /* =====================================================
+     9. STYLE PANEL ADMIN
+     ===================================================== */
 
   function installAdminStyles() {
     if ($("#tarbiyah-news-admin-styles")) return;
@@ -866,13 +1090,6 @@
         resize:vertical;
       }
 
-      .news-admin-form input:focus,
-      .news-admin-form textarea:focus,
-      .news-admin-form select:focus {
-        outline:2px solid rgba(54,181,138,.2);
-        border-color:var(--color-primary,#36b58a);
-      }
-
       .news-admin-row {
         display:grid;
         grid-template-columns:1fr 1fr;
@@ -900,52 +1117,13 @@
         margin-bottom:15px;
       }
 
-      .news-detail-title {
-        margin:12px 0 0;
-        color:var(--text-primary);
-        font:700 19px/1.45 var(--font-heading,Poppins,sans-serif);
-      }
-
-      .news-detail-excerpt {
-        margin:13px 0;
-        font-weight:600;
-        color:var(--text-secondary);
-      }
-
-      .news-featured-label {
-        display:inline-flex;
-        align-items:center;
-        gap:4px;
-        margin:0 5px 5px 0;
-        color:#b78a2c;
-        font-size:10px;
-        font-weight:800;
-      }
-
-      .news-detail-content {
-        color:var(--text-primary);
-        line-height:1.85;
-        overflow-wrap:anywhere;
-        white-space:normal;
-      }
-
-      .news-detail-content p {
-        margin:0 0 14px;
-      }
-
-      .news-detail-content h1,
-      .news-detail-content h2,
-      .news-detail-content h3 {
-        margin:1.3em 0 .6em;
-        line-height:1.4;
-      }
-
-      .news-detail-content blockquote {
-        margin:18px 0;
-        padding:12px 16px;
-        border-left:4px solid var(--color-primary,#267a78);
-        border-radius:0 10px 10px 0;
-        background:rgba(54,181,138,.08);
+      .news-detail-content video {
+        display:block;
+        width:100%;
+        max-height:520px;
+        margin:17px auto;
+        border-radius:12px;
+        background:#000;
       }
 
       .news-detail-content img {
@@ -954,30 +1132,6 @@
         height:auto;
         margin:17px auto;
         border-radius:11px;
-      }
-
-      .news-detail-content iframe {
-        display:block;
-        width:100%;
-        max-width:100%;
-        aspect-ratio:16/9;
-        min-height:200px;
-        margin:17px auto;
-        border:0;
-        border-radius:12px;
-        background:#000;
-      }
-
-      .news-detail-content a {
-        color:var(--color-primary,#267a78);
-        text-decoration:underline;
-        overflow-wrap:anywhere;
-      }
-
-      .news-detail-content hr {
-        margin:24px 0;
-        border:0;
-        border-top:1px solid var(--border-color);
       }
 
       .news-rich-editor {
@@ -997,7 +1151,6 @@
       }
 
       .news-editor-toolbar button {
-        min-width:35px;
         min-height:35px;
         padding:7px 10px;
         border:1px solid var(--border-color);
@@ -1028,37 +1181,15 @@
         content:attr(data-placeholder);
         color:var(--text-secondary);
         opacity:.7;
-        pointer-events:none;
       }
 
-      .news-rich-content img {
+      .news-rich-content img,
+      .news-rich-content video {
         display:block;
         max-width:100%;
         height:auto;
         margin:15px auto;
         border-radius:10px;
-      }
-
-      .news-rich-content iframe {
-        display:block;
-        width:100%;
-        aspect-ratio:16/9;
-        min-height:200px;
-        margin:15px auto;
-        border:0;
-        border-radius:10px;
-      }
-
-      .news-rich-content blockquote {
-        margin:15px 0;
-        padding:12px 15px;
-        border-left:4px solid var(--color-primary,#267a78);
-        background:rgba(54,181,138,.08);
-      }
-
-      .news-rich-content a {
-        color:var(--color-primary,#267a78);
-        text-decoration:underline;
       }
 
       .news-editor-hint,
@@ -1104,6 +1235,31 @@
         border-radius:9px;
       }
 
+      .news-media-preview {
+        display:flex;
+        flex-wrap:wrap;
+        gap:9px;
+        margin-top:9px;
+      }
+
+      .news-media-preview img,
+      .news-media-preview video {
+        display:block;
+        width:min(100%,260px);
+        max-height:180px;
+        object-fit:contain;
+        border-radius:9px;
+        background:#111;
+      }
+
+      .news-cover-preview {
+        display:block;
+        max-width:220px;
+        max-height:150px;
+        margin-top:8px;
+        border-radius:9px;
+      }
+
       .news-item.selected {
         border-color:var(--color-primary,#36b58a);
         box-shadow:0 0 0 2px rgba(54,181,138,.12);
@@ -1138,9 +1294,9 @@
     document.head.appendChild(style);
   }
 
-  /* =======================================================
-     9. PANEL ADMIN
-     ======================================================= */
+  /* =====================================================
+     10. PANEL ADMIN
+     ===================================================== */
 
   function renderAdminPanel() {
     if (!state.isAdmin || !elements.list) return;
@@ -1166,26 +1322,16 @@
         type="button"
         class="news-admin-button primary"
         data-news-create
-      >
-        ＋ Buat publikasi baru
-      </button>
+      >＋ Buat publikasi baru</button>
 
       <div data-news-admin-form-host></div>
 
       <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:13px">
-        <button
-          type="button"
-          class="news-admin-button"
-          data-news-refresh
-        >
+        <button type="button" class="news-admin-button" data-news-refresh>
           ↻ Perbarui daftar
         </button>
 
-        <button
-          type="button"
-          class="news-admin-button"
-          data-news-manage-all
-        >
+        <button type="button" class="news-admin-button" data-news-manage-all>
           Kelola semua status
         </button>
       </div>
@@ -1193,21 +1339,13 @@
       <div data-news-admin-all></div>
     `;
 
-    elements.list.parentElement.insertBefore(
-      panel,
-      elements.list
-    );
+    elements.list.parentElement.insertBefore(panel, elements.list);
   }
-
-  /* =======================================================
-     10. MEMUAT SEMUA STATUS UNTUK ADMIN
-     ======================================================= */
 
   async function loadAllForAdmin() {
     if (!state.isAdmin) return;
 
     const host = $("[data-news-admin-all]");
-
     if (!host) return;
 
     host.innerHTML = `
@@ -1220,18 +1358,8 @@
       const { data, error } = await state.supabase
         .from(CONFIG.table)
         .select(`
-          id,
-          title,
-          slug,
-          excerpt,
-          content,
-          category,
-          cover_url,
-          status,
-          is_featured,
-          published_at,
-          created_at,
-          updated_at
+          id,title,slug,excerpt,content,category,cover_url,
+          status,is_featured,published_at,created_at,updated_at
         `)
         .order("updated_at", { ascending: false })
         .limit(CONFIG.adminPageSize);
@@ -1242,9 +1370,7 @@
 
       if (!state.adminArticles.length) {
         host.innerHTML = `
-          <div class="news-empty">
-            Belum ada data publikasi.
-          </div>
+          <div class="news-empty">Belum ada data publikasi.</div>
         `;
         return;
       }
@@ -1265,10 +1391,8 @@
               <button
                 type="button"
                 class="news-admin-button"
-                data-news-admin-edit="${escapeHTML(row.id)}"
-              >
-                Kelola
-              </button>
+                data-news-admin-edit="${escapeAttribute(row.id)}"
+              >Kelola</button>
             </div>
           `).join("")}
         </div>
@@ -1285,9 +1409,9 @@
     }
   }
 
-  /* =======================================================
-     11. RICH TEXT EDITOR
-     ======================================================= */
+  /* =====================================================
+     11. RICH EDITOR DAN INPUT FILE
+     ===================================================== */
 
   function bindNewsEditor(form) {
     const editor = $("[data-news-rich-content]", form);
@@ -1331,8 +1455,6 @@
     function insertNode(node) {
       restoreSelection();
 
-      const selection = window.getSelection();
-
       if (savedRange) {
         savedRange.deleteContents();
         savedRange.insertNode(node);
@@ -1341,8 +1463,10 @@
         range.setStartAfter(node);
         range.collapse(true);
 
+        const selection = window.getSelection();
         selection.removeAllRanges();
         selection.addRange(range);
+
         savedRange = range.cloneRange();
       } else {
         editor.appendChild(node);
@@ -1362,15 +1486,22 @@
       sync();
     });
 
-    toolbar.addEventListener("mousedown", event => {
-      if (event.target.closest("button")) {
-        event.preventDefault();
-      }
+    editor.addEventListener("paste", () => {
+      window.setTimeout(() => {
+        editor.innerHTML = sanitizeNewsHTML(editor.innerHTML);
+        sync();
+      }, 0);
     });
+
+    toolbar.addEventListener("mousedown", event => {
+      if (event.target.closest("button")) event.preventDefault();
+    });
+
+    const imageInput = $('input[data-news-inline-image]', form);
+    const videoInput = $('input[data-news-inline-video]', form);
 
     toolbar.addEventListener("click", event => {
       const button = event.target.closest("[data-news-command]");
-
       if (!button) return;
 
       const command = button.dataset.newsCommand;
@@ -1378,9 +1509,20 @@
       saveSelection();
       restoreSelection();
 
+      if (command === "image") {
+        saveSelection();
+        imageInput?.click();
+        return;
+      }
+
+      if (command === "video") {
+        saveSelection();
+        videoInput?.click();
+        return;
+      }
+
       if (command === "link") {
         const value = window.prompt("Masukkan URL tautan:");
-
         if (!value) return;
 
         const url = safeExternalURL(value, true);
@@ -1392,33 +1534,8 @@
 
         document.execCommand("createLink", false, url);
 
-      } else if (command === "image") {
-        const value = window.prompt(
-          "Masukkan URL gambar HTTPS:"
-        );
-
-        if (!value) return;
-
-        const url = safeExternalURL(value);
-
-        if (!url) {
-          notify("URL gambar harus menggunakan HTTP atau HTTPS.");
-          return;
-        }
-
-        const image = document.createElement("img");
-        image.src = url;
-        image.alt = "Gambar berita";
-        image.loading = "lazy";
-
-        insertNode(image);
-        return;
-
       } else if (command === "youtube") {
-        const value = window.prompt(
-          "Tempel URL video YouTube:"
-        );
-
+        const value = window.prompt("Tempel URL video YouTube:");
         if (!value) return;
 
         const embedURL = getYouTubeEmbedURL(value);
@@ -1433,8 +1550,6 @@
         frame.title = "Video YouTube";
         frame.loading = "lazy";
         frame.referrerPolicy = "strict-origin-when-cross-origin";
-        frame.allow =
-          "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share";
         frame.allowFullscreen = true;
         frame.setAttribute(
           "sandbox",
@@ -1467,25 +1582,135 @@
       saveSelection();
     });
 
-    editor.addEventListener("paste", () => {
-      window.setTimeout(() => {
-        editor.innerHTML = sanitizeNewsHTML(editor.innerHTML);
-        sync();
-      }, 0);
-    });
+    function bindFileInput(input, kind) {
+      if (!input) return;
+
+      input.addEventListener("change", () => {
+        const file = input.files?.[0];
+        if (!file) return;
+
+        const isImage = kind === "images";
+        const types = isImage
+          ? CONFIG.imageTypes
+          : CONFIG.videoTypes;
+
+        const max = isImage
+          ? CONFIG.imageMax
+          : CONFIG.videoMax;
+
+        if (!types.includes(file.type)) {
+          notify("Format file tidak didukung.");
+          input.value = "";
+          return;
+        }
+
+        if (file.size > max) {
+          notify(isImage
+            ? "Ukuran foto maksimal 5 MB."
+            : "Ukuran video maksimal 100 MB."
+          );
+          input.value = "";
+          return;
+        }
+
+        const marker = `__TARBIYAH_NEWS_${crypto.randomUUID()}__`;
+        const url = URL.createObjectURL(file);
+
+        const node = document.createElement(isImage ? "img" : "video");
+
+        node.dataset.pendingMedia = marker;
+        node.dataset.mediaKind = kind;
+        node.dataset.fileName = file.name;
+        node.dataset.fileType = file.type;
+        node.src = url;
+        node.setAttribute("data-preview-url", url);
+
+        if (isImage) {
+          node.alt = file.name || "Gambar berita";
+          node.loading = "lazy";
+        } else {
+          node.controls = true;
+          node.playsInline = true;
+          node.preload = "metadata";
+        }
+
+        insertNode(node);
+
+        pendingFiles.set(marker, file);
+
+        input.value = "";
+        notify(isImage
+          ? "Foto ditambahkan ke isi berita."
+          : "Video ditambahkan ke isi berita."
+        );
+      });
+    }
+
+    bindFileInput(imageInput, "images");
+    bindFileInput(videoInput, "videos");
 
     form.addEventListener("submit", sync);
   }
 
-  /* =======================================================
-     12. FORM EDITOR PUBLIKASI
-     ======================================================= */
+  const pendingFiles = new Map();
+
+  function releasePreviewURLs(root) {
+    $$("[data-preview-url]", root).forEach(node => {
+      URL.revokeObjectURL(node.dataset.previewUrl);
+    });
+  }
+
+  async function uploadPendingEditorMedia(articleId, html) {
+    const doc = new DOMParser().parseFromString(
+      String(html || ""),
+      "text/html"
+    );
+
+    const pendingNodes = $$("[data-pending-media]", doc.body);
+
+    for (const node of pendingNodes) {
+      const marker = node.dataset.pendingMedia;
+      const file = pendingFiles.get(marker);
+
+      if (!file) {
+        throw new Error("File sementara tidak ditemukan. Pilih ulang media.");
+      }
+
+      const kind = node.dataset.mediaKind;
+      const path = await uploadMedia(file, articleId, kind);
+
+      node.removeAttribute("src");
+      node.removeAttribute("data-preview-url");
+      node.removeAttribute("data-pending-media");
+      node.removeAttribute("data-file-name");
+      node.removeAttribute("data-file-type");
+
+      node.setAttribute("data-storage-path", path);
+
+      if (node.tagName === "VIDEO") {
+        const source = doc.createElement("source");
+        source.setAttribute("data-storage-path", path);
+        source.type = file.type;
+
+        node.removeAttribute("data-storage-path");
+        node.replaceChildren(source);
+        node.setAttribute("controls", "");
+      }
+
+      pendingFiles.delete(marker);
+    }
+
+    return sanitizeNewsHTML(doc.body.innerHTML);
+  }
+
+  /* =====================================================
+     12. EDITOR PUBLIKASI
+     ===================================================== */
 
   function openEditor(id = null, existingData = null) {
     if (!state.isAdmin) return;
 
     const host = $("[data-news-admin-form-host]");
-
     if (!host) return;
 
     const article =
@@ -1499,8 +1724,9 @@
     form.className = "news-admin-form";
     form.dataset.newsEditor = "";
     form.dataset.editId = article?.id || "";
-    form.dataset.originalSlug = article?.slug || "";
     form.dataset.originalPublishedAt = article?.published_at || "";
+
+    const coverIsStorage = isStoragePath(article?.cover_url);
 
     form.innerHTML = `
       <label>
@@ -1510,7 +1736,7 @@
           type="text"
           maxlength="180"
           required
-          value="${escapeHTML(article?.title || "")}"
+          value="${escapeAttribute(article?.title || "")}"
           placeholder="Masukkan judul berita"
         >
       </label>
@@ -1530,19 +1756,20 @@
 
         <div class="news-rich-editor">
           <div class="news-editor-toolbar" data-news-editor-toolbar>
-            <button type="button" data-news-command="bold" title="Tebal"><strong>B</strong></button>
-            <button type="button" data-news-command="italic" title="Miring"><em>I</em></button>
-            <button type="button" data-news-command="underline" title="Garis bawah"><u>U</u></button>
-            <button type="button" data-news-command="heading" title="Judul bagian">H2</button>
-            <button type="button" data-news-command="subheading" title="Subjudul">H3</button>
-            <button type="button" data-news-command="paragraph" title="Paragraf">P</button>
-            <button type="button" data-news-command="insertUnorderedList" title="Bullet list">• List</button>
-            <button type="button" data-news-command="insertOrderedList" title="Numbered list">1. List</button>
-            <button type="button" data-news-command="quote" title="Kutipan">❝</button>
-            <button type="button" data-news-command="link" title="Tambah tautan">🔗</button>
-            <button type="button" data-news-command="image" title="Tambah gambar URL">🖼️</button>
-            <button type="button" data-news-command="youtube" title="Sematkan YouTube">▶ Video</button>
-            <button type="button" data-news-command="separator" title="Pemisah">—</button>
+            <button type="button" data-news-command="bold">B</button>
+            <button type="button" data-news-command="italic">I</button>
+            <button type="button" data-news-command="underline">U</button>
+            <button type="button" data-news-command="heading">H2</button>
+            <button type="button" data-news-command="subheading">H3</button>
+            <button type="button" data-news-command="paragraph">P</button>
+            <button type="button" data-news-command="insertUnorderedList">• List</button>
+            <button type="button" data-news-command="insertOrderedList">1. List</button>
+            <button type="button" data-news-command="quote">❝</button>
+            <button type="button" data-news-command="link">🔗 Tautan</button>
+            <button type="button" data-news-command="image">🖼️ Foto</button>
+            <button type="button" data-news-command="video">🎬 Video</button>
+            <button type="button" data-news-command="youtube">▶ YouTube</button>
+            <button type="button" data-news-command="separator">—</button>
           </div>
 
           <div
@@ -1556,9 +1783,23 @@
 
           <textarea name="content" hidden required></textarea>
 
+          <input
+            type="file"
+            data-news-inline-image
+            accept="image/jpeg,image/png,image/webp,image/gif"
+            hidden
+          >
+
+          <input
+            type="file"
+            data-news-inline-video
+            accept="video/mp4,video/webm,video/quicktime"
+            hidden
+          >
+
           <div class="news-editor-hint">
-            Gunakan toolbar untuk memformat artikel, memasukkan tautan,
-            gambar melalui URL, dan video YouTube.
+            Pilih foto atau video dari galeri perangkat melalui toolbar.
+            Foto maksimal 5 MB dan video maksimal 100 MB.
           </div>
         </div>
       </label>
@@ -1569,15 +1810,10 @@
           <select name="category">
             ${CONFIG.categories.map(category => `
               <option
-                value="${escapeHTML(category)}"
-                ${
-                  normalize(article?.category || "Berita") === normalize(category)
-                    ? "selected"
-                    : ""
-                }
-              >
-                ${escapeHTML(category)}
-              </option>
+                value="${escapeAttribute(category)}"
+                ${normalize(article?.category || "Berita") === normalize(category)
+                  ? "selected" : ""}
+              >${escapeHTML(category)}</option>
             `).join("")}
           </select>
         </label>
@@ -1589,22 +1825,41 @@
               <option
                 value="${status}"
                 ${(article?.status || "draft") === status ? "selected" : ""}
-              >
-                ${escapeHTML(statusName(status))}
-              </option>
+              >${escapeHTML(statusName(status))}</option>
             `).join("")}
           </select>
         </label>
       </div>
 
       <label>
-        URL gambar sampul
+        Gambar sampul
         <input
-          name="cover_url"
+          type="file"
+          name="cover_file"
+          data-news-cover-file
+          accept="image/jpeg,image/png,image/webp,image/gif"
+        >
+        <small>Foto sampul maksimal 5 MB.</small>
+        <div data-news-cover-preview class="news-media-preview">
+          ${coverIsStorage
+            ? `<span>Gambar sampul tersimpan di Storage.</span>`
+            : article?.cover_url
+              ? `<img class="news-cover-preview" src="${escapeAttribute(safeExternalURL(article.cover_url) || "")}" alt="Sampul">`
+              : ""}
+        </div>
+      </label>
+
+      <label>
+        URL gambar sampul eksternal (opsional)
+        <input
           type="url"
-          value="${escapeHTML(article?.cover_url || "")}"
+          name="cover_url"
+          value="${escapeAttribute(
+            coverIsStorage ? "" : article?.cover_url || ""
+          )}"
           placeholder="https://alamat-gambar..."
         >
+        <small>Jika mengunggah foto dari perangkat, kolom URL ini tidak perlu diisi.</small>
       </label>
 
       <label style="display:flex;align-items:center;gap:8px">
@@ -1622,67 +1877,89 @@
           ${article ? "Simpan perubahan" : "Simpan publikasi"}
         </button>
 
-        <button
-          type="button"
-          class="news-admin-button"
-          data-news-cancel
-        >
+        <button type="button" class="news-admin-button" data-news-cancel>
           Batal
         </button>
 
-        ${
-          article && article.status !== "archived"
-            ? `
-              <button
-                type="button"
-                class="news-admin-button"
-                data-news-archive="${escapeHTML(article.id)}"
-              >
-                Arsipkan
-              </button>
-            `
-            : ""
-        }
+        ${article && article.status !== "archived" ? `
+          <button
+            type="button"
+            class="news-admin-button"
+            data-news-archive="${escapeAttribute(article.id)}"
+          >Arsipkan</button>
+        ` : ""}
 
-        ${
-          article && article.status === "archived"
-            ? `
-              <button
-                type="button"
-                class="news-admin-button"
-                data-news-publish="${escapeHTML(article.id)}"
-              >
-                Terbitkan kembali
-              </button>
-            `
-            : ""
-        }
+        ${article && article.status === "archived" ? `
+          <button
+            type="button"
+            class="news-admin-button"
+            data-news-publish="${escapeAttribute(article.id)}"
+          >Terbitkan kembali</button>
+        ` : ""}
 
-        ${
-          article && state.isSuperAdmin
-            ? `
-              <button
-                type="button"
-                class="news-admin-button danger"
-                data-news-delete="${escapeHTML(article.id)}"
-              >
-                Hapus permanen
-              </button>
-            `
-            : ""
-        }
+        ${article && state.isSuperAdmin ? `
+          <button
+            type="button"
+            class="news-admin-button danger"
+            data-news-delete="${escapeAttribute(article.id)}"
+          >Hapus permanen</button>
+        ` : ""}
       </div>
 
       <div class="news-admin-note">
-        Gambar dalam artikel dapat dimasukkan melalui URL HTTPS.
-        Upload langsung dari galeri perangkat belum diaktifkan karena
-        bucket dan policy Storage khusus berita belum diverifikasi.
+        Media yang diunggah disimpan pada bucket privat news-media.
+        Penghapusan publikasi tetap hanya dapat dilakukan Super Admin.
       </div>
     `;
 
     host.replaceChildren(form);
 
     bindNewsEditor(form);
+
+    const coverInput = $("[data-news-cover-file]", form);
+    const coverPreview = $("[data-news-cover-preview]", form);
+
+    coverInput?.addEventListener("change", () => {
+      const file = coverInput.files?.[0];
+      if (!file) return;
+
+      if (!CONFIG.imageTypes.includes(file.type)) {
+        notify("Format foto sampul tidak didukung.");
+        coverInput.value = "";
+        return;
+      }
+
+      if (file.size > CONFIG.imageMax) {
+        notify("Ukuran foto sampul maksimal 5 MB.");
+        coverInput.value = "";
+        return;
+      }
+
+      const oldPreview = $("img", coverPreview);
+      if (oldPreview?.dataset.previewUrl) {
+        URL.revokeObjectURL(oldPreview.dataset.previewUrl);
+      }
+
+      const url = URL.createObjectURL(file);
+
+      coverPreview.innerHTML = `
+        <img
+          class="news-cover-preview"
+          src="${escapeAttribute(url)}"
+          data-preview-url="${escapeAttribute(url)}"
+          alt="Preview sampul"
+        >
+      `;
+    });
+
+    if (coverIsStorage) {
+      const preview = document.createElement("img");
+      preview.className = "news-cover-preview";
+      preview.alt = "Sampul saat ini";
+      preview.dataset.coverStoragePath = article.cover_url;
+      coverPreview.replaceChildren(preview);
+      hydrateCover(coverPreview);
+    }
 
     $('[name="title"]', form)?.focus();
 
@@ -1692,17 +1969,15 @@
     });
   }
 
-  /* =======================================================
-     13. BUKA EDITOR DRAF / ARSIP / TERBIT
-     ======================================================= */
+  /* =====================================================
+     13. BUKA EDITOR
+     ===================================================== */
 
   async function openAdminEditor(id) {
     if (!state.isAdmin) return;
 
     try {
-      const cached = state.adminArticles.find(
-        item => item.id === id
-      );
+      const cached = state.adminArticles.find(item => item.id === id);
 
       if (cached) {
         openEditor(id, cached);
@@ -1725,9 +2000,9 @@
     }
   }
 
-  /* =======================================================
-     14. SIMPAN PUBLIKASI
-     ======================================================= */
+  /* =====================================================
+     14. SIMPAN PUBLIKASI DAN MEDIA
+     ===================================================== */
 
   async function saveEditor(form) {
     if (!state.isAdmin || state.saving) return;
@@ -1741,19 +2016,15 @@
 
     const title = clean(formData.get("title"));
     const content = sanitizeNewsHTML(formData.get("content"));
+    const category = categoryName(formData.get("category"));
 
-    const category = categoryName(
-      formData.get("category")
-    );
-
-    const status = CONFIG.statuses.includes(
-      formData.get("status")
-    )
+    const status = CONFIG.statuses.includes(formData.get("status"))
       ? formData.get("status")
       : "draft";
 
     const excerpt = clean(formData.get("excerpt"));
     const coverURL = clean(formData.get("cover_url"));
+    const coverFile = formData.get("cover_file");
 
     if (!title || !plainTextFromHTML(content)) {
       notify("Judul dan isi publikasi wajib diisi.");
@@ -1769,6 +2040,18 @@
     const originalPublishedAt =
       form.dataset.originalPublishedAt || null;
 
+    if (coverFile?.size) {
+      if (!CONFIG.imageTypes.includes(coverFile.type)) {
+        notify("Format foto sampul tidak didukung.");
+        return;
+      }
+
+      if (coverFile.size > CONFIG.imageMax) {
+        notify("Ukuran foto sampul maksimal 5 MB.");
+        return;
+      }
+    }
+
     state.saving = true;
 
     const submit = $('button[type="submit"]', form);
@@ -1777,6 +2060,8 @@
       submit.disabled = true;
       submit.textContent = "Menyimpan...";
     }
+
+    let createdArticleId = existingId;
 
     try {
       const slug = await createUniqueSlug(title, existingId);
@@ -1788,6 +2073,10 @@
         publishedAt = now;
       }
 
+      /*
+       * Untuk artikel baru, buat record terlebih dahulu agar
+       * ID artikel tersedia sebagai folder Storage.
+       */
       const payload = {
         title,
         slug,
@@ -1801,28 +2090,79 @@
         updated_by: state.user.id
       };
 
-      let result;
-
       if (existingId) {
-        result = await state.supabase
+        const { error } = await state.supabase
           .from(CONFIG.table)
           .update(payload)
           .eq("id", existingId);
+
+        if (error) throw error;
+
       } else {
         payload.created_by = state.user.id;
 
-        result = await state.supabase
+        const { data, error } = await state.supabase
           .from(CONFIG.table)
-          .insert(payload);
+          .insert(payload)
+          .select("id")
+          .single();
+
+        if (error) throw error;
+
+        createdArticleId = data.id;
       }
 
-      if (result.error) throw result.error;
-
-      notify(
-        existingId
-          ? "Perubahan publikasi berhasil disimpan."
-          : "Publikasi berhasil dibuat."
+      /*
+       * Upload media isi artikel.
+       */
+      const finalContent = await uploadPendingEditorMedia(
+        createdArticleId,
+        content
       );
+
+      /*
+       * Upload sampul bila pengguna memilih file baru.
+       */
+      let finalCoverURL = coverURL || null;
+
+      if (coverFile?.size) {
+        finalCoverURL = await uploadMedia(
+          coverFile,
+          createdArticleId,
+          "images"
+        );
+      } else if (!coverURL && existingId) {
+        const current = state.adminArticles.find(
+          item => item.id === existingId
+        );
+
+        if (current && isStoragePath(current.cover_url)) {
+          finalCoverURL = current.cover_url;
+        }
+      }
+
+      /*
+       * Simpan path Storage dan HTML final.
+       */
+      const { error: finalError } = await state.supabase
+        .from(CONFIG.table)
+        .update({
+          content: finalContent,
+          cover_url: finalCoverURL,
+          updated_by: state.user.id
+        })
+        .eq("id", createdArticleId);
+
+      if (finalError) throw finalError;
+
+      releasePreviewURLs(form);
+
+      notify(existingId
+        ? "Perubahan publikasi berhasil disimpan."
+        : "Publikasi berhasil dibuat."
+      );
+
+      pendingFiles.clear();
 
       $("[data-news-admin-form-host]")?.replaceChildren();
 
@@ -1836,8 +2176,19 @@
 
       notify(
         error.message ||
-        "Publikasi gagal disimpan."
+        "Publikasi gagal disimpan. Periksa koneksi dan izin Storage."
       );
+
+      /*
+       * Jika artikel baru sudah dibuat tetapi upload gagal,
+       * record tidak dihapus. Pengguna dapat membuka kembali
+       * draf tersebut dan mengulang upload.
+       */
+      if (createdArticleId && !existingId) {
+        try {
+          await loadAllForAdmin();
+        } catch (_) {}
+      }
 
     } finally {
       state.saving = false;
@@ -1851,13 +2202,12 @@
     }
   }
 
-  /* =======================================================
-     15. PERUBAHAN STATUS PUBLIKASI
-     ======================================================= */
+  /* =====================================================
+     15. UBAH STATUS
+     ===================================================== */
 
   async function updateStatus(id, status) {
     if (!state.isAdmin || state.saving) return;
-
     if (!CONFIG.statuses.includes(status)) return;
 
     state.saving = true;
@@ -1872,7 +2222,6 @@
         updated_by: state.user.id
       };
 
-      // Jangan menghapus tanggal terbit ketika mengarsipkan.
       if (status === "published" && !cached?.published_at) {
         payload.published_at = new Date().toISOString();
       }
@@ -1897,20 +2246,16 @@
 
     } catch (error) {
       errorLog("Ubah status:", error);
-
-      notify(
-        error.message ||
-        "Status publikasi gagal diperbarui."
-      );
+      notify(error.message || "Status publikasi gagal diperbarui.");
 
     } finally {
       state.saving = false;
     }
   }
 
-  /* =======================================================
+  /* =====================================================
      16. HAPUS PUBLIKASI — SUPER ADMIN SAJA
-     ======================================================= */
+     ===================================================== */
 
   async function deleteArticle(id) {
     if (!state.isSuperAdmin || state.saving) {
@@ -1961,13 +2306,12 @@
     }
   }
 
-  /* =======================================================
+  /* =====================================================
      17. EVENT LISTENERS
-     ======================================================= */
+     ===================================================== */
 
   function bindEvents() {
     if (state.initialized) return;
-
     state.initialized = true;
 
     elements.form?.addEventListener("submit", event => {
@@ -1997,9 +2341,11 @@
           synchronizeCategory(category);
         }
 
-        if (event.detail?.query !== undefined &&
-            elements.search &&
-            elements.search.value !== event.detail.query) {
+        if (
+          event.detail?.query !== undefined &&
+          elements.search &&
+          elements.search.value !== event.detail.query
+        ) {
           elements.search.value = event.detail.query;
         }
 
@@ -2026,8 +2372,7 @@
         return;
       }
 
-      const adminEditButton =
-        target.closest("[data-news-admin-edit]");
+      const adminEditButton = target.closest("[data-news-admin-edit]");
 
       if (adminEditButton) {
         openAdminEditor(adminEditButton.dataset.newsAdminEdit);
@@ -2051,12 +2396,15 @@
       }
 
       if (target.closest("[data-news-cancel]")) {
+        const form = $("[data-news-editor]");
+        if (form) releasePreviewURLs(form);
+
+        pendingFiles.clear();
         $("[data-news-admin-form-host]")?.replaceChildren();
         return;
       }
 
-      const archiveButton =
-        target.closest("[data-news-archive]");
+      const archiveButton = target.closest("[data-news-archive]");
 
       if (archiveButton) {
         updateStatus(
@@ -2066,8 +2414,7 @@
         return;
       }
 
-      const publishButton =
-        target.closest("[data-news-publish]");
+      const publishButton = target.closest("[data-news-publish]");
 
       if (publishButton) {
         updateStatus(
@@ -2077,8 +2424,7 @@
         return;
       }
 
-      const deleteButton =
-        target.closest("[data-news-delete]");
+      const deleteButton = target.closest("[data-news-delete]");
 
       if (deleteButton) {
         deleteArticle(deleteButton.dataset.newsDelete);
@@ -2089,7 +2435,6 @@
       const target = event.target;
 
       if (!(target instanceof HTMLFormElement)) return;
-
       if (!target.matches("[data-news-editor]")) return;
 
       event.preventDefault();
@@ -2097,9 +2442,9 @@
     });
   }
 
-  /* =======================================================
-     18. INISIALISASI MODUL
-     ======================================================= */
+  /* =====================================================
+     18. INISIALISASI
+     ===================================================== */
 
   async function init() {
     const year = $("[data-current-year]");
@@ -2127,6 +2472,7 @@
 
     try {
       await checkAccess();
+
     } catch (error) {
       errorLog("Pemeriksaan akses:", error);
 
@@ -2146,10 +2492,8 @@
     await loadNews();
 
     window.TARBIYAH_NEWS = {
-      version: "2.0.0",
-
+      version: "3.0.0",
       reload: loadNews,
-
       reloadAdmin: loadAllForAdmin,
 
       getItems() {
@@ -2178,11 +2522,7 @@
   }
 
   if (document.readyState === "loading") {
-    document.addEventListener(
-      "DOMContentLoaded",
-      init,
-      { once: true }
-    );
+    document.addEventListener("DOMContentLoaded", init, { once: true });
   } else {
     init();
   }
