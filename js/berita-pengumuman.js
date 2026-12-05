@@ -1,7 +1,7 @@
 /* =========================================================
    TARBIYAH — BERITA & PENGUMUMAN
    File: js/berita-pengumuman.js
-   Version: 3.0.0
+   Version: 3.0.1
 
    Backend:
    - public.news_articles
@@ -23,7 +23,7 @@
 (() => {
   "use strict";
 
-  if (window.TARBIYAH_NEWS?.version === "3.0.0") return;
+  if (window.TARBIYAH_NEWS?.version === "3.0.1") return;
 
   const CONFIG = {
     table: "news_articles",
@@ -350,32 +350,47 @@
   async function hydrateMedia(root) {
     if (!root) return;
 
-    const nodes = $$("[data-storage-path]", root);
+    // Jalur media dapat tersimpan pada IMG, VIDEO, atau SOURCE.
+    // Khusus video hasil upload editor, data-storage-path berada pada SOURCE.
+    const nodes = $$('[data-storage-path]', root);
 
     for (const node of nodes) {
       const path = node.dataset.storagePath;
 
       if (!isStoragePath(path)) {
-        node.removeAttribute("src");
+        node.removeAttribute('src');
         continue;
       }
 
       const url = await getSignedURL(path);
-
       if (!url) continue;
 
-      if (node.tagName === "IMG") {
+      if (node.tagName === 'IMG') {
         node.src = url;
-      } else if (node.tagName === "VIDEO") {
-        const source = $("source", node);
+        node.removeAttribute('data-storage-path');
+        continue;
+      }
+
+      if (node.tagName === 'SOURCE') {
+        node.src = url;
+        const video = node.closest('video');
+        if (video) video.load();
+        node.removeAttribute('data-storage-path');
+        continue;
+      }
+
+      if (node.tagName === 'VIDEO') {
+        const source = $('source[data-storage-path], source', node);
 
         if (source) {
+          // Bila path tersimpan pada VIDEO, terapkan ke SOURCE agar konsisten.
           source.src = url;
         } else {
           node.src = url;
         }
 
         node.load();
+        node.removeAttribute('data-storage-path');
       }
     }
   }
@@ -463,7 +478,7 @@
 
         if ([
           "SCRIPT", "STYLE", "OBJECT", "EMBED",
-          "FORM", "INPUT", "BUTTON"
+                     "FORM", "INPUT", "BUTTON"
         ].includes(tag)) {
           node.remove();
           return;
@@ -943,7 +958,7 @@
 
     try {
       const { data, error } = await state.supabase
-        .from(CONFIG.table)
+             .from(CONFIG.table)
         .select(`
           id,
           title,
@@ -1423,7 +1438,8 @@
     let savedRange = null;
 
     function saveSelection() {
-      const selection = window.getSelection();
+
+         const selection = window.getSelection();
 
       if (
         selection &&
@@ -1449,6 +1465,9 @@
     }
 
     function sync() {
+      // Hidden field hanya untuk teks/markup aman. Media yang baru dipilih
+      // tetap diproses dari editor.innerHTML saat submit agar marker dan blob
+      // preview tidak terhapus sebelum diunggah ke Storage.
       hidden.value = sanitizeNewsHTML(editor.innerHTML);
     }
 
@@ -1900,7 +1919,8 @@
         ${article && state.isSuperAdmin ? `
           <button
             type="button"
-            class="news-admin-button danger"
+
+                  class="news-admin-button danger"
             data-news-delete="${escapeAttribute(article.id)}"
           >Hapus permanen</button>
         ` : ""}
@@ -2015,7 +2035,9 @@
     const formData = new FormData(form);
 
     const title = clean(formData.get("title"));
-    const content = sanitizeNewsHTML(formData.get("content"));
+    const editor = $('[data-news-rich-content]', form);
+    const rawContent = editor ? editor.innerHTML : String(formData.get('content') || '');
+    const content = sanitizeNewsHTML(rawContent);
     const category = categoryName(formData.get("category"));
 
     const status = CONFIG.statuses.includes(formData.get("status"))
@@ -2091,9 +2113,13 @@
       };
 
       if (existingId) {
+        // Jangan timpa isi artikel lama sebelum seluruh media baru selesai
+        // diunggah. Jika upload gagal, konten lama tetap utuh di database.
+        const { content: ignoredContent, ...metadataPayload } = payload;
+
         const { error } = await state.supabase
           .from(CONFIG.table)
-          .update(payload)
+          .update(metadataPayload)
           .eq("id", existingId);
 
         if (error) throw error;
@@ -2117,7 +2143,7 @@
        */
       const finalContent = await uploadPendingEditorMedia(
         createdArticleId,
-        content
+        rawContent
       );
 
       /*
@@ -2492,7 +2518,7 @@
     await loadNews();
 
     window.TARBIYAH_NEWS = {
-      version: "3.0.0",
+      version: "3.0.1",
       reload: loadNews,
       reloadAdmin: loadAllForAdmin,
 
