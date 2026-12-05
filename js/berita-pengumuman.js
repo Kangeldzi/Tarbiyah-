@@ -332,6 +332,85 @@
     return data.path || path;
   }
 
+  
+  // Membuat gambar thumbnail dari frame video menggunakan Canvas.
+  async function createVideoThumbnail(file) {
+    const objectURL = URL.createObjectURL(file);
+    const video = document.createElement("video");
+
+    video.muted = true;
+    video.playsInline = true;
+    video.preload = "metadata";
+    video.src = objectURL;
+
+    try {
+      await new Promise((resolve, reject) => {
+        video.onloadedmetadata = resolve;
+        video.onerror = () => reject(
+          new Error("Video tidak dapat dibaca untuk membuat thumbnail.")
+        );
+      });
+
+      const duration = Number(video.duration);
+      if (!Number.isFinite(duration) || duration <= 0) {
+        throw new Error("Durasi video tidak valid.");
+      }
+
+      const targetTime = Math.min(1, duration * 0.1);
+
+      await new Promise((resolve, reject) => {
+        video.onseeked = resolve;
+        video.onerror = () => reject(
+          new Error("Frame video tidak dapat dibaca.")
+        );
+        video.currentTime = targetTime;
+      });
+
+      const sourceWidth = video.videoWidth;
+      const sourceHeight = video.videoHeight;
+
+      if (!sourceWidth || !sourceHeight) {
+        throw new Error("Resolusi video tidak tersedia.");
+      }
+
+      const maxWidth = 960;
+      const scale = Math.min(1, maxWidth / sourceWidth);
+      const width = Math.round(sourceWidth * scale);
+      const height = Math.round(sourceHeight * scale);
+
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+
+      const context = canvas.getContext("2d");
+      if (!context) {
+        throw new Error("Canvas tidak tersedia.");
+      }
+
+      context.drawImage(video, 0, 0, width, height);
+
+      const blob = await new Promise(resolve => {
+        canvas.toBlob(resolve, "image/jpeg", 0.84);
+      });
+
+      if (!blob) {
+        throw new Error("Gambar thumbnail gagal dibuat.");
+      }
+
+      return new File(
+        [blob],
+        `video-cover-${Date.now()}.jpg`,
+        { type: "image/jpeg" }
+      );
+
+    } finally {
+      video.pause();
+      video.removeAttribute("src");
+      video.load();
+      URL.revokeObjectURL(objectURL);
+    }
+  }
+
   async function getSignedURL(path) {
     if (!isStoragePath(path)) return null;
 
@@ -946,7 +1025,13 @@
           class="news-item ${article.is_featured ? "news-item-featured" : ""}"
           data-news-card="${escapeAttribute(article.id)}"
         >
-          <div class="news-thumb">${cover}</div>
+          <div class="news-thumb ${
+  /<video[\s>]/i.test(article.content || "")
+    ? "news-thumb-video"
+    : ""
+}">
+  ${cover}
+</div>
 
           <div class="news-item-body">
             <div class="news-meta">
@@ -1367,6 +1452,41 @@
         border-radius:9px;
       }
 
+     
+      /* Thumbnail video dengan ikon Play */
+      .news-thumb-video {
+        position:relative;
+        overflow:hidden;
+      }
+
+      .news-thumb-video::after {
+        content:"▶";
+        position:absolute;
+        left:50%;
+        top:50%;
+        transform:translate(-50%,-50%);
+        width:48px;
+        height:48px;
+        display:grid;
+        place-items:center;
+        padding-left:3px;
+        border-radius:50%;
+        color:#fff;
+        background:rgba(0,0,0,.68);
+        border:2px solid rgba(255,255,255,.9);
+        box-shadow:0 4px 18px rgba(0,0,0,.3);
+        pointer-events:none;
+        font-size:18px;
+        box-sizing:border-box;
+      }
+
+      .news-thumb-video img {
+        width:100%;
+        height:100%;
+        object-fit:cover;
+      }
+
+
       .news-item.selected {
         border-color:var(--color-primary,#36b58a);
         box-shadow:0 0 0 2px rgba(54,181,138,.12);
@@ -1775,6 +1895,7 @@
     });
   }
 
+  
   async function uploadPendingEditorMedia(articleId, html) {
     const doc = new DOMParser().parseFromString(
       String(html || ""),
@@ -1782,6 +1903,7 @@
     );
 
     const pendingNodes = $$("[data-pending-media]", doc.body);
+    let videoThumbnailPath = null;
 
     for (const node of pendingNodes) {
       const marker = node.dataset.pendingMedia;
@@ -1803,18 +1925,39 @@
       node.setAttribute("data-storage-path", path);
 
       if (node.tagName === "VIDEO") {
-        // Simpan path langsung pada elemen VIDEO.
-        // hydrateMedia() akan memasang signed URL ke video.src.
         node.setAttribute("controls", "");
         node.setAttribute("playsinline", "");
         node.setAttribute("preload", "metadata");
+
+        // Buat thumbnail otomatis dari video pertama.
+        // Kegagalan thumbnail tidak membatalkan upload video.
+        if (!videoThumbnailPath) {
+          try {
+            const thumbnailFile = await createVideoThumbnail(file);
+
+            videoThumbnailPath = await uploadMedia(
+              thumbnailFile,
+              articleId,
+              "images"
+            );
+          } catch (thumbnailError) {
+            console.warn(
+              "Thumbnail video otomatis gagal dibuat:",
+              thumbnailError
+            );
+          }
+        }
       }
 
       pendingFiles.delete(marker);
     }
 
-    return sanitizeNewsHTML(doc.body.innerHTML);
+    return {
+      html: sanitizeNewsHTML(doc.body.innerHTML),
+      videoThumbnailPath
+    };
   }
+
 
   /* =====================================================
      12. EDITOR PUBLIKASI
@@ -2235,13 +2378,20 @@
       /*
        * Upload media isi artikel.
        */
-      const finalContent = await uploadPendingEditorMedia(
-        createdArticleId,
-        rawContent
+      const mediaResult = await uploadPendingEditorMedia(
+      createdArticleId,
+      rawContent
       );
 
+      const finalContent = mediaResult.html;
+      const autoVideoThumbnail = mediaResult.videoThumbnailPath;
+
       /*
-       * Upload sampul bila pengguna memilih file baru.
+       * Prioritas sampul:
+       * 1. Foto sampul baru yang dipilih Admin.
+       * 2. URL sampul manual.
+       * 3. Sampul lama yang sudah tersimpan.
+       * 4. Thumbnail otomatis dari video.
        */
       let finalCoverURL = coverURL || null;
 
@@ -2256,11 +2406,16 @@
           item => item.id === existingId
         );
 
-        if (current && isStoragePath(current.cover_url)) {
+        if (current?.cover_url) {
           finalCoverURL = current.cover_url;
         }
       }
 
+      // Gunakan thumbnail video hanya jika belum ada sampul manual/lama.
+      if (!finalCoverURL && autoVideoThumbnail) {
+        finalCoverURL = autoVideoThumbnail;
+      } 
+      
       /*
        * Simpan path Storage dan HTML final.
        */
