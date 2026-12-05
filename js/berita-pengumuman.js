@@ -347,54 +347,71 @@
     return data?.signedUrl || null;
   }
 
-  async function hydrateMedia(root) {
-    if (!root) return;
+   async function hydrateMedia(root) {
+  if (!root) return;
 
-    // Jalur media dapat tersimpan pada IMG, VIDEO, atau SOURCE.
-    // Khusus video hasil upload editor, data-storage-path berada pada SOURCE.
-    const nodes = $$('[data-storage-path]', root);
+  const nodes = $$("[data-storage-path]", root);
 
-    for (const node of nodes) {
-      const path = node.dataset.storagePath;
+  for (const node of nodes) {
+    const path = node.dataset.storagePath;
 
-      if (!isStoragePath(path)) {
-        node.removeAttribute('src');
-        continue;
+    if (!isStoragePath(path)) {
+      node.removeAttribute("data-storage-path");
+      continue;
+    }
+
+    const url = await getSignedURL(path);
+
+    if (!url) {
+      errorLog("Media gagal memperoleh signed URL:", path);
+      continue;
+    }
+
+    if (node.tagName === "IMG") {
+      node.src = url;
+      node.removeAttribute("data-storage-path");
+      continue;
+    }
+
+    if (node.tagName === "SOURCE") {
+      node.src = url;
+      node.removeAttribute("data-storage-path");
+
+      const video = node.closest("video");
+
+      if (video) {
+        video.preload = "metadata";
+        video.controls = true;
+        video.playsInline = true;
+        video.load();
       }
 
-      const url = await getSignedURL(path);
-      if (!url) continue;
+      continue;
+    }
 
-      if (node.tagName === 'IMG') {
-        node.src = url;
-        node.removeAttribute('data-storage-path');
-        continue;
-      }
+    if (node.tagName === "VIDEO") {
+      const source = $("source", node);
 
-      if (node.tagName === 'SOURCE') {
-        node.src = url;
-        const video = node.closest('video');
-        if (video) video.load();
-        node.removeAttribute('data-storage-path');
-        continue;
-      }
+      if (source) {
+        source.src = url;
 
-      if (node.tagName === 'VIDEO') {
-        const source = $('source[data-storage-path], source', node);
-
-        if (source) {
-          // Bila path tersimpan pada VIDEO, terapkan ke SOURCE agar konsisten.
-          source.src = url;
-        } else {
-          node.src = url;
+        if (!source.type) {
+          source.type = "video/mp4";
         }
-
-        node.load();
-        node.removeAttribute('data-storage-path');
+      } else {
+        node.src = url;
       }
+
+      node.preload = "metadata";
+      node.controls = true;
+      node.playsInline = true;
+      node.load();
+
+      node.removeAttribute("data-storage-path");
     }
   }
-
+}
+   
   async function hydrateCover(root) {
     if (!root) return;
 
@@ -788,7 +805,72 @@
      6. RENDER DAFTAR
      ===================================================== */
 
-  function renderList() {
+ function getArticleThumbnail(article) {
+  // Prioritas pertama: gambar sampul yang memang dipilih.
+  if (article.cover_url) {
+    if (isStoragePath(article.cover_url)) {
+      return `
+        <img
+          data-cover-storage-path="${escapeAttribute(article.cover_url)}"
+          alt="${escapeAttribute(article.title || "Gambar berita")}"
+          loading="lazy"
+        >
+      `;
+    }
+
+    const coverURL = safeExternalURL(article.cover_url);
+
+    if (coverURL) {
+      return `
+        <img
+          src="${escapeAttribute(coverURL)}"
+          alt="${escapeAttribute(article.title || "Gambar berita")}"
+          loading="lazy"
+        >
+      `;
+    }
+  }
+
+  // Jika sampul tidak ada, ambil foto pertama dari Text Editor.
+  const doc = new DOMParser().parseFromString(
+    String(article.content || ""),
+    "text/html"
+  );
+
+  const firstImage = doc.querySelector("img");
+
+  if (firstImage) {
+    const storagePath = firstImage.getAttribute("data-storage-path");
+
+    if (isStoragePath(storagePath)) {
+      return `
+        <img
+          data-cover-storage-path="${escapeAttribute(storagePath)}"
+          alt="${escapeAttribute(article.title || "Gambar berita")}"
+          loading="lazy"
+        >
+      `;
+    }
+
+    const imageURL = safeExternalURL(
+      firstImage.getAttribute("src")
+    );
+
+    if (imageURL) {
+      return `
+        <img
+          src="${escapeAttribute(imageURL)}"
+          alt="${escapeAttribute(article.title || "Gambar berita")}"
+          loading="lazy"
+        >
+      `;
+    }
+  }
+
+  return `<span aria-hidden="true">✦</span>`;
+}
+   
+   function renderList() {
     if (!elements.list) return;
 
     const articles = getFilteredArticles();
@@ -820,31 +902,7 @@
       : articles;
 
     elements.list.innerHTML = ordered.map(article => {
-      let cover = `<span aria-hidden="true">✦</span>`;
-
-      if (article.cover_url) {
-        if (isStoragePath(article.cover_url)) {
-          cover = `
-            <img
-              data-cover-storage-path="${escapeAttribute(article.cover_url)}"
-              alt=""
-              loading="lazy"
-            >
-          `;
-        } else {
-          const url = safeExternalURL(article.cover_url);
-
-          if (url) {
-            cover = `
-              <img
-                src="${escapeAttribute(url)}"
-                alt=""
-                loading="lazy"
-              >
-            `;
-          }
-        }
-      }
+      const cover = getArticleThumbnail(article);
 
       const excerpt = article.excerpt ||
         plainTextFromHTML(article.content).slice(0, 180);
@@ -1706,15 +1764,20 @@
 
       node.setAttribute("data-storage-path", path);
 
-      if (node.tagName === "VIDEO") {
-        const source = doc.createElement("source");
-        source.setAttribute("data-storage-path", path);
-        source.type = file.type;
+  if (node.tagName === "VIDEO") {
+  const source = doc.createElement("source");
 
-        node.removeAttribute("data-storage-path");
-        node.replaceChildren(source);
-        node.setAttribute("controls", "");
-      }
+  source.setAttribute("data-storage-path", path);
+  source.type = file.type || "video/mp4";
+
+  node.removeAttribute("src");
+  node.removeAttribute("data-storage-path");
+  node.replaceChildren(source);
+
+  node.setAttribute("controls", "");
+  node.setAttribute("playsinline", "");
+  node.setAttribute("preload", "metadata");
+}
 
       pendingFiles.delete(marker);
     }
