@@ -411,6 +411,40 @@
     }
   }
 }
+
+  // Memuat foto/video Storage di Text Editor tanpa menghapus
+  // data-storage-path. Path asli tetap diperlukan saat artikel disimpan.
+  async function hydrateEditorMedia(root) {
+    if (!root) return;
+
+    const nodes = $$("[data-storage-path]", root);
+
+    for (const node of nodes) {
+      const path = node.dataset.storagePath;
+      if (!isStoragePath(path)) continue;
+
+      const url = await getSignedURL(path);
+      if (!url) continue;
+
+      if (node.tagName === "IMG") {
+        node.src = url;
+        continue;
+      }
+
+      if (node.tagName === "VIDEO") {
+        node.src = url;
+        node.controls = true;
+        node.playsInline = true;
+        node.load();
+        continue;
+      }
+
+      if (node.tagName === "SOURCE") {
+        node.src = url;
+        node.closest("video")?.load();
+      }
+    }
+  }
    
   async function hydrateCover(root) {
     if (!root) return;
@@ -1555,6 +1589,10 @@
     editor.innerHTML = sanitizeNewsHTML(editor.innerHTML);
     sync();
 
+    // Tampilkan kembali media Storage pada area editor.
+    // Path Storage tetap dipertahankan untuk proses penyimpanan.
+    hydrateEditorMedia(editor);
+
     editor.addEventListener("keyup", saveSelection);
     editor.addEventListener("mouseup", saveSelection);
 
@@ -1764,20 +1802,13 @@
 
       node.setAttribute("data-storage-path", path);
 
-  if (node.tagName === "VIDEO") {
-  const source = doc.createElement("source");
-
-  source.setAttribute("data-storage-path", path);
-  source.type = file.type || "video/mp4";
-
-  node.removeAttribute("src");
-  node.removeAttribute("data-storage-path");
-  node.replaceChildren(source);
-
-  node.setAttribute("controls", "");
-  node.setAttribute("playsinline", "");
-  node.setAttribute("preload", "metadata");
-}
+      if (node.tagName === "VIDEO") {
+        // Simpan path langsung pada elemen VIDEO.
+        // hydrateMedia() akan memasang signed URL ke video.src.
+        node.setAttribute("controls", "");
+        node.setAttribute("playsinline", "");
+        node.setAttribute("preload", "metadata");
+      }
 
       pendingFiles.delete(marker);
     }
