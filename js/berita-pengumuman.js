@@ -3,31 +3,38 @@
    TARBIYAH — BERITA & PENGUMUMAN
    File: js/berita-pengumuman.js
    Backend: Supabase
-   Table: public.news_articles
+   Table : public.news_articles
 
-   Hak akses:
-   - Admin       : membuat, membaca, mengedit, menerbitkan,
-                   dan mengarsipkan publikasi.
-   - Super Admin : seluruh hak Admin + menghapus publikasi.
-   - Mentor      : tidak mendapatkan akses pengelolaan berita.
-   - Anggota     : membaca publikasi yang telah diterbitkan.
+   FITUR:
+   - Daftar publikasi, pencarian, dan filter kategori
+   - Detail artikel dengan rich HTML yang disanitasi
+   - Artikel unggulan
+   - Panel Admin untuk membuat dan mengedit publikasi
+   - Kelola Draft, Published, dan Archived
+   - Hapus permanen khusus Super Admin
+   - Rich text editor: bold, italic, underline, H2, H3,
+     paragraf, list, kutipan, tautan, gambar URL, YouTube
+   - Mempertahankan data dan struktur tabel yang tersedia
 
-   Storage upload belum diaktifkan sampai bucket dan policy
-   Storage TARBIYAH diverifikasi.
+   CATATAN STORAGE:
+   Upload gambar langsung dari perangkat belum diaktifkan.
+   Jangan gunakan bucket learning-materials untuk berita.
    ========================================================= */
 
 (() => {
   "use strict";
 
-  /* =======================================================
-     KONFIGURASI
-     ======================================================= */
+  if (window.TARBIYAH_NEWS?.version === "2.0.0") {
+    console.info("[TARBIYAH NEWS] Modul v2 sudah aktif.");
+    return;
+  }
 
   const CONFIG = {
     table: "news_articles",
     categories: ["Pengumuman", "Kegiatan", "Berita", "Informasi"],
     statuses: ["draft", "published", "archived"],
-    pageSize: 100
+    pageSize: 100,
+    adminPageSize: 200
   };
 
   const $ = (selector, root = document) =>
@@ -35,6 +42,26 @@
 
   const $$ = (selector, root = document) =>
     [...root.querySelectorAll(selector)];
+
+  const state = {
+    supabase: null,
+    user: null,
+    roleNames: [],
+    isAdmin: false,
+    isSuperAdmin: false,
+    articles: [],
+    adminArticles: [],
+    selectedId: null,
+    loading: false,
+    saving: false,
+    initialized: false
+  };
+
+  const log = (...args) =>
+    console.info("[TARBIYAH NEWS]", ...args);
+
+  const errorLog = (...args) =>
+    console.error("[TARBIYAH NEWS]", ...args);
 
   const elements = {
     form: $("[data-news-search-form]"),
@@ -47,21 +74,8 @@
     toast: $("[data-news-toast]")
   };
 
-  const state = {
-    supabase: null,
-    user: null,
-    roleNames: [],
-    isAdmin: false,
-    isSuperAdmin: false,
-    articles: [],
-    selectedId: null,
-    loading: false,
-    saving: false,
-    initialized: false
-  };
-
   /* =======================================================
-     UTILITAS
+     1. UTILITAS DASAR
      ======================================================= */
 
   function escapeHTML(value) {
@@ -89,13 +103,13 @@
   }
 
   function statusName(value) {
-    const names = {
+    const labels = {
       draft: "Draf",
       published: "Terbit",
       archived: "Arsip"
     };
 
-    return names[value] || value;
+    return labels[value] || value;
   }
 
   function formatDate(value) {
@@ -121,16 +135,19 @@
       return;
     }
 
-    if (!elements.toast) return;
+    if (!elements.toast) {
+      window.alert(String(message || ""));
+      return;
+    }
 
     elements.toast.textContent = String(message || "");
     elements.toast.classList.add("show");
 
-    clearTimeout(window.__tarbiyahNewsToastTimer);
+    window.clearTimeout(window.__tarbiyahNewsToastTimer);
 
-    window.__tarbiyahNewsToastTimer = setTimeout(() => {
+    window.__tarbiyahNewsToastTimer = window.setTimeout(() => {
       elements.toast.classList.remove("show");
-    }, 2600);
+    }, 2800);
   }
 
   function showListMessage(title, message) {
@@ -176,26 +193,224 @@
     return slug || `publikasi-${Date.now()}`;
   }
 
-  function uniqueSlug(title, currentId = null) {
+  async function createUniqueSlug(title, currentId = null) {
     const base = makeSlug(title);
 
-    const duplicate = state.articles.some(article =>
-      article.id !== currentId &&
-      normalize(article.slug) === normalize(base)
+    const { data, error } = await state.supabase
+      .from(CONFIG.table)
+      .select("id")
+      .eq("slug", base)
+      .limit(1);
+
+    if (error) throw error;
+
+    const duplicate = (data || []).some(
+      row => row.id !== currentId
     );
 
-    return duplicate
-      ? `${base}-${Date.now().toString(36)}`
-      : base;
+    if (!duplicate) return base;
+
+    return `${base}-${Date.now().toString(36)}`;
+  }
+
+  function safeExternalURL(value, allowMail = false) {
+    try {
+      const url = new URL(
+        String(value || "").trim(),
+        window.location.origin
+      );
+
+      const protocols = allowMail
+        ? ["http:", "https:", "mailto:"]
+        : ["http:", "https:"];
+
+      return protocols.includes(url.protocol)
+        ? url.href
+        : null;
+    } catch (_) {
+      return null;
+    }
   }
 
   /* =======================================================
-     FILTER DAN PENCARIAN
+     2. SANITASI KONTEN RICH TEXT
+     ======================================================= */
+
+  const ALLOWED_TAGS = new Set([
+    "P", "BR", "H1", "H2", "H3",
+    "STRONG", "B", "EM", "I", "U",
+    "UL", "OL", "LI", "BLOCKQUOTE",
+    "A", "IMG", "IFRAME", "HR", "DIV"
+  ]);
+
+  function getYouTubeEmbedURL(value) {
+    try {
+      const url = new URL(String(value || "").trim());
+
+      const host = url.hostname
+        .toLowerCase()
+        .replace(/^www\./, "");
+
+      let id = null;
+
+      if (host === "youtu.be") {
+        id = url.pathname.split("/").filter(Boolean)[0] || null;
+      }
+
+      if (
+        ["youtube.com", "m.youtube.com", "youtube-nocookie.com"]
+          .includes(host)
+      ) {
+        if (url.pathname === "/watch") {
+          id = url.searchParams.get("v");
+        } else if (/^\/(embed|shorts|live)\//.test(url.pathname)) {
+          id = url.pathname.split("/")[2];
+        }
+      }
+
+      if (!/^[A-Za-z0-9_-]{11}$/.test(id || "")) {
+        return null;
+      }
+
+      return `https://www.youtube-nocookie.com/embed/${id}`;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function sanitizeNewsHTML(html) {
+    const doc = new DOMParser().parseFromString(
+      String(html || ""),
+      "text/html"
+    );
+
+    function cleanNode(parent) {
+      [...parent.childNodes].forEach(node => {
+        if (node.nodeType === Node.COMMENT_NODE) {
+          node.remove();
+          return;
+        }
+
+        if (node.nodeType !== Node.ELEMENT_NODE) return;
+
+        const tag = node.tagName;
+
+        if (tag === "SCRIPT" || tag === "STYLE" ||
+            tag === "OBJECT" || tag === "EMBED") {
+          node.remove();
+          return;
+        }
+
+        if (tag === "IFRAME") {
+          const safeURL = getYouTubeEmbedURL(
+            node.getAttribute("src")
+          );
+
+          if (!safeURL) {
+            node.remove();
+            return;
+          }
+
+          const frame = doc.createElement("iframe");
+          frame.src = safeURL;
+          frame.title = "Video YouTube";
+          frame.loading = "lazy";
+          frame.referrerPolicy = "strict-origin-when-cross-origin";
+          frame.allow =
+            "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share";
+          frame.allowFullscreen = true;
+          frame.setAttribute(
+            "sandbox",
+            "allow-scripts allow-same-origin allow-presentation allow-popups"
+          );
+
+          node.replaceWith(frame);
+          return;
+        }
+
+        if (!ALLOWED_TAGS.has(tag)) {
+          cleanNode(node);
+
+          while (node.firstChild) {
+            node.parentNode.insertBefore(node.firstChild, node);
+          }
+
+          node.remove();
+          return;
+        }
+
+        [...node.attributes].forEach(attr => {
+          const name = attr.name.toLowerCase();
+
+          const allowed =
+            (tag === "A" && ["href", "title"].includes(name)) ||
+            (tag === "IMG" && ["src", "alt", "title"].includes(name));
+
+          if (!allowed) {
+            node.removeAttribute(attr.name);
+          }
+        });
+
+        if (tag === "A") {
+          const href = safeExternalURL(
+            node.getAttribute("href"),
+            true
+          );
+
+          if (!href) {
+            node.removeAttribute("href");
+          } else {
+            node.setAttribute("href", href);
+            node.setAttribute("target", "_blank");
+            node.setAttribute("rel", "noopener noreferrer");
+          }
+        }
+
+        if (tag === "IMG") {
+          const src = safeExternalURL(
+            node.getAttribute("src")
+          );
+
+          if (!src) {
+            node.remove();
+            return;
+          }
+
+          node.setAttribute("src", src);
+          node.setAttribute("loading", "lazy");
+          node.setAttribute("referrerpolicy", "no-referrer");
+        }
+
+        cleanNode(node);
+      });
+    }
+
+    cleanNode(doc.body);
+
+    return doc.body.innerHTML;
+  }
+
+  function plainTextFromHTML(html) {
+    const doc = new DOMParser().parseFromString(
+      sanitizeNewsHTML(html),
+      "text/html"
+    );
+
+    return clean(doc.body.textContent);
+  }
+
+  /* =======================================================
+     3. FILTER DAN PENCARIAN
      ======================================================= */
 
   function getFilteredArticles() {
     const query = normalize(elements.search?.value);
-    const category = normalize(elements.category?.value);
+    const rawCategory = normalize(elements.category?.value);
+
+    const category =
+      ["", "all", "semua"].includes(rawCategory)
+        ? ""
+        : rawCategory;
 
     return state.articles.filter(article => {
       const categoryMatch =
@@ -205,7 +420,7 @@
       const searchable = normalize([
         article.title,
         article.excerpt,
-        article.content,
+        plainTextFromHTML(article.content),
         article.category
       ].join(" "));
 
@@ -222,8 +437,8 @@
     }
 
     elements.chips.forEach(button => {
-      const active =
-        normalize(button.dataset.newsChip) === selected;
+      const chipValue = normalize(button.dataset.newsChip);
+      const active = chipValue === selected;
 
       button.classList.toggle("active", active);
       button.setAttribute(
@@ -234,7 +449,93 @@
   }
 
   /* =======================================================
-     RENDER DAFTAR PUBLIKASI
+     4. RENDER DETAIL ARTIKEL
+     ======================================================= */
+
+  function renderDetail(id) {
+    const article = state.articles.find(
+      item => item.id === id
+    );
+
+    if (!article || !elements.detail) return;
+
+    state.selectedId = id;
+
+    const cover = article.cover_url
+      ? `
+        <img
+          class="news-detail-cover"
+          src="${escapeHTML(article.cover_url)}"
+          alt="${escapeHTML(article.title)}"
+          loading="lazy"
+          referrerpolicy="no-referrer"
+        >
+      `
+      : "";
+
+    const adminActions = state.isAdmin
+      ? `
+        <div class="news-admin-detail-actions">
+          <button
+            type="button"
+            class="news-admin-button"
+            data-news-edit="${escapeHTML(article.id)}"
+          >
+            Edit publikasi
+          </button>
+        </div>
+      `
+      : "";
+
+    const featuredLabel = article.is_featured
+      ? `<span class="news-featured-label">✦ Publikasi unggulan</span>`
+      : "";
+
+    elements.detail.innerHTML = `
+      ${cover}
+      ${featuredLabel}
+
+      <span class="news-category">
+        ${escapeHTML(categoryName(article.category))}
+      </span>
+
+      <h3 class="news-detail-title">
+        ${escapeHTML(article.title)}
+      </h3>
+
+      <time class="news-detail-date">
+        ${escapeHTML(
+          formatDate(article.published_at || article.created_at)
+        )}
+      </time>
+
+      ${
+        article.excerpt
+          ? `<p class="news-detail-excerpt">${escapeHTML(article.excerpt)}</p>`
+          : ""
+      }
+
+      <div class="news-detail-content">
+        ${
+          article.content
+            ? sanitizeNewsHTML(article.content)
+            : "<p>Konten belum tersedia.</p>"
+        }
+      </div>
+
+      ${adminActions}
+    `;
+
+    $$(".news-item", elements.list || document).forEach(card => {
+      card.classList.toggle(
+        "selected",
+        card.dataset.newsCard === id
+      );
+    });
+  }
+
+  /* =======================================================
+     5. RENDER DAFTAR DAN PUBLIKASI UNGGULAN
      ======================================================= */
 
   function renderList() {
@@ -258,10 +559,22 @@
       );
 
       showDetailPlaceholder();
+      state.selectedId = null;
       return;
     }
 
-    elements.list.innerHTML = articles.map(article => {
+    const featured = articles.find(
+      article => article.is_featured
+    );
+
+    const ordered = featured
+      ? [
+          featured,
+          ...articles.filter(item => item.id !== featured.id)
+        ]
+      : articles;
+
+    elements.list.innerHTML = ordered.map((article, index) => {
       const cover = article.cover_url
         ? `
           <img
@@ -273,9 +586,12 @@
         `
         : `<span aria-hidden="true">✦</span>`;
 
+      const excerpt = article.excerpt ||
+        plainTextFromHTML(article.content).slice(0, 180);
+
       return `
         <article
-          class="news-item"
+          class="news-item ${article.is_featured ? "news-item-featured" : ""}"
           data-news-card="${escapeHTML(article.id)}"
         >
           <div class="news-thumb">
@@ -288,6 +604,12 @@
                 ${escapeHTML(categoryName(article.category))}
               </span>
 
+              ${
+                article.is_featured
+                  ? `<span class="news-featured-label">✦ Unggulan</span>`
+                  : ""
+              }
+
               <time>
                 ${escapeHTML(
                   formatDate(article.published_at || article.created_at)
@@ -297,11 +619,7 @@
 
             <h4>${escapeHTML(article.title)}</h4>
 
-            <p>
-              ${escapeHTML(
-                article.excerpt || article.content || ""
-              )}
-            </p>
+            <p>${escapeHTML(excerpt)}</p>
 
             <button
               type="button"
@@ -315,107 +633,34 @@
       `;
     }).join("");
 
-    const selectedStillExists = articles.some(
+    const selectedStillExists = ordered.some(
       article => article.id === state.selectedId
     );
 
     if (selectedStillExists) {
       renderDetail(state.selectedId);
     } else {
-      renderDetail(articles[0].id);
+      renderDetail(ordered[0].id);
     }
   }
 
   /* =======================================================
-     RENDER DETAIL PUBLIKASI
-     ======================================================= */
-
-  function renderDetail(id) {
-    const article = state.articles.find(
-      item => item.id === id
-    );
-
-    if (!article || !elements.detail) return;
-
-    state.selectedId = id;
-
-    const cover = article.cover_url
-      ? `
-        <img
-          src="${escapeHTML(article.cover_url)}"
-          alt="${escapeHTML(article.title)}"
-          loading="lazy"
-          style="
-            display:block;
-            width:100%;
-            max-height:230px;
-            object-fit:cover;
-            border-radius:13px;
-            margin-bottom:14px;
-          "
-        >
-      `
-      : "";
-
-    const adminActions = state.isAdmin
-      ? `
-        <div class="news-admin-detail-actions">
-          <button
-            type="button"
-            class="news-admin-button"
-            data-news-edit="${escapeHTML(article.id)}"
-          >
-            Edit publikasi
-          </button>
-        </div>
-      `
-      : "";
-
-    elements.detail.innerHTML = `
-      ${cover}
-
-      <span class="news-category">
-        ${escapeHTML(categoryName(article.category))}
-      </span>
-
-      <h3 class="news-detail-title">
-        ${escapeHTML(article.title)}
-      </h3>
-
-      <time class="news-detail-date">
-        ${escapeHTML(
-          formatDate(article.published_at || article.created_at)
-        )}
-      </time>
-
-      ${
-        article.excerpt
-          ? `<p class="news-detail-excerpt">${escapeHTML(article.excerpt)}</p>`
-          : ""
-      }
-
-      <div class="news-detail-content">${escapeHTML(
-        article.content || "Konten belum tersedia."
-      )}</div>
-
-      ${adminActions}
-    `;
-  }
-
-  /* =======================================================
-     PEMERIKSAAN ROLE
+     6. PEMERIKSAAN ROLE
      ======================================================= */
 
   async function checkAccess() {
     const { data, error } =
       await state.supabase.auth.getUser();
 
-    if (error) {
-      console.warn("[TARBIYAH NEWS] Auth:", error.message);
+    if (error) throw error;
+
+    if (!data?.user) {
+      state.user = null;
+      state.roleNames = [];
+      state.isAdmin = false;
+      state.isSuperAdmin = false;
       return;
     }
-
-    if (!data?.user) return;
 
     state.user = data.user;
 
@@ -425,14 +670,7 @@
         .select("roles(name)")
         .eq("user_id", state.user.id);
 
-    if (roleError) {
-      console.warn(
-        "[TARBIYAH NEWS] Pemeriksaan role gagal:",
-        roleError.message
-      );
-
-      return;
-    }
+    if (roleError) throw roleError;
 
     const roleNames = [];
 
@@ -441,7 +679,9 @@
 
       if (Array.isArray(relation)) {
         relation.forEach(role => {
-          if (role?.name) roleNames.push(normalize(role.name));
+          if (role?.name) {
+            roleNames.push(normalize(role.name));
+          }
         });
       } else if (relation?.name) {
         roleNames.push(normalize(relation.name));
@@ -456,10 +696,12 @@
     state.isAdmin =
       state.isSuperAdmin ||
       state.roleNames.includes("admin");
+
+    // Mentor tidak otomatis memperoleh hak Admin berita.
   }
 
   /* =======================================================
-     MEMUAT PUBLIKASI DARI SUPABASE
+     7. MEMUAT PUBLIKASI TERBIT
      ======================================================= */
 
   async function loadNews() {
@@ -473,7 +715,7 @@
     );
 
     try {
-      let query = state.supabase
+      const { data, error } = await state.supabase
         .from(CONFIG.table)
         .select(`
           id,
@@ -499,24 +741,16 @@
         })
         .limit(CONFIG.pageSize);
 
-      const { data, error } = await query;
-
       if (error) throw error;
 
       state.articles = Array.isArray(data) ? data : [];
 
       renderList();
 
-      console.info(
-        "[TARBIYAH NEWS] Publikasi dimuat:",
-        state.articles.length
-      );
+      log("Publikasi berhasil dimuat:", state.articles.length);
 
     } catch (error) {
-      console.error(
-        "[TARBIYAH NEWS] Load error:",
-        error
-      );
+      errorLog("Load publikasi:", error);
 
       showListMessage(
         "Publikasi belum dapat dimuat",
@@ -530,27 +764,26 @@
   }
 
   /* =======================================================
-     PANEL ADMIN
+     8. STYLE PANEL ADMIN DAN EDITOR
      ======================================================= */
 
   function installAdminStyles() {
     if ($("#tarbiyah-news-admin-styles")) return;
 
     const style = document.createElement("style");
-
     style.id = "tarbiyah-news-admin-styles";
 
     style.textContent = `
       .news-admin-tools {
-        margin-bottom:18px;
-        padding:16px;
+        margin:0 0 18px;
+        padding:17px;
         border:1px solid var(--border-color);
-        border-radius:16px;
+        border-radius:17px;
         background:var(--bg-secondary);
       }
 
       .news-admin-tools h3 {
-        margin:0 0 8px;
+        margin:0 0 7px;
         color:var(--text-primary);
         font-size:14px;
       }
@@ -558,25 +791,33 @@
       .news-admin-tools p {
         color:var(--text-secondary);
         font-size:11px;
-        line-height:1.6;
+        line-height:1.7;
       }
 
       .news-admin-button {
         display:inline-flex;
         align-items:center;
         justify-content:center;
+        min-height:36px;
         border:1px solid var(--border-color);
         border-radius:10px;
-        padding:9px 12px;
+        padding:8px 12px;
         background:var(--bg-tertiary);
         color:var(--text-primary);
-        font:600 12px inherit;
+        font:600 12px/1.3 inherit;
         cursor:pointer;
+        transition:.2s;
+      }
+
+      .news-admin-button:hover {
+        border-color:var(--color-primary,#36b58a);
+        transform:translateY(-1px);
       }
 
       .news-admin-button:disabled {
         opacity:.55;
         cursor:not-allowed;
+        transform:none;
       }
 
       .news-admin-button.primary {
@@ -585,26 +826,33 @@
         color:#fff;
       }
 
+      .news-admin-button.danger {
+        color:#d94b4b;
+      }
+
       .news-admin-form {
         display:grid;
-        gap:11px;
-        margin-top:14px;
+        gap:13px;
+        margin-top:15px;
+        padding-top:15px;
+        border-top:1px solid var(--border-color);
       }
 
       .news-admin-form label {
         display:grid;
-        gap:6px;
+        gap:7px;
         color:var(--text-secondary);
         font-size:11px;
         font-weight:700;
       }
 
-      .news-admin-form input,
+      .news-admin-form input:not([type="checkbox"]),
       .news-admin-form textarea,
       .news-admin-form select {
         width:100%;
         min-width:0;
-        padding:10px 11px;
+        min-height:40px;
+        padding:10px 12px;
         border:1px solid var(--border-color);
         border-radius:9px;
         background:var(--bg-primary);
@@ -614,14 +862,21 @@
       }
 
       .news-admin-form textarea {
-        min-height:130px;
+        min-height:110px;
         resize:vertical;
       }
 
-      .news-admin-form .news-admin-row {
+      .news-admin-form input:focus,
+      .news-admin-form textarea:focus,
+      .news-admin-form select:focus {
+        outline:2px solid rgba(54,181,138,.2);
+        border-color:var(--color-primary,#36b58a);
+      }
+
+      .news-admin-row {
         display:grid;
         grid-template-columns:1fr 1fr;
-        gap:10px;
+        gap:11px;
       }
 
       .news-admin-form-actions {
@@ -632,34 +887,260 @@
 
       .news-admin-detail-actions {
         margin-top:18px;
-        padding-top:12px;
+        padding-top:13px;
         border-top:1px solid var(--border-color);
+      }
+
+      .news-detail-cover {
+        display:block;
+        width:100%;
+        max-height:280px;
+        object-fit:cover;
+        border-radius:14px;
+        margin-bottom:15px;
       }
 
       .news-detail-title {
         margin:12px 0 0;
-        font:700 17px/1.45 var(--font-heading,Poppins,sans-serif);
+        color:var(--text-primary);
+        font:700 19px/1.45 var(--font-heading,Poppins,sans-serif);
       }
 
       .news-detail-excerpt {
+        margin:13px 0;
         font-weight:600;
+        color:var(--text-secondary);
       }
 
+      .news-featured-label {
+        display:inline-flex;
+        align-items:center;
+        gap:4px;
+        margin:0 5px 5px 0;
+        color:#b78a2c;
+        font-size:10px;
+        font-weight:800;
+      }
+
+      .news-detail-content {
+        color:var(--text-primary);
+        line-height:1.85;
+        overflow-wrap:anywhere;
+        white-space:normal;
+      }
+
+      .news-detail-content p {
+        margin:0 0 14px;
+      }
+
+      .news-detail-content h1,
+      .news-detail-content h2,
+      .news-detail-content h3 {
+        margin:1.3em 0 .6em;
+        line-height:1.4;
+      }
+
+      .news-detail-content blockquote {
+        margin:18px 0;
+        padding:12px 16px;
+        border-left:4px solid var(--color-primary,#267a78);
+        border-radius:0 10px 10px 0;
+        background:rgba(54,181,138,.08);
+      }
+
+      .news-detail-content img {
+        display:block;
+        max-width:100%;
+        height:auto;
+        margin:17px auto;
+        border-radius:11px;
+      }
+
+      .news-detail-content iframe {
+        display:block;
+        width:100%;
+        max-width:100%;
+        aspect-ratio:16/9;
+        min-height:200px;
+        margin:17px auto;
+        border:0;
+        border-radius:12px;
+        background:#000;
+      }
+
+      .news-detail-content a {
+        color:var(--color-primary,#267a78);
+        text-decoration:underline;
+        overflow-wrap:anywhere;
+      }
+
+      .news-detail-content hr {
+        margin:24px 0;
+        border:0;
+        border-top:1px solid var(--border-color);
+      }
+
+      .news-rich-editor {
+        overflow:hidden;
+        border:1px solid var(--border-color);
+        border-radius:12px;
+        background:var(--bg-primary);
+      }
+
+      .news-editor-toolbar {
+        display:flex;
+        flex-wrap:wrap;
+        gap:6px;
+        padding:9px;
+        border-bottom:1px solid var(--border-color);
+        background:rgba(54,181,138,.07);
+      }
+
+      .news-editor-toolbar button {
+        min-width:35px;
+        min-height:35px;
+        padding:7px 10px;
+        border:1px solid var(--border-color);
+        border-radius:8px;
+        background:var(--bg-secondary);
+        color:var(--text-primary);
+        font-size:11px;
+        font-weight:700;
+        cursor:pointer;
+      }
+
+      .news-editor-toolbar button:hover {
+        background:var(--color-primary,#267a78);
+        color:#fff;
+      }
+
+      .news-rich-content {
+        min-height:260px;
+        padding:17px;
+        outline:none;
+        color:var(--text-primary);
+        font-size:13px;
+        line-height:1.8;
+        overflow-wrap:anywhere;
+      }
+
+      .news-rich-content:empty::before {
+        content:attr(data-placeholder);
+        color:var(--text-secondary);
+        opacity:.7;
+        pointer-events:none;
+      }
+
+      .news-rich-content img {
+        display:block;
+        max-width:100%;
+        height:auto;
+        margin:15px auto;
+        border-radius:10px;
+      }
+
+      .news-rich-content iframe {
+        display:block;
+        width:100%;
+        aspect-ratio:16/9;
+        min-height:200px;
+        margin:15px auto;
+        border:0;
+        border-radius:10px;
+      }
+
+      .news-rich-content blockquote {
+        margin:15px 0;
+        padding:12px 15px;
+        border-left:4px solid var(--color-primary,#267a78);
+        background:rgba(54,181,138,.08);
+      }
+
+      .news-rich-content a {
+        color:var(--color-primary,#267a78);
+        text-decoration:underline;
+      }
+
+      .news-editor-hint,
       .news-admin-note {
+        padding:9px 12px;
+        border-top:1px solid var(--border-color);
         color:var(--text-secondary);
         font-size:10px;
         line-height:1.7;
       }
 
+      .news-admin-list {
+        display:grid;
+        gap:8px;
+        margin-top:13px;
+      }
+
+      .news-admin-row-item {
+        display:flex;
+        align-items:center;
+        justify-content:space-between;
+        gap:10px;
+        padding:11px;
+        border:1px solid var(--border-color);
+        border-radius:11px;
+        background:var(--bg-primary);
+      }
+
+      .news-admin-row-item strong {
+        display:block;
+        color:var(--text-primary);
+        font-size:11px;
+        overflow-wrap:anywhere;
+      }
+
+      .news-admin-row-item small {
+        color:var(--text-secondary);
+        font-size:10px;
+      }
+
+      .news-admin-note {
+        border:1px dashed var(--border-color);
+        border-radius:9px;
+      }
+
+      .news-item.selected {
+        border-color:var(--color-primary,#36b58a);
+        box-shadow:0 0 0 2px rgba(54,181,138,.12);
+      }
+
       @media(max-width:520px) {
-        .news-admin-form .news-admin-row {
+        .news-admin-row {
           grid-template-columns:1fr;
+        }
+
+        .news-rich-content {
+          min-height:220px;
+          padding:13px;
+        }
+
+        .news-editor-toolbar {
+          gap:5px;
+        }
+
+        .news-editor-toolbar button {
+          min-width:32px;
+          padding:6px 8px;
+        }
+
+        .news-admin-row-item {
+          align-items:flex-start;
+          flex-direction:column;
         }
       }
     `;
 
     document.head.appendChild(style);
   }
+
+  /* =======================================================
+     9. PANEL ADMIN
+     ======================================================= */
 
   function renderAdminPanel() {
     if (!state.isAdmin || !elements.list) return;
@@ -677,8 +1158,8 @@
       <h3>Kelola Berita & Pengumuman</h3>
 
       <p>
-        Panel pengelolaan publikasi TARBIYAH.
-        Hak akses mengikuti role akun Anda.
+        Buat publikasi, perbarui isi berita, dan kelola status
+        penerbitan sesuai hak akses akun Anda.
       </p>
 
       <button
@@ -691,7 +1172,7 @@
 
       <div data-news-admin-form-host></div>
 
-      <div style="margin-top:12px">
+      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:13px">
         <button
           type="button"
           class="news-admin-button"
@@ -719,7 +1200,7 @@
   }
 
   /* =======================================================
-     DAFTAR SEMUA STATUS UNTUK ADMIN
+     10. MEMUAT SEMUA STATUS UNTUK ADMIN
      ======================================================= */
 
   async function loadAllForAdmin() {
@@ -731,7 +1212,7 @@
 
     host.innerHTML = `
       <div class="news-empty">
-        Memuat daftar draf, terbit, dan arsip…
+        Memuat draf, publikasi terbit, dan arsip…
       </div>
     `;
 
@@ -741,19 +1222,25 @@
         .select(`
           id,
           title,
+          slug,
+          excerpt,
+          content,
           category,
+          cover_url,
           status,
+          is_featured,
           published_at,
-          created_at
+          created_at,
+          updated_at
         `)
         .order("updated_at", { ascending: false })
-        .limit(200);
+        .limit(CONFIG.adminPageSize);
 
       if (error) throw error;
 
-      const rows = data || [];
+      state.adminArticles = data || [];
 
-      if (!rows.length) {
+      if (!state.adminArticles.length) {
         host.innerHTML = `
           <div class="news-empty">
             Belum ada data publikasi.
@@ -763,35 +1250,15 @@
       }
 
       host.innerHTML = `
-        <div style="display:grid;gap:8px;margin-top:12px">
-          ${rows.map(row => `
-            <div style="
-              display:flex;
-              align-items:center;
-              justify-content:space-between;
-              gap:10px;
-              padding:10px;
-              border:1px solid var(--border-color);
-              border-radius:10px;
-              background:var(--bg-primary)
-            ">
+        <div class="news-admin-list">
+          ${state.adminArticles.map(row => `
+            <div class="news-admin-row-item">
               <div style="min-width:0">
-                <strong style="
-                  display:block;
-                  color:var(--text-primary);
-                  font-size:11px;
-                  overflow-wrap:anywhere
-                ">
-                  ${escapeHTML(row.title)}
-                </strong>
-
-                <small style="
-                  color:var(--text-secondary);
-                  font-size:10px
-                ">
+                <strong>${escapeHTML(row.title)}</strong>
+                <small>
                   ${escapeHTML(categoryName(row.category))}
-                  ·
-                  ${escapeHTML(statusName(row.status))}
+                  · ${escapeHTML(statusName(row.status))}
+                  ${row.is_featured ? " · Unggulan" : ""}
                 </small>
               </div>
 
@@ -808,10 +1275,7 @@
       `;
 
     } catch (error) {
-      console.error(
-        "[TARBIYAH NEWS] Admin list:",
-        error
-      );
+      errorLog("Daftar admin:", error);
 
       host.innerHTML = `
         <div class="news-empty">
@@ -821,518 +1285,448 @@
     }
   }
 
-  
-/* =========================================================
-   RICH TEXT EDITOR — BERITA & PENGUMUMAN
-   Tidak menggunakan bucket Pembelajaran.
-   ========================================================= */
+  /* =======================================================
+     11. RICH TEXT EDITOR
+     ======================================================= */
 
-const NEWS_ALLOWED_TAGS = new Set([
-  "P", "BR", "H1", "H2", "H3",
-  "STRONG", "B", "EM", "I", "U",
-  "UL", "OL", "LI", "BLOCKQUOTE",
-  "A", "IMG", "IFRAME", "HR", "DIV"
-]);
+  function bindNewsEditor(form) {
+    const editor = $("[data-news-rich-content]", form);
+    const hidden = $('textarea[name="content"]', form);
+    const toolbar = $("[data-news-editor-toolbar]", form);
 
-function getNewsYouTubeEmbed(value) {
-  try {
-    const url = new URL(String(value || "").trim());
-    const host = url.hostname.toLowerCase().replace(/^www\./, "");
-    let id = null;
+    if (!editor || !hidden || !toolbar) return;
 
-    if (host === "youtu.be") {
-      id = url.pathname.split("/").filter(Boolean)[0] || null;
-    }
+    let savedRange = null;
 
-    if (["youtube.com", "m.youtube.com", "youtube-nocookie.com"].includes(host)) {
-      if (url.pathname === "/watch") {
-        id = url.searchParams.get("v");
-      } else if (/^\/(embed|shorts|live)\//.test(url.pathname)) {
-        id = url.pathname.split("/")[2];
+    function saveSelection() {
+      const selection = window.getSelection();
+
+      if (
+        selection &&
+        selection.rangeCount &&
+        editor.contains(selection.anchorNode)
+      ) {
+        savedRange = selection.getRangeAt(0).cloneRange();
       }
     }
 
-    if (!/^[A-Za-z0-9_-]{11}$/.test(id || "")) return null;
+    function restoreSelection() {
+      editor.focus();
 
-    return `https://www.youtube-nocookie.com/embed/${id}`;
-  } catch (_) {
-    return null;
-  }
-}
+      if (!savedRange) return;
 
-function sanitizeNewsHTML(html) {
-  const doc = new DOMParser().parseFromString(
-    String(html || ""),
-    "text/html"
-  );
+      try {
+        const selection = window.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(savedRange);
+      } catch (_) {
+        savedRange = null;
+      }
+    }
 
-  function cleanNode(parent) {
-    [...parent.childNodes].forEach(node => {
-      if (node.nodeType === Node.COMMENT_NODE) {
-        node.remove();
-        return;
+    function sync() {
+      hidden.value = sanitizeNewsHTML(editor.innerHTML);
+    }
+
+    function insertNode(node) {
+      restoreSelection();
+
+      const selection = window.getSelection();
+
+      if (savedRange) {
+        savedRange.deleteContents();
+        savedRange.insertNode(node);
+
+        const range = document.createRange();
+        range.setStartAfter(node);
+        range.collapse(true);
+
+        selection.removeAllRanges();
+        selection.addRange(range);
+        savedRange = range.cloneRange();
+      } else {
+        editor.appendChild(node);
       }
 
-      if (node.nodeType !== Node.ELEMENT_NODE) return;
+      sync();
+    }
 
-      if (node.tagName === "IFRAME") {
-        const safeURL = getNewsYouTubeEmbed(
-          node.getAttribute("src")
-        );
+    editor.innerHTML = sanitizeNewsHTML(editor.innerHTML);
+    sync();
 
-        if (!safeURL) {
-          node.remove();
+    editor.addEventListener("keyup", saveSelection);
+    editor.addEventListener("mouseup", saveSelection);
+
+    editor.addEventListener("input", () => {
+      saveSelection();
+      sync();
+    });
+
+    toolbar.addEventListener("mousedown", event => {
+      if (event.target.closest("button")) {
+        event.preventDefault();
+      }
+    });
+
+    toolbar.addEventListener("click", event => {
+      const button = event.target.closest("[data-news-command]");
+
+      if (!button) return;
+
+      const command = button.dataset.newsCommand;
+
+      saveSelection();
+      restoreSelection();
+
+      if (command === "link") {
+        const value = window.prompt("Masukkan URL tautan:");
+
+        if (!value) return;
+
+        const url = safeExternalURL(value, true);
+
+        if (!url) {
+          notify("URL tautan tidak valid.");
           return;
         }
 
-        const frame = doc.createElement("iframe");
-        frame.src = safeURL;
+        document.execCommand("createLink", false, url);
+
+      } else if (command === "image") {
+        const value = window.prompt(
+          "Masukkan URL gambar HTTPS:"
+        );
+
+        if (!value) return;
+
+        const url = safeExternalURL(value);
+
+        if (!url) {
+          notify("URL gambar harus menggunakan HTTP atau HTTPS.");
+          return;
+        }
+
+        const image = document.createElement("img");
+        image.src = url;
+        image.alt = "Gambar berita";
+        image.loading = "lazy";
+
+        insertNode(image);
+        return;
+
+      } else if (command === "youtube") {
+        const value = window.prompt(
+          "Tempel URL video YouTube:"
+        );
+
+        if (!value) return;
+
+        const embedURL = getYouTubeEmbedURL(value);
+
+        if (!embedURL) {
+          notify("URL video YouTube tidak valid.");
+          return;
+        }
+
+        const frame = document.createElement("iframe");
+        frame.src = embedURL;
         frame.title = "Video YouTube";
         frame.loading = "lazy";
         frame.referrerPolicy = "strict-origin-when-cross-origin";
-        frame.allow = "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share";
+        frame.allow =
+          "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share";
         frame.allowFullscreen = true;
         frame.setAttribute(
           "sandbox",
           "allow-scripts allow-same-origin allow-presentation allow-popups"
         );
 
-        node.replaceWith(frame);
+        insertNode(frame);
         return;
+
+      } else if (command === "separator") {
+        document.execCommand("insertHorizontalRule", false, null);
+
+      } else if (command === "heading") {
+        document.execCommand("formatBlock", false, "H2");
+
+      } else if (command === "subheading") {
+        document.execCommand("formatBlock", false, "H3");
+
+      } else if (command === "paragraph") {
+        document.execCommand("formatBlock", false, "P");
+
+      } else if (command === "quote") {
+        document.execCommand("formatBlock", false, "BLOCKQUOTE");
+
+      } else {
+        document.execCommand(command, false, null);
       }
 
-      if (!NEWS_ALLOWED_TAGS.has(node.tagName)) {
-        cleanNode(node);
+      sync();
+      saveSelection();
+    });
 
-        while (node.firstChild) {
-          node.parentNode.insertBefore(node.firstChild, node);
+    editor.addEventListener("paste", () => {
+      window.setTimeout(() => {
+        editor.innerHTML = sanitizeNewsHTML(editor.innerHTML);
+        sync();
+      }, 0);
+    });
+
+    form.addEventListener("submit", sync);
+  }
+
+  /* =======================================================
+     12. FORM EDITOR PUBLIKASI
+     ======================================================= */
+
+  function openEditor(id = null, existingData = null) {
+    if (!state.isAdmin) return;
+
+    const host = $("[data-news-admin-form-host]");
+
+    if (!host) return;
+
+    const article =
+      existingData ||
+      state.adminArticles.find(item => item.id === id) ||
+      state.articles.find(item => item.id === id) ||
+      null;
+
+    const form = document.createElement("form");
+
+    form.className = "news-admin-form";
+    form.dataset.newsEditor = "";
+    form.dataset.editId = article?.id || "";
+    form.dataset.originalSlug = article?.slug || "";
+    form.dataset.originalPublishedAt = article?.published_at || "";
+
+    form.innerHTML = `
+      <label>
+        Judul publikasi
+        <input
+          name="title"
+          type="text"
+          maxlength="180"
+          required
+          value="${escapeHTML(article?.title || "")}"
+          placeholder="Masukkan judul berita"
+        >
+      </label>
+
+      <label>
+        Ringkasan
+        <textarea
+          name="excerpt"
+          maxlength="500"
+          rows="2"
+          placeholder="Ringkasan singkat publikasi"
+        >${escapeHTML(article?.excerpt || "")}</textarea>
+      </label>
+
+      <label>
+        Isi berita / pengumuman
+
+        <div class="news-rich-editor">
+          <div class="news-editor-toolbar" data-news-editor-toolbar>
+            <button type="button" data-news-command="bold" title="Tebal"><strong>B</strong></button>
+            <button type="button" data-news-command="italic" title="Miring"><em>I</em></button>
+            <button type="button" data-news-command="underline" title="Garis bawah"><u>U</u></button>
+            <button type="button" data-news-command="heading" title="Judul bagian">H2</button>
+            <button type="button" data-news-command="subheading" title="Subjudul">H3</button>
+            <button type="button" data-news-command="paragraph" title="Paragraf">P</button>
+            <button type="button" data-news-command="insertUnorderedList" title="Bullet list">• List</button>
+            <button type="button" data-news-command="insertOrderedList" title="Numbered list">1. List</button>
+            <button type="button" data-news-command="quote" title="Kutipan">❝</button>
+            <button type="button" data-news-command="link" title="Tambah tautan">🔗</button>
+            <button type="button" data-news-command="image" title="Tambah gambar URL">🖼️</button>
+            <button type="button" data-news-command="youtube" title="Sematkan YouTube">▶ Video</button>
+            <button type="button" data-news-command="separator" title="Pemisah">—</button>
+          </div>
+
+          <div
+            class="news-rich-content"
+            data-news-rich-content
+            contenteditable="true"
+            role="textbox"
+            aria-multiline="true"
+            data-placeholder="Mulai menulis berita atau pengumuman..."
+          >${sanitizeNewsHTML(article?.content || "")}</div>
+
+          <textarea name="content" hidden required></textarea>
+
+          <div class="news-editor-hint">
+            Gunakan toolbar untuk memformat artikel, memasukkan tautan,
+            gambar melalui URL, dan video YouTube.
+          </div>
+        </div>
+      </label>
+
+      <div class="news-admin-row">
+        <label>
+          Kategori
+          <select name="category">
+            ${CONFIG.categories.map(category => `
+              <option
+                value="${escapeHTML(category)}"
+                ${
+                  normalize(article?.category || "Berita") === normalize(category)
+                    ? "selected"
+                    : ""
+                }
+              >
+                ${escapeHTML(category)}
+              </option>
+            `).join("")}
+          </select>
+        </label>
+
+        <label>
+          Status publikasi
+          <select name="status">
+            ${CONFIG.statuses.map(status => `
+              <option
+                value="${status}"
+                ${(article?.status || "draft") === status ? "selected" : ""}
+              >
+                ${escapeHTML(statusName(status))}
+              </option>
+            `).join("")}
+          </select>
+        </label>
+      </div>
+
+      <label>
+        URL gambar sampul
+        <input
+          name="cover_url"
+          type="url"
+          value="${escapeHTML(article?.cover_url || "")}"
+          placeholder="https://alamat-gambar..."
+        >
+      </label>
+
+      <label style="display:flex;align-items:center;gap:8px">
+        <input
+          name="is_featured"
+          type="checkbox"
+          style="width:auto;min-height:0"
+          ${article?.is_featured ? "checked" : ""}
+        >
+        Jadikan publikasi unggulan
+      </label>
+
+      <div class="news-admin-form-actions">
+        <button type="submit" class="news-admin-button primary">
+          ${article ? "Simpan perubahan" : "Simpan publikasi"}
+        </button>
+
+        <button
+          type="button"
+          class="news-admin-button"
+          data-news-cancel
+        >
+          Batal
+        </button>
+
+        ${
+          article && article.status !== "archived"
+            ? `
+              <button
+                type="button"
+                class="news-admin-button"
+                data-news-archive="${escapeHTML(article.id)}"
+              >
+                Arsipkan
+              </button>
+            `
+            : ""
         }
 
-        node.remove();
-        return;
-      }
-
-      [...node.attributes].forEach(attr => {
-        const name = attr.name.toLowerCase();
-
-        const allowed =
-          (node.tagName === "A" && ["href", "title"].includes(name)) ||
-          (node.tagName === "IMG" && ["src", "alt", "title"].includes(name));
-
-        if (!allowed) node.removeAttribute(attr.name);
-      });
-
-      if (node.tagName === "A") {
-        const href = node.getAttribute("href") || "";
-
-        try {
-          const url = new URL(href, window.location.origin);
-
-          if (!["http:", "https:", "mailto:"].includes(url.protocol)) {
-            node.removeAttribute("href");
-          } else {
-            node.setAttribute("target", "_blank");
-            node.setAttribute("rel", "noopener noreferrer");
-          }
-        } catch (_) {
-          node.removeAttribute("href");
+        ${
+          article && article.status === "archived"
+            ? `
+              <button
+                type="button"
+                class="news-admin-button"
+                data-news-publish="${escapeHTML(article.id)}"
+              >
+                Terbitkan kembali
+              </button>
+            `
+            : ""
         }
-      }
 
-      if (node.tagName === "IMG") {
-        const src = node.getAttribute("src") || "";
-
-        try {
-          const url = new URL(src, window.location.origin);
-
-          if (!["http:", "https:"].includes(url.protocol)) {
-            node.remove();
-            return;
-          }
-
-          node.setAttribute("loading", "lazy");
-          node.setAttribute("referrerpolicy", "no-referrer");
-        } catch (_) {
-          node.remove();
-          return;
+        ${
+          article && state.isSuperAdmin
+            ? `
+              <button
+                type="button"
+                class="news-admin-button danger"
+                data-news-delete="${escapeHTML(article.id)}"
+              >
+                Hapus permanen
+              </button>
+            `
+            : ""
         }
-      }
+      </div>
 
-      cleanNode(node);
+      <div class="news-admin-note">
+        Gambar dalam artikel dapat dimasukkan melalui URL HTTPS.
+        Upload langsung dari galeri perangkat belum diaktifkan karena
+        bucket dan policy Storage khusus berita belum diverifikasi.
+      </div>
+    `;
+
+    host.replaceChildren(form);
+
+    bindNewsEditor(form);
+
+    $('[name="title"]', form)?.focus();
+
+    form.scrollIntoView({
+      behavior: "smooth",
+      block: "nearest"
     });
   }
 
-  cleanNode(doc.body);
-  return doc.body.innerHTML;
-}
+  /* =======================================================
+     13. BUKA EDITOR DRAF / ARSIP / TERBIT
+     ======================================================= */
 
-function bindNewsEditor(form) {
-  const editor = $("[data-news-rich-content]", form);
-  const hidden = $('textarea[name="content"]', form);
-  const toolbar = $("[data-news-editor-toolbar]", form);
-
-  if (!editor || !hidden || !toolbar) return;
-
-  let savedRange = null;
-
-  function saveSelection() {
-    const selection = window.getSelection();
-
-    if (
-      selection &&
-      selection.rangeCount &&
-      editor.contains(selection.anchorNode)
-    ) {
-      savedRange = selection.getRangeAt(0).cloneRange();
-    }
-  }
-
-  function restoreSelection() {
-    editor.focus();
-
-    if (!savedRange) return;
+  async function openAdminEditor(id) {
+    if (!state.isAdmin) return;
 
     try {
-      const selection = window.getSelection();
-      selection.removeAllRanges();
-      selection.addRange(savedRange);
-    } catch (_) {
-      savedRange = null;
-    }
-  }
-
-  function sync() {
-    hidden.value = sanitizeNewsHTML(editor.innerHTML);
-  }
-
-  editor.innerHTML = sanitizeNewsHTML(editor.innerHTML);
-  sync();
-
-  editor.addEventListener("keyup", saveSelection);
-  editor.addEventListener("mouseup", saveSelection);
-
-  editor.addEventListener("input", () => {
-    saveSelection();
-    sync();
-  });
-
-  toolbar.addEventListener("mousedown", event => {
-    if (event.target.closest("button")) {
-      event.preventDefault();
-    }
-  });
-
-  toolbar.addEventListener("click", event => {
-    const button = event.target.closest("[data-news-command]");
-    if (!button) return;
-
-    const command = button.dataset.newsCommand;
-
-    saveSelection();
-    restoreSelection();
-
-    if (command === "link") {
-      const value = window.prompt("Masukkan URL tautan:");
-
-      if (!value) return;
-
-      try {
-        const url = new URL(value);
-
-        if (!["http:", "https:", "mailto:"].includes(url.protocol)) {
-          throw new Error("URL tidak diizinkan.");
-        }
-
-        document.execCommand("createLink", false, url.href);
-      } catch (error) {
-        notify(error.message || "URL tidak valid.");
-        return;
-      }
-    } else if (command === "image") {
-      const value = window.prompt(
-        "Masukkan URL gambar (https://...):"
+      const cached = state.adminArticles.find(
+        item => item.id === id
       );
 
-      if (!value) return;
-
-      try {
-        const url = new URL(value);
-
-        if (!["http:", "https:"].includes(url.protocol)) {
-          throw new Error("URL gambar harus menggunakan HTTP atau HTTPS.");
-        }
-
-        const image = document.createElement("img");
-        image.src = url.href;
-        image.alt = "Gambar berita";
-        image.loading = "lazy";
-
-        insertNewsNode(image);
-      } catch (error) {
-        notify(error.message || "URL gambar tidak valid.");
-        return;
-      }
-    } else if (command === "youtube") {
-      const value = window.prompt(
-        "Tempel URL video YouTube:"
-      );
-
-      if (!value) return;
-
-      const embedURL = getNewsYouTubeEmbed(value);
-
-      if (!embedURL) {
-        notify("URL video YouTube tidak valid.");
+      if (cached) {
+        openEditor(id, cached);
         return;
       }
 
-      const frame = document.createElement("iframe");
-      frame.src = embedURL;
-      frame.title = "Video YouTube";
-      frame.loading = "lazy";
-      frame.referrerPolicy = "strict-origin-when-cross-origin";
-      frame.allow = "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share";
-      frame.allowFullscreen = true;
-      frame.setAttribute(
-        "sandbox",
-        "allow-scripts allow-same-origin allow-presentation allow-popups"
-      );
+      const { data, error } = await state.supabase
+        .from(CONFIG.table)
+        .select("*")
+        .eq("id", id)
+        .single();
 
-      insertNewsNode(frame);
-    } else if (command === "separator") {
-      document.execCommand("insertHorizontalRule", false, null);
-    } else if (command === "heading") {
-      document.execCommand("formatBlock", false, "H2");
-    } else if (command === "subheading") {
-      document.execCommand("formatBlock", false, "H3");
-    } else if (command === "paragraph") {
-      document.execCommand("formatBlock", false, "P");
-    } else if (command === "quote") {
-      document.execCommand("formatBlock", false, "BLOCKQUOTE");
-    } else {
-      document.execCommand(command, false, null);
+      if (error) throw error;
+
+      openEditor(id, data);
+
+    } catch (error) {
+      errorLog("Buka editor:", error);
+      notify(error.message || "Data publikasi tidak dapat dibuka.");
     }
-
-    sync();
-    saveSelection();
-  });
-
-  function insertNewsNode(node) {
-    restoreSelection();
-
-    const selection = window.getSelection();
-
-    if (savedRange) {
-      savedRange.deleteContents();
-      savedRange.insertNode(node);
-
-      const range = document.createRange();
-      range.setStartAfter(node);
-      range.collapse(true);
-
-      selection.removeAllRanges();
-      selection.addRange(range);
-      savedRange = range.cloneRange();
-    } else {
-      editor.appendChild(node);
-    }
-
-    sync();
   }
-
-  editor.addEventListener("paste", () => {
-    setTimeout(() => {
-      editor.innerHTML = sanitizeNewsHTML(editor.innerHTML);
-      sync();
-    }, 0);
-  });
-
-  form.addEventListener("submit", sync);
-}
-
-
-/* =========================================================
-   FORM EDITOR BERITA
-   ========================================================= */
-
-function openEditor(id = null, existingData = null) {
-  if (!state.isAdmin) return;
-
-  const host = $("[data-news-admin-form-host]");
-  if (!host) return;
-
-  const article =
-    existingData ||
-    state.articles.find(item => item.id === id) ||
-    null;
-
-  const form = document.createElement("form");
-
-  form.className = "news-admin-form";
-  form.dataset.newsEditor = "";
-  form.dataset.editId = article?.id || "";
-
-  form.innerHTML = `
-    <label>
-      Judul publikasi
-      <input
-        name="title"
-        type="text"
-        maxlength="180"
-        required
-        value="${escapeHTML(article?.title || "")}"
-        placeholder="Masukkan judul berita"
-      >
-    </label>
-
-    <label>
-      Ringkasan
-      <input
-        name="excerpt"
-        type="text"
-        maxlength="500"
-        value="${escapeHTML(article?.excerpt || "")}"
-        placeholder="Ringkasan singkat publikasi"
-      >
-    </label>
-
-    <label>
-      Isi berita / pengumuman
-      <div class="news-rich-editor">
-        <div class="news-editor-toolbar" data-news-editor-toolbar>
-          <button type="button" data-news-command="bold"><strong>B</strong></button>
-          <button type="button" data-news-command="italic"><em>I</em></button>
-          <button type="button" data-news-command="underline"><u>U</u></button>
-          <button type="button" data-news-command="heading">H2</button>
-          <button type="button" data-news-command="subheading">H3</button>
-          <button type="button" data-news-command="paragraph">P</button>
-          <button type="button" data-news-command="insertUnorderedList">• List</button>
-          <button type="button" data-news-command="insertOrderedList">1. List</button>
-          <button type="button" data-news-command="quote">❝</button>
-          <button type="button" data-news-command="link">🔗</button>
-          <button type="button" data-news-command="image">🖼️</button>
-          <button type="button" data-news-command="youtube">▶ Video</button>
-          <button type="button" data-news-command="separator">—</button>
-        </div>
-
-        <div
-          class="news-rich-content"
-          data-news-rich-content
-          contenteditable="true"
-          role="textbox"
-          aria-multiline="true"
-          data-placeholder="Mulai menulis berita atau pengumuman..."
-        >${article?.content || ""}</div>
-
-        <textarea name="content" hidden required></textarea>
-
-        <div class="news-editor-hint">
-          Gunakan toolbar untuk memformat artikel, memasukkan tautan,
-          gambar dari URL, atau video YouTube.
-        </div>
-      </div>
-    </label>
-
-    <div class="news-admin-row">
-      <label>
-        Kategori
-        <select name="category">
-          ${CONFIG.categories.map(category => `
-            <option
-              value="${escapeHTML(category)}"
-              ${normalize(article?.category || "Berita") === normalize(category) ? "selected" : ""}
-            >
-              ${escapeHTML(category)}
-            </option>
-          `).join("")}
-        </select>
-      </label>
-
-      <label>
-        Status publikasi
-        <select name="status">
-          ${CONFIG.statuses.map(status => `
-            <option
-              value="${status}"
-              ${(article?.status || "draft") === status ? "selected" : ""}
-            >
-              ${escapeHTML(statusName(status))}
-            </option>
-          `).join("")}
-        </select>
-      </label>
-    </div>
-
-    <label>
-      URL gambar sampul
-      <input
-        name="cover_url"
-        type="url"
-        value="${escapeHTML(article?.cover_url || "")}"
-        placeholder="https://alamat-gambar..."
-      >
-    </label>
-
-    <label style="display:flex;align-items:center;gap:8px">
-      <input
-        name="is_featured"
-        type="checkbox"
-        style="width:auto"
-        ${article?.is_featured ? "checked" : ""}
-      >
-      Jadikan publikasi unggulan
-    </label>
-
-    <div class="news-admin-form-actions">
-      <button type="submit" class="news-admin-button primary">
-        ${article ? "Simpan perubahan" : "Simpan publikasi"}
-      </button>
-
-      <button type="button" class="news-admin-button" data-news-cancel>
-        Batal
-      </button>
-
-      ${
-        article ? `
-          <button
-            type="button"
-            class="news-admin-button"
-            data-news-archive="${escapeHTML(article.id)}"
-          >Arsipkan</button>
-        ` : ""
-      }
-
-      ${
-        article && state.isSuperAdmin ? `
-          <button
-            type="button"
-            class="news-admin-button"
-            data-news-delete="${escapeHTML(article.id)}"
-          >Hapus permanen</button>
-        ` : ""
-      }
-    </div>
-
-    <div class="news-admin-note">
-      Upload gambar langsung dari galeri belum diaktifkan.
-      Bucket dan policy Storage berita harus disiapkan terlebih dahulu.
-    </div>
-  `;
-
-  host.replaceChildren(form);
-  bindNewsEditor(form);
-
-  form.querySelector('[name="title"]')?.focus();
-
-  form.scrollIntoView({
-    behavior:"smooth",
-    block:"nearest"
-  });
-}
-
 
   /* =======================================================
-     SIMPAN PUBLIKASI
+     14. SIMPAN PUBLIKASI
      ======================================================= */
 
   async function saveEditor(form) {
@@ -1346,7 +1740,7 @@ function openEditor(id = null, existingData = null) {
     const formData = new FormData(form);
 
     const title = clean(formData.get("title"));
-    const content = clean(formData.get("content"));
+    const content = sanitizeNewsHTML(formData.get("content"));
 
     const category = categoryName(
       formData.get("category")
@@ -1358,34 +1752,22 @@ function openEditor(id = null, existingData = null) {
       ? formData.get("status")
       : "draft";
 
-    if (!title || !content) {
+    const excerpt = clean(formData.get("excerpt"));
+    const coverURL = clean(formData.get("cover_url"));
+
+    if (!title || !plainTextFromHTML(content)) {
       notify("Judul dan isi publikasi wajib diisi.");
       return;
     }
 
+    if (coverURL && !safeExternalURL(coverURL)) {
+      notify("URL gambar sampul harus menggunakan HTTP atau HTTPS.");
+      return;
+    }
+
     const existingId = form.dataset.editId || null;
-
-    // Data edit tidak boleh bergantung pada daftar publikasi
-   // karena draf dan arsip tidak ada di state.articles.
-    const existing = null;
-
-    const now = new Date().toISOString();
-
-    const payload = {
-      title,
-      slug: uniqueSlug(title, existingId),
-      excerpt: clean(formData.get("excerpt")) || null,
-      content: sanitizeNewsHTML(formData.get("content")),
-      category,
-      cover_url: clean(formData.get("cover_url")) || null,
-      status,
-      is_featured: formData.get("is_featured") === "on",
-      published_at:
-    status === "published"
-    ? (existing?.published_at || now)
-    : null,
-      updated_by: state.user.id
-    };
+    const originalPublishedAt =
+      form.dataset.originalPublishedAt || null;
 
     state.saving = true;
 
@@ -1397,6 +1779,28 @@ function openEditor(id = null, existingData = null) {
     }
 
     try {
+      const slug = await createUniqueSlug(title, existingId);
+      const now = new Date().toISOString();
+
+      let publishedAt = originalPublishedAt;
+
+      if (status === "published" && !publishedAt) {
+        publishedAt = now;
+      }
+
+      const payload = {
+        title,
+        slug,
+        excerpt: excerpt || null,
+        content,
+        category,
+        cover_url: coverURL || null,
+        status,
+        is_featured: formData.get("is_featured") === "on",
+        published_at: publishedAt,
+        updated_by: state.user.id
+      };
+
       let result;
 
       if (existingId) {
@@ -1422,15 +1826,13 @@ function openEditor(id = null, existingData = null) {
 
       $("[data-news-admin-form-host]")?.replaceChildren();
 
-      await loadNews();
-
-      await loadAllForAdmin();
+      await Promise.all([
+        loadNews(),
+        loadAllForAdmin()
+      ]);
 
     } catch (error) {
-      console.error(
-        "[TARBIYAH NEWS] Save error:",
-        error
-      );
+      errorLog("Simpan publikasi:", error);
 
       notify(
         error.message ||
@@ -1442,12 +1844,15 @@ function openEditor(id = null, existingData = null) {
 
       if (submit) {
         submit.disabled = false;
+        submit.textContent = existingId
+          ? "Simpan perubahan"
+          : "Simpan publikasi";
       }
     }
   }
 
   /* =======================================================
-     PERUBAHAN STATUS
+     15. PERUBAHAN STATUS PUBLIKASI
      ======================================================= */
 
   async function updateStatus(id, status) {
@@ -1458,16 +1863,23 @@ function openEditor(id = null, existingData = null) {
     state.saving = true;
 
     try {
+      const cached =
+        state.adminArticles.find(item => item.id === id) ||
+        state.articles.find(item => item.id === id);
+
+      const payload = {
+        status,
+        updated_by: state.user.id
+      };
+
+      // Jangan menghapus tanggal terbit ketika mengarsipkan.
+      if (status === "published" && !cached?.published_at) {
+        payload.published_at = new Date().toISOString();
+      }
+
       const { error } = await state.supabase
         .from(CONFIG.table)
-        .update({
-          status,
-          updated_by: state.user.id,
-          published_at:
-            status === "published"
-              ? new Date().toISOString()
-              : null
-        })
+        .update(payload)
         .eq("id", id);
 
       if (error) throw error;
@@ -1478,14 +1890,13 @@ function openEditor(id = null, existingData = null) {
 
       $("[data-news-admin-form-host]")?.replaceChildren();
 
-      await loadNews();
-      await loadAllForAdmin();
+      await Promise.all([
+        loadNews(),
+        loadAllForAdmin()
+      ]);
 
     } catch (error) {
-      console.error(
-        "[TARBIYAH NEWS] Status error:",
-        error
-      );
+      errorLog("Ubah status:", error);
 
       notify(
         error.message ||
@@ -1498,8 +1909,7 @@ function openEditor(id = null, existingData = null) {
   }
 
   /* =======================================================
-     HAPUS PUBLIKASI
-     Khusus Super Admin
+     16. HAPUS PUBLIKASI — SUPER ADMIN SAJA
      ======================================================= */
 
   async function deleteArticle(id) {
@@ -1533,14 +1943,13 @@ function openEditor(id = null, existingData = null) {
 
       $("[data-news-admin-form-host]")?.replaceChildren();
 
-      await loadNews();
-      await loadAllForAdmin();
+      await Promise.all([
+        loadNews(),
+        loadAllForAdmin()
+      ]);
 
     } catch (error) {
-      console.error(
-        "[TARBIYAH NEWS] Delete error:",
-        error
-      );
+      errorLog("Hapus publikasi:", error);
 
       notify(
         error.message ||
@@ -1553,7 +1962,7 @@ function openEditor(id = null, existingData = null) {
   }
 
   /* =======================================================
-     EVENT LISTENERS
+     17. EVENT LISTENERS
      ======================================================= */
 
   function bindEvents() {
@@ -1579,62 +1988,75 @@ function openEditor(id = null, existingData = null) {
       });
     });
 
-    document.addEventListener("tarbiyah:news-filter-change", event => {
-      const category = event.detail?.category;
+    document.addEventListener(
+      "tarbiyah:news-filter-change",
+      event => {
+        const category = event.detail?.category;
 
-      if (category !== undefined) {
-        synchronizeCategory(category);
+        if (category !== undefined) {
+          synchronizeCategory(category);
+        }
+
+        if (event.detail?.query !== undefined &&
+            elements.search &&
+            elements.search.value !== event.detail.query) {
+          elements.search.value = event.detail.query;
+        }
+
+        renderList();
       }
-
-      renderList();
-    });
+    );
 
     document.addEventListener("click", event => {
-      const openButton = event.target.closest("[data-news-open]");
+      const target = event.target;
+
+      if (!(target instanceof Element)) return;
+
+      const openButton = target.closest("[data-news-open]");
 
       if (openButton) {
         renderDetail(openButton.dataset.newsOpen);
         return;
       }
 
-      const editButton = event.target.closest("[data-news-edit]");
+      const editButton = target.closest("[data-news-edit]");
 
       if (editButton) {
-        openEditor(editButton.dataset.newsEdit);
+        openAdminEditor(editButton.dataset.newsEdit);
         return;
       }
 
       const adminEditButton =
-        event.target.closest("[data-news-admin-edit]");
+        target.closest("[data-news-admin-edit]");
 
       if (adminEditButton) {
         openAdminEditor(adminEditButton.dataset.newsAdminEdit);
         return;
       }
 
-      if (event.target.closest("[data-news-create]")) {
+      if (target.closest("[data-news-create]")) {
         openEditor();
         return;
       }
 
-      if (event.target.closest("[data-news-refresh]")) {
+      if (target.closest("[data-news-refresh]")) {
         loadNews();
         loadAllForAdmin();
         return;
       }
 
-      if (event.target.closest("[data-news-manage-all]")) {
+      if (target.closest("[data-news-manage-all]")) {
         loadAllForAdmin();
         return;
       }
 
-      if (event.target.closest("[data-news-cancel]")) {
+      if (target.closest("[data-news-cancel]")) {
         $("[data-news-admin-form-host]")?.replaceChildren();
         return;
       }
 
       const archiveButton =
-        event.target.closest("[data-news-archive]");
+        target.closest("[data-news-archive]");
 
       if (archiveButton) {
         updateStatus(
@@ -1644,8 +2066,19 @@ function openEditor(id = null, existingData = null) {
         return;
       }
 
+      const publishButton =
+        target.closest("[data-news-publish]");
+
+      if (publishButton) {
+        updateStatus(
+          publishButton.dataset.newsPublish,
+          "published"
+        );
+        return;
+      }
+
       const deleteButton =
-        event.target.closest("[data-news-delete]");
+        target.closest("[data-news-delete]");
 
       if (deleteButton) {
         deleteArticle(deleteButton.dataset.newsDelete);
@@ -1653,49 +2086,19 @@ function openEditor(id = null, existingData = null) {
     });
 
     document.addEventListener("submit", event => {
-      const form = event.target.closest("[data-news-editor]");
+      const target = event.target;
 
-      if (!form) return;
+      if (!(target instanceof HTMLFormElement)) return;
+
+      if (!target.matches("[data-news-editor]")) return;
 
       event.preventDefault();
-
-      saveEditor(form);
+      saveEditor(target);
     });
   }
 
   /* =======================================================
-     EDITOR ADMIN UNTUK DRAF / ARSIP
-     ======================================================= */
-
-  async function openAdminEditor(id) {
-    if (!state.isAdmin) return;
-
-    try {
-      const { data, error } = await state.supabase
-        .from(CONFIG.table)
-        .select("*")
-        .eq("id", id)
-        .single();
-
-      if (error) throw error;
-
-      openEditor(id, data);
-
-    } catch (error) {
-      console.error(
-        "[TARBIYAH NEWS] Open editor:",
-        error
-      );
-
-      notify(
-        error.message ||
-        "Data publikasi tidak dapat dibuka."
-      );
-    }
-  }
-
-  /* =======================================================
-     INISIALISASI
+     18. INISIALISASI MODUL
      ======================================================= */
 
   async function init() {
@@ -1716,10 +2119,7 @@ function openEditor(id = null, existingData = null) {
         "Objek window.tarbiyahSupabase tidak ditemukan. Periksa js/supabase-client.js."
       );
 
-      console.error(
-        "[TARBIYAH NEWS] Supabase client tidak ditemukan."
-      );
-
+      errorLog("Supabase client tidak ditemukan.");
       return;
     }
 
@@ -1728,10 +2128,15 @@ function openEditor(id = null, existingData = null) {
     try {
       await checkAccess();
     } catch (error) {
-      console.error(
-        "[TARBIYAH NEWS] Access check:",
-        error
+      errorLog("Pemeriksaan akses:", error);
+
+      showListMessage(
+        "Pemeriksaan akun gagal",
+        error.message ||
+          "Tidak dapat memeriksa sesi dan hak akses akun."
       );
+
+      return;
     }
 
     if (state.isAdmin) {
@@ -1741,7 +2146,11 @@ function openEditor(id = null, existingData = null) {
     await loadNews();
 
     window.TARBIYAH_NEWS = {
+      version: "2.0.0",
+
       reload: loadNews,
+
+      reloadAdmin: loadAllForAdmin,
 
       getItems() {
         return [...state.articles];
@@ -1760,7 +2169,7 @@ function openEditor(id = null, existingData = null) {
       }
     };
 
-    console.info("[TARBIYAH NEWS] Modul siap.", {
+    log("Modul siap.", {
       user: state.user?.id || null,
       roles: state.roleNames,
       isAdmin: state.isAdmin,
