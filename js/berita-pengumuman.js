@@ -821,172 +821,515 @@
     }
   }
 
-  /* =======================================================
-     FORM EDITOR
-     ======================================================= */
+  
+/* =========================================================
+   RICH TEXT EDITOR — BERITA & PENGUMUMAN
+   Tidak menggunakan bucket Pembelajaran.
+   ========================================================= */
 
-  function openEditor(id = null, existingData = null) {
-    if (!state.isAdmin) return;
+const NEWS_ALLOWED_TAGS = new Set([
+  "P", "BR", "H1", "H2", "H3",
+  "STRONG", "B", "EM", "I", "U",
+  "UL", "OL", "LI", "BLOCKQUOTE",
+  "A", "IMG", "IFRAME", "HR", "DIV"
+]);
 
-    const host = $("[data-news-admin-form-host]");
+function getNewsYouTubeEmbed(value) {
+  try {
+    const url = new URL(String(value || "").trim());
+    const host = url.hostname.toLowerCase().replace(/^www\./, "");
+    let id = null;
 
-    if (!host) return;
+    if (host === "youtu.be") {
+      id = url.pathname.split("/").filter(Boolean)[0] || null;
+    }
 
-    const article =
-      existingData ||
-      state.articles.find(item => item.id === id) ||
-      null;
+    if (["youtube.com", "m.youtube.com", "youtube-nocookie.com"].includes(host)) {
+      if (url.pathname === "/watch") {
+        id = url.searchParams.get("v");
+      } else if (/^\/(embed|shorts|live)\//.test(url.pathname)) {
+        id = url.pathname.split("/")[2];
+      }
+    }
 
-    const form = document.createElement("form");
+    if (!/^[A-Za-z0-9_-]{11}$/.test(id || "")) return null;
 
-    form.className = "news-admin-form";
-    form.dataset.newsEditor = "";
-    form.dataset.editId = article?.id || "";
+    return `https://www.youtube-nocookie.com/embed/${id}`;
+  } catch (_) {
+    return null;
+  }
+}
 
-    form.innerHTML = `
-      <label>
-        Judul publikasi
-        <input
-          name="title"
-          type="text"
-          maxlength="180"
-          required
-          value="${escapeHTML(article?.title || "")}"
-          placeholder="Masukkan judul berita"
-        >
-      </label>
+function sanitizeNewsHTML(html) {
+  const doc = new DOMParser().parseFromString(
+    String(html || ""),
+    "text/html"
+  );
 
-      <label>
-        Ringkasan
-        <input
-          name="excerpt"
-          type="text"
-          maxlength="500"
-          value="${escapeHTML(article?.excerpt || "")}"
-          placeholder="Ringkasan singkat publikasi"
-        >
-      </label>
+  function cleanNode(parent) {
+    [...parent.childNodes].forEach(node => {
+      if (node.nodeType === Node.COMMENT_NODE) {
+        node.remove();
+        return;
+      }
 
-      <label>
-        Isi berita / pengumuman
-        <textarea
-          name="content"
-          required
-          placeholder="Tuliskan isi publikasi secara lengkap"
-        >${escapeHTML(article?.content || "")}</textarea>
-      </label>
+      if (node.nodeType !== Node.ELEMENT_NODE) return;
 
-      <div class="news-admin-row">
-        <label>
-          Kategori
-          <select name="category">
-            ${CONFIG.categories.map(category => `
-              <option
-                value="${escapeHTML(category)}"
-                ${normalize(article?.category || "Berita") === normalize(category) ? "selected" : ""}
-              >
-                ${escapeHTML(category)}
-              </option>
-            `).join("")}
-          </select>
-        </label>
+      if (node.tagName === "IFRAME") {
+        const safeURL = getNewsYouTubeEmbed(
+          node.getAttribute("src")
+        );
 
-        <label>
-          Status publikasi
-          <select name="status">
-            ${CONFIG.statuses.map(status => `
-              <option
-                value="${status}"
-                ${(article?.status || "draft") === status ? "selected" : ""}
-              >
-                ${escapeHTML(statusName(status))}
-              </option>
-            `).join("")}
-          </select>
-        </label>
-      </div>
-
-      <label>
-        URL gambar sampul
-        <input
-          name="cover_url"
-          type="url"
-          value="${escapeHTML(article?.cover_url || "")}"
-          placeholder="https://alamat-gambar..."
-        >
-      </label>
-
-      <label style="display:flex;align-items:center;gap:8px">
-        <input
-          name="is_featured"
-          type="checkbox"
-          style="width:auto"
-          ${article?.is_featured ? "checked" : ""}
-        >
-        Jadikan publikasi unggulan
-      </label>
-
-      <div class="news-admin-form-actions">
-        <button
-          type="submit"
-          class="news-admin-button primary"
-        >
-          ${article ? "Simpan perubahan" : "Simpan publikasi"}
-        </button>
-
-        <button
-          type="button"
-          class="news-admin-button"
-          data-news-cancel
-        >
-          Batal
-        </button>
-
-        ${
-          article
-            ? `
-              <button
-                type="button"
-                class="news-admin-button"
-                data-news-archive="${escapeHTML(article.id)}"
-              >
-                Arsipkan
-              </button>
-            `
-            : ""
+        if (!safeURL) {
+          node.remove();
+          return;
         }
 
-        ${
-          article && state.isSuperAdmin
-            ? `
-              <button
-                type="button"
-                class="news-admin-button"
-                data-news-delete="${escapeHTML(article.id)}"
-              >
-                Hapus permanen
-              </button>
-            `
-            : ""
+        const frame = doc.createElement("iframe");
+        frame.src = safeURL;
+        frame.title = "Video YouTube";
+        frame.loading = "lazy";
+        frame.referrerPolicy = "strict-origin-when-cross-origin";
+        frame.allow = "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share";
+        frame.allowFullscreen = true;
+        frame.setAttribute(
+          "sandbox",
+          "allow-scripts allow-same-origin allow-presentation allow-popups"
+        );
+
+        node.replaceWith(frame);
+        return;
+      }
+
+      if (!NEWS_ALLOWED_TAGS.has(node.tagName)) {
+        cleanNode(node);
+
+        while (node.firstChild) {
+          node.parentNode.insertBefore(node.firstChild, node);
         }
-      </div>
 
-      <div class="news-admin-note">
-        Unggah gambar langsung belum diaktifkan karena nama
-        bucket dan policy Storage belum diverifikasi.
-        Gunakan URL gambar yang sudah tersedia untuk sementara.
-      </div>
-    `;
+        node.remove();
+        return;
+      }
 
-    host.replaceChildren(form);
+      [...node.attributes].forEach(attr => {
+        const name = attr.name.toLowerCase();
 
-    form.querySelector('[name="title"]')?.focus();
+        const allowed =
+          (node.tagName === "A" && ["href", "title"].includes(name)) ||
+          (node.tagName === "IMG" && ["src", "alt", "title"].includes(name));
 
-    form.scrollIntoView({
-      behavior: "smooth",
-      block: "nearest"
+        if (!allowed) node.removeAttribute(attr.name);
+      });
+
+      if (node.tagName === "A") {
+        const href = node.getAttribute("href") || "";
+
+        try {
+          const url = new URL(href, window.location.origin);
+
+          if (!["http:", "https:", "mailto:"].includes(url.protocol)) {
+            node.removeAttribute("href");
+          } else {
+            node.setAttribute("target", "_blank");
+            node.setAttribute("rel", "noopener noreferrer");
+          }
+        } catch (_) {
+          node.removeAttribute("href");
+        }
+      }
+
+      if (node.tagName === "IMG") {
+        const src = node.getAttribute("src") || "";
+
+        try {
+          const url = new URL(src, window.location.origin);
+
+          if (!["http:", "https:"].includes(url.protocol)) {
+            node.remove();
+            return;
+          }
+
+          node.setAttribute("loading", "lazy");
+          node.setAttribute("referrerpolicy", "no-referrer");
+        } catch (_) {
+          node.remove();
+          return;
+        }
+      }
+
+      cleanNode(node);
     });
   }
+
+  cleanNode(doc.body);
+  return doc.body.innerHTML;
+}
+
+function bindNewsEditor(form) {
+  const editor = $("[data-news-rich-content]", form);
+  const hidden = $('textarea[name="content"]', form);
+  const toolbar = $("[data-news-editor-toolbar]", form);
+
+  if (!editor || !hidden || !toolbar) return;
+
+  let savedRange = null;
+
+  function saveSelection() {
+    const selection = window.getSelection();
+
+    if (
+      selection &&
+      selection.rangeCount &&
+      editor.contains(selection.anchorNode)
+    ) {
+      savedRange = selection.getRangeAt(0).cloneRange();
+    }
+  }
+
+  function restoreSelection() {
+    editor.focus();
+
+    if (!savedRange) return;
+
+    try {
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(savedRange);
+    } catch (_) {
+      savedRange = null;
+    }
+  }
+
+  function sync() {
+    hidden.value = sanitizeNewsHTML(editor.innerHTML);
+  }
+
+  editor.innerHTML = sanitizeNewsHTML(editor.innerHTML);
+  sync();
+
+  editor.addEventListener("keyup", saveSelection);
+  editor.addEventListener("mouseup", saveSelection);
+
+  editor.addEventListener("input", () => {
+    saveSelection();
+    sync();
+  });
+
+  toolbar.addEventListener("mousedown", event => {
+    if (event.target.closest("button")) {
+      event.preventDefault();
+    }
+  });
+
+  toolbar.addEventListener("click", event => {
+    const button = event.target.closest("[data-news-command]");
+    if (!button) return;
+
+    const command = button.dataset.newsCommand;
+
+    saveSelection();
+    restoreSelection();
+
+    if (command === "link") {
+      const value = window.prompt("Masukkan URL tautan:");
+
+      if (!value) return;
+
+      try {
+        const url = new URL(value);
+
+        if (!["http:", "https:", "mailto:"].includes(url.protocol)) {
+          throw new Error("URL tidak diizinkan.");
+        }
+
+        document.execCommand("createLink", false, url.href);
+      } catch (error) {
+        notify(error.message || "URL tidak valid.");
+        return;
+      }
+    } else if (command === "image") {
+      const value = window.prompt(
+        "Masukkan URL gambar (https://...):"
+      );
+
+      if (!value) return;
+
+      try {
+        const url = new URL(value);
+
+        if (!["http:", "https:"].includes(url.protocol)) {
+          throw new Error("URL gambar harus menggunakan HTTP atau HTTPS.");
+        }
+
+        const image = document.createElement("img");
+        image.src = url.href;
+        image.alt = "Gambar berita";
+        image.loading = "lazy";
+
+        insertNewsNode(image);
+      } catch (error) {
+        notify(error.message || "URL gambar tidak valid.");
+        return;
+      }
+    } else if (command === "youtube") {
+      const value = window.prompt(
+        "Tempel URL video YouTube:"
+      );
+
+      if (!value) return;
+
+      const embedURL = getNewsYouTubeEmbed(value);
+
+      if (!embedURL) {
+        notify("URL video YouTube tidak valid.");
+        return;
+      }
+
+      const frame = document.createElement("iframe");
+      frame.src = embedURL;
+      frame.title = "Video YouTube";
+      frame.loading = "lazy";
+      frame.referrerPolicy = "strict-origin-when-cross-origin";
+      frame.allow = "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share";
+      frame.allowFullscreen = true;
+      frame.setAttribute(
+        "sandbox",
+        "allow-scripts allow-same-origin allow-presentation allow-popups"
+      );
+
+      insertNewsNode(frame);
+    } else if (command === "separator") {
+      document.execCommand("insertHorizontalRule", false, null);
+    } else if (command === "heading") {
+      document.execCommand("formatBlock", false, "H2");
+    } else if (command === "subheading") {
+      document.execCommand("formatBlock", false, "H3");
+    } else if (command === "paragraph") {
+      document.execCommand("formatBlock", false, "P");
+    } else if (command === "quote") {
+      document.execCommand("formatBlock", false, "BLOCKQUOTE");
+    } else {
+      document.execCommand(command, false, null);
+    }
+
+    sync();
+    saveSelection();
+  });
+
+  function insertNewsNode(node) {
+    restoreSelection();
+
+    const selection = window.getSelection();
+
+    if (savedRange) {
+      savedRange.deleteContents();
+      savedRange.insertNode(node);
+
+      const range = document.createRange();
+      range.setStartAfter(node);
+      range.collapse(true);
+
+      selection.removeAllRanges();
+      selection.addRange(range);
+      savedRange = range.cloneRange();
+    } else {
+      editor.appendChild(node);
+    }
+
+    sync();
+  }
+
+  editor.addEventListener("paste", () => {
+    setTimeout(() => {
+      editor.innerHTML = sanitizeNewsHTML(editor.innerHTML);
+      sync();
+    }, 0);
+  });
+
+  form.addEventListener("submit", sync);
+}
+
+
+/* =========================================================
+   FORM EDITOR BERITA
+   ========================================================= */
+
+function openEditor(id = null, existingData = null) {
+  if (!state.isAdmin) return;
+
+  const host = $("[data-news-admin-form-host]");
+  if (!host) return;
+
+  const article =
+    existingData ||
+    state.articles.find(item => item.id === id) ||
+    null;
+
+  const form = document.createElement("form");
+
+  form.className = "news-admin-form";
+  form.dataset.newsEditor = "";
+  form.dataset.editId = article?.id || "";
+
+  form.innerHTML = `
+    <label>
+      Judul publikasi
+      <input
+        name="title"
+        type="text"
+        maxlength="180"
+        required
+        value="${escapeHTML(article?.title || "")}"
+        placeholder="Masukkan judul berita"
+      >
+    </label>
+
+    <label>
+      Ringkasan
+      <input
+        name="excerpt"
+        type="text"
+        maxlength="500"
+        value="${escapeHTML(article?.excerpt || "")}"
+        placeholder="Ringkasan singkat publikasi"
+      >
+    </label>
+
+    <label>
+      Isi berita / pengumuman
+      <div class="news-rich-editor">
+        <div class="news-editor-toolbar" data-news-editor-toolbar>
+          <button type="button" data-news-command="bold"><strong>B</strong></button>
+          <button type="button" data-news-command="italic"><em>I</em></button>
+          <button type="button" data-news-command="underline"><u>U</u></button>
+          <button type="button" data-news-command="heading">H2</button>
+          <button type="button" data-news-command="subheading">H3</button>
+          <button type="button" data-news-command="paragraph">P</button>
+          <button type="button" data-news-command="insertUnorderedList">• List</button>
+          <button type="button" data-news-command="insertOrderedList">1. List</button>
+          <button type="button" data-news-command="quote">❝</button>
+          <button type="button" data-news-command="link">🔗</button>
+          <button type="button" data-news-command="image">🖼️</button>
+          <button type="button" data-news-command="youtube">▶ Video</button>
+          <button type="button" data-news-command="separator">—</button>
+        </div>
+
+        <div
+          class="news-rich-content"
+          data-news-rich-content
+          contenteditable="true"
+          role="textbox"
+          aria-multiline="true"
+          data-placeholder="Mulai menulis berita atau pengumuman..."
+        >${article?.content || ""}</div>
+
+        <textarea name="content" hidden required></textarea>
+
+        <div class="news-editor-hint">
+          Gunakan toolbar untuk memformat artikel, memasukkan tautan,
+          gambar dari URL, atau video YouTube.
+        </div>
+      </div>
+    </label>
+
+    <div class="news-admin-row">
+      <label>
+        Kategori
+        <select name="category">
+          ${CONFIG.categories.map(category => `
+            <option
+              value="${escapeHTML(category)}"
+              ${normalize(article?.category || "Berita") === normalize(category) ? "selected" : ""}
+            >
+              ${escapeHTML(category)}
+            </option>
+          `).join("")}
+        </select>
+      </label>
+
+      <label>
+        Status publikasi
+        <select name="status">
+          ${CONFIG.statuses.map(status => `
+            <option
+              value="${status}"
+              ${(article?.status || "draft") === status ? "selected" : ""}
+            >
+              ${escapeHTML(statusName(status))}
+            </option>
+          `).join("")}
+        </select>
+      </label>
+    </div>
+
+    <label>
+      URL gambar sampul
+      <input
+        name="cover_url"
+        type="url"
+        value="${escapeHTML(article?.cover_url || "")}"
+        placeholder="https://alamat-gambar..."
+      >
+    </label>
+
+    <label style="display:flex;align-items:center;gap:8px">
+      <input
+        name="is_featured"
+        type="checkbox"
+        style="width:auto"
+        ${article?.is_featured ? "checked" : ""}
+      >
+      Jadikan publikasi unggulan
+    </label>
+
+    <div class="news-admin-form-actions">
+      <button type="submit" class="news-admin-button primary">
+        ${article ? "Simpan perubahan" : "Simpan publikasi"}
+      </button>
+
+      <button type="button" class="news-admin-button" data-news-cancel>
+        Batal
+      </button>
+
+      ${
+        article ? `
+          <button
+            type="button"
+            class="news-admin-button"
+            data-news-archive="${escapeHTML(article.id)}"
+          >Arsipkan</button>
+        ` : ""
+      }
+
+      ${
+        article && state.isSuperAdmin ? `
+          <button
+            type="button"
+            class="news-admin-button"
+            data-news-delete="${escapeHTML(article.id)}"
+          >Hapus permanen</button>
+        ` : ""
+      }
+    </div>
+
+    <div class="news-admin-note">
+      Upload gambar langsung dari galeri belum diaktifkan.
+      Bucket dan policy Storage berita harus disiapkan terlebih dahulu.
+    </div>
+  `;
+
+  host.replaceChildren(form);
+  bindNewsEditor(form);
+
+  form.querySelector('[name="title"]')?.focus();
+
+  form.scrollIntoView({
+    behavior:"smooth",
+    block:"nearest"
+  });
+}
+
 
   /* =======================================================
      SIMPAN PUBLIKASI
@@ -1022,10 +1365,9 @@
 
     const existingId = form.dataset.editId || null;
 
-    const existing =
-      existingId
-        ? state.articles.find(item => item.id === existingId)
-        : null;
+    // Data edit tidak boleh bergantung pada daftar publikasi
+   // karena draf dan arsip tidak ada di state.articles.
+    const existing = null;
 
     const now = new Date().toISOString();
 
@@ -1033,15 +1375,15 @@
       title,
       slug: uniqueSlug(title, existingId),
       excerpt: clean(formData.get("excerpt")) || null,
-      content,
+      content: sanitizeNewsHTML(formData.get("content")),
       category,
       cover_url: clean(formData.get("cover_url")) || null,
       status,
       is_featured: formData.get("is_featured") === "on",
       published_at:
-        status === "published"
-          ? (existing?.published_at || now)
-          : (existing?.published_at || null),
+    status === "published"
+    ? (existing?.published_at || now)
+    : null,
       updated_by: state.user.id
     };
 
