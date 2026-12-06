@@ -22,6 +22,67 @@
 <label class="gallery-field gallery-field-wide">Pilih foto/video<input id="galleryFiles" type="file" accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime" multiple required><small>Format: JPG, PNG, WEBP, GIF, MP4, WEBM, MOV. File baru disimpan di bucket private gallery-media.</small></label>
 <label class="gallery-check"><input id="galleryFeatured" type="checkbox"> Tandai sebagai media unggulan</label><div id="galleryUploadPreview" class="gallery-upload-preview" aria-live="polite"></div>
 <div class="gallery-form-actions"><button class="gallery-primary-btn" id="galleryUploadButton" type="submit">＋ Unggah Media Baru</button><button class="gallery-secondary-btn" id="galleryRefresh" type="button">↻ Muat Ulang</button></div><p id="galleryFormMessage" class="gallery-form-message" role="status" aria-live="polite"></p></form>
+
+<!-- INTEGRASI MEDIA DARI MODUL TARBIYAH -->
+<section id="gallerySourcePanel" class="gallery-source-panel">
+  <div class="gallery-source-heading">
+    <div>
+      <span class="gallery-eyebrow">Integrasi antar modul</span>
+      <h3>Ambil dari Modul TARBIYAH</h3>
+      <p>
+        Pilih foto atau video yang sudah tersimpan pada modul
+        Pembelajaran maupun Berita &amp; Pengumuman untuk ditampilkan
+        kembali di Galeri tanpa menggandakan file aslinya.
+      </p>
+    </div>
+    <span id="gallerySourceCount" class="gallery-count">0 media</span>
+  </div>
+
+  <div class="gallery-source-tabs">
+    <button
+      type="button"
+      data-gallery-source="learning"
+      class="active">
+      📚 Pembelajaran
+    </button>
+
+    <button
+      type="button"
+      data-gallery-source="news">
+      📰 Berita &amp; Pengumuman
+    </button>
+  </div>
+
+  <div id="gallerySourceGrid" class="gallery-source-grid">
+    <div class="gallery-state">
+      Memuat media dari modul TARBIYAH…
+    </div>
+  </div>
+
+  <div class="gallery-source-actions">
+    <button
+      type="button"
+      id="gallerySourceAdd"
+      class="gallery-primary-btn">
+      ＋ Tambahkan pilihan ke Galeri
+    </button>
+
+    <button
+      type="button"
+      id="gallerySourceRefresh"
+      class="gallery-secondary-btn">
+      ↻ Muat Ulang Media
+    </button>
+  </div>
+
+  <small class="gallery-source-note">
+    Media yang ditambahkan menggunakan referensi file sumber.
+    Menghapus metadata dari Galeri tidak menghapus file asli
+    pada modul Pembelajaran atau Berita.
+  </small>
+</section>
+<!-- AKHIR INTEGRASI MEDIA -->
+
 <section id="gallerySourcePanel" class="gallery-source-panel" aria-label="Ambil media dari modul lain"><div class="gallery-source-heading"><div><span class="gallery-eyebrow">Integrasi media</span><h3>Ambil dari Modul TARBIYAH</h3><p>Media tetap berada di bucket asal. Galeri hanya menyimpan referensi, tanpa upload atau duplikasi file.</p></div><span id="gallerySourceCount" class="gallery-count">Pilih sumber media</span></div>
 <div class="gallery-source-tabs"><button type="button" class="active" data-gallery-source="learning">📚 Pembelajaran</button><button type="button" data-gallery-source="news">📰 Berita &amp; Pengumuman</button></div>
 <div id="gallerySourceGrid" class="gallery-source-grid"><div class="gallery-state">Memuat media sumber…</div></div>
