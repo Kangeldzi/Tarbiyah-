@@ -1,143 +1,35 @@
 <!DOCTYPE html>
 <html lang="id" data-theme="dark">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#102a22">
-  <meta name="description" content="Galeri foto dan video dokumentasi TARBIYAH.">
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#102a22"><meta name="description" content="Galeri foto dan video dokumentasi TARBIYAH.">
   <title>Galeri Foto & Video — TARBIYAH</title>
-  <link rel="manifest" href="./manifest.json">
-  <link rel="icon" href="./assets/icons/icon-192.png">
-  <link rel="stylesheet" href="./css/variables.css">
-  <link rel="stylesheet" href="./css/global.css">
-  <link rel="stylesheet" href="./css/theme.css">
-  <link rel="stylesheet" href="./css/brand-logo.css">
-  <link rel="stylesheet" href="./css/module.css">
-  <link rel="stylesheet" href="./css/module-shell.css">
-  <link rel="stylesheet" href="./css/page-navigation.css">
-  <link rel="stylesheet" href="./css/galeri-foto-video.css">
+  <link rel="manifest" href="./manifest.json"><link rel="icon" href="./assets/icons/icon-192.png">
+  <link rel="stylesheet" href="./css/variables.css"><link rel="stylesheet" href="./css/global.css"><link rel="stylesheet" href="./css/theme.css"><link rel="stylesheet" href="./css/brand-logo.css"><link rel="stylesheet" href="./css/module.css"><link rel="stylesheet" href="./css/module-shell.css"><link rel="stylesheet" href="./css/page-navigation.css"><link rel="stylesheet" href="./css/galeri-foto-video.css">
 </head>
-<body class="auth-pending">
-  <div class="app-shell">
-    <header class="app-header">
-      <div class="gallery-brand">
-        <a href="./dashboard.html" class="gallery-logo" aria-label="Kembali ke Dashboard">
-          <img src="./assets/icons/icon-192.png" alt="Logo TARBIYAH">
-        </a>
-        <div><strong>TARBIYAH</strong><span>Galeri Foto &amp; Video</span></div>
-      </div>
-      <div class="gallery-header-actions">
-        <button type="button" id="btnTheme" class="gallery-icon-btn" aria-label="Ubah tema" title="Ubah tema">◐</button>
-        <a href="./notifikasi.html" class="gallery-icon-btn" aria-label="Notifikasi">♧</a>
-      </div>
-    </header>
-
-    <main class="gallery-main">
-      <div class="gallery-back">
-        <a href="./dashboard.html" class="tarbiyah-page-nav__button">
-          <span aria-hidden="true">←</span><span>Kembali ke Dashboard</span>
-        </a>
-      </div>
-
-      <section class="gallery-hero">
-        <div>
-          <span class="gallery-eyebrow">Dokumentasi komunitas</span>
-          <h1>Momen berharga <em>TARBIYAH.</em></h1>
-          <p>Jelajahi dokumentasi kegiatan, kajian, dan kebersamaan dalam satu galeri.</p>
-        </div>
-        <div class="gallery-hero-mark" aria-hidden="true">▧</div>
-      </section>
-
-      <section class="gallery-toolbar" aria-label="Pencarian dan filter galeri">
-        <label class="gallery-search">
-          <span aria-hidden="true">⌕</span>
-          <input type="search" id="gallerySearch" placeholder="Cari judul atau deskripsi..." autocomplete="off">
-        </label>
-        <select id="galleryCategory" aria-label="Filter kategori">
-          <option value="">Semua kategori</option>
-          <option>Kegiatan</option><option>Kajian</option><option>Dokumentasi</option>
-          <option>Pengumuman</option><option>Lainnya</option>
-        </select>
-        <select id="galleryType" aria-label="Filter jenis media">
-          <option value="">Semua media</option><option value="photo">Foto</option><option value="video">Video</option>
-        </select>
-      </section>
-
-      <div class="gallery-heading">
-        <div><span class="gallery-eyebrow">Arsip visual</span><h2>Galeri komunitas</h2></div>
-        <span id="galleryCount" class="gallery-count">Memuat galeri…</span>
-      </div>
-
-      <section id="galleryAdmin" class="gallery-admin" hidden>
-        <div class="gallery-admin-head">
-          <div><span class="gallery-eyebrow">Panel pengelola</span><h2>Kelola Galeri</h2>
-            <p>Unggah beberapa file sekaligus, atur kategori, status publikasi, dan media unggulan.</p>
-          </div>
-          <span id="galleryRole" class="gallery-role">Admin</span>
-        </div>
-        <form id="galleryUploadForm" class="gallery-form">
-          <label class="gallery-field gallery-field-wide">Judul media
-            <input id="galleryTitle" type="text" maxlength="180" placeholder="Contoh: Kajian Ahad Pagi" required>
-          </label>
-          <label class="gallery-field">Kategori
-            <select id="galleryUploadCategory" required>
-              <option value="Kegiatan">Kegiatan</option><option value="Kajian">Kajian</option>
-              <option value="Dokumentasi">Dokumentasi</option><option value="Pengumuman">Pengumuman</option>
-              <option value="Lainnya">Lainnya</option>
-            </select>
-          </label>
-          <label class="gallery-field">Status awal
-            <select id="galleryUploadStatus">
-              <option value="draft">Simpan sebagai draf</option><option value="published">Terbitkan</option>
-            </select>
-          </label>
-          <label class="gallery-field gallery-field-wide">Deskripsi
-            <textarea id="galleryDescription" rows="3" maxlength="3000" placeholder="Tambahkan keterangan dokumentasi (opsional)"></textarea>
-          </label>
-          <label class="gallery-field gallery-field-wide">Pilih foto/video
-            <input id="galleryFiles" type="file" accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime" multiple required>
-            <small>Format: JPG, PNG, WEBP, GIF, MP4, WEBM, MOV. File akan disimpan pada bucket private gallery-media.</small>
-          </label>
-          <label class="gallery-check"><input id="galleryFeatured" type="checkbox"> Tandai sebagai media unggulan</label>
-          <div id="galleryUploadPreview" class="gallery-upload-preview" aria-live="polite"></div>
-          <div class="gallery-form-actions">
-            <button class="gallery-primary-btn" id="galleryUploadButton" type="submit">＋ Unggah Media</button>
-            <button class="gallery-secondary-btn" id="galleryRefresh" type="button">↻ Muat Ulang</button>
-          </div>
-          <p id="galleryFormMessage" class="gallery-form-message" role="status" aria-live="polite"></p>
-        </form>
-      </section>
-
-      <nav id="galleryAdminFilters" class="gallery-status-tabs" aria-label="Filter status pengelolaan" hidden>
-        <button type="button" data-gallery-status="published" class="active">Terbit</button>
-        <button type="button" data-gallery-status="draft">Draf</button>
-        <button type="button" data-gallery-status="archived">Arsip</button>
-        <button type="button" data-gallery-status="all">Semua</button>
-      </nav>
-
-      <section id="galleryGrid" class="gallery-grid" aria-live="polite">
-        <div class="gallery-state">Menghubungkan ke Galeri TARBIYAH…</div>
-      </section>
-      <footer class="gallery-footer">© <span id="galleryYear"></span> TARBIYAH — Pembelajaran Muslim</footer>
-    </main>
-  </div>
-
-  <div id="galleryLightbox" class="gallery-lightbox" hidden role="dialog" aria-modal="true" aria-label="Pratinjau media">
-    <button type="button" class="gallery-lightbox-close" id="galleryLightboxClose" aria-label="Tutup pratinjau">×</button>
-    <div id="galleryLightboxContent" class="gallery-lightbox-content"></div>
-    <div id="galleryLightboxCaption" class="gallery-lightbox-caption"></div>
-  </div>
-  <div id="galleryToast" class="gallery-toast" role="status" aria-live="polite"></div>
-
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="./js/config.js"></script>
-  <script src="./js/supabase-client.js"></script>
-  <script src="./js/auth.js"></script>
-  <script src="./js/auth-guard.js"></script>
-  <script src="./js/tarbiyah-theme.js"></script>
-  <script src="./js/module.js"></script>
-  <script src="./js/module-shell.js"></script>
-  <script src="./js/pwa.js"></script>
-  <script src="./js/galeri-foto-video.js"></script>
-</body>
-</html>
+<body class="auth-pending"><div class="app-shell">
+<header class="app-header"><div class="gallery-brand"><a href="./dashboard.html" class="gallery-logo" aria-label="Kembali ke Dashboard"><img src="./assets/icons/icon-192.png" alt="Logo TARBIYAH"></a><div><strong>TARBIYAH</strong><span>Galeri Foto &amp; Video</span></div></div><div class="gallery-header-actions"><button type="button" id="btnTheme" class="gallery-icon-btn" aria-label="Ubah tema" title="Ubah tema">◐</button><a href="./notifikasi.html" class="gallery-icon-btn" aria-label="Notifikasi">♧</a></div></header>
+<main class="gallery-main"><div class="gallery-back"><a href="./dashboard.html" class="tarbiyah-page-nav__button"><span aria-hidden="true">←</span><span>Kembali ke Dashboard</span></a></div>
+<section class="gallery-hero"><div><span class="gallery-eyebrow">Dokumentasi komunitas</span><h1>Momen berharga <em>TARBIYAH.</em></h1><p>Jelajahi dokumentasi kegiatan, kajian, dan kebersamaan dalam satu galeri.</p></div><div class="gallery-hero-mark" aria-hidden="true">▧</div></section>
+<section class="gallery-toolbar" aria-label="Pencarian dan filter galeri"><label class="gallery-search"><span aria-hidden="true">⌕</span><input type="search" id="gallerySearch" placeholder="Cari judul atau deskripsi..." autocomplete="off"></label><select id="galleryCategory" aria-label="Filter kategori"><option value="">Semua kategori</option><option>Kegiatan</option><option>Kajian</option><option>Dokumentasi</option><option>Pengumuman</option><option>Lainnya</option></select><select id="galleryType" aria-label="Filter jenis media"><option value="">Semua media</option><option value="photo">Foto</option><option value="video">Video</option></select></section>
+<div class="gallery-heading"><div><span class="gallery-eyebrow">Arsip visual</span><h2>Galeri komunitas</h2></div><span id="galleryCount" class="gallery-count">Memuat galeri…</span></div>
+<section id="galleryAdmin" class="gallery-admin" hidden><div class="gallery-admin-head"><div><span class="gallery-eyebrow">Panel pengelola</span><h2>Kelola Galeri</h2><p>Unggah media baru atau ambil media yang sudah tersimpan pada Pembelajaran dan Berita.</p></div><span id="galleryRole" class="gallery-role">Admin</span></div>
+<form id="galleryUploadForm" class="gallery-form"><div class="gallery-form-section-title">Upload media baru</div>
+<label class="gallery-field gallery-field-wide">Judul media<input id="galleryTitle" type="text" maxlength="180" placeholder="Contoh: Kajian Ahad Pagi" required></label>
+<label class="gallery-field">Kategori<select id="galleryUploadCategory" required><option value="Kegiatan">Kegiatan</option><option value="Kajian">Kajian</option><option value="Dokumentasi">Dokumentasi</option><option value="Pengumuman">Pengumuman</option><option value="Lainnya">Lainnya</option></select></label>
+<label class="gallery-field">Status awal<select id="galleryUploadStatus"><option value="draft">Simpan sebagai draf</option><option value="published">Terbitkan</option></select></label>
+<label class="gallery-field gallery-field-wide">Deskripsi<textarea id="galleryDescription" rows="3" maxlength="3000" placeholder="Tambahkan keterangan dokumentasi (opsional)"></textarea></label>
+<label class="gallery-field gallery-field-wide">Pilih foto/video<input id="galleryFiles" type="file" accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime" multiple required><small>Format: JPG, PNG, WEBP, GIF, MP4, WEBM, MOV. File baru disimpan di bucket private gallery-media.</small></label>
+<label class="gallery-check"><input id="galleryFeatured" type="checkbox"> Tandai sebagai media unggulan</label><div id="galleryUploadPreview" class="gallery-upload-preview" aria-live="polite"></div>
+<div class="gallery-form-actions"><button class="gallery-primary-btn" id="galleryUploadButton" type="submit">＋ Unggah Media Baru</button><button class="gallery-secondary-btn" id="galleryRefresh" type="button">↻ Muat Ulang</button></div><p id="galleryFormMessage" class="gallery-form-message" role="status" aria-live="polite"></p></form>
+<section id="gallerySourcePanel" class="gallery-source-panel" aria-label="Ambil media dari modul lain"><div class="gallery-source-heading"><div><span class="gallery-eyebrow">Integrasi media</span><h3>Ambil dari Modul TARBIYAH</h3><p>Media tetap berada di bucket asal. Galeri hanya menyimpan referensi, tanpa upload atau duplikasi file.</p></div><span id="gallerySourceCount" class="gallery-count">Pilih sumber media</span></div>
+<div class="gallery-source-tabs"><button type="button" class="active" data-gallery-source="learning">📚 Pembelajaran</button><button type="button" data-gallery-source="news">📰 Berita &amp; Pengumuman</button></div>
+<div id="gallerySourceGrid" class="gallery-source-grid"><div class="gallery-state">Memuat media sumber…</div></div>
+<div class="gallery-source-actions"><button type="button" class="gallery-primary-btn" id="gallerySourceAdd">＋ Tambahkan pilihan ke Galeri</button><button type="button" class="gallery-secondary-btn" id="gallerySourceRefresh">↻ Muat ulang sumber</button></div>
+<p class="gallery-source-note">Catatan: menghapus item dari Galeri tidak menghapus materi, berita, maupun file Storage aslinya.</p></section>
+</section>
+<nav id="galleryAdminFilters" class="gallery-status-tabs" aria-label="Filter status pengelolaan" hidden><button type="button" data-gallery-status="published" class="active">Terbit</button><button type="button" data-gallery-status="draft">Draf</button><button type="button" data-gallery-status="archived">Arsip</button><button type="button" data-gallery-status="all">Semua</button></nav>
+<section id="galleryGrid" class="gallery-grid" aria-live="polite"><div class="gallery-state">Menghubungkan ke Galeri TARBIYAH…</div></section><footer class="gallery-footer">© <span id="galleryYear"></span> TARBIYAH — Pembelajaran Muslim</footer></main></div>
+<div id="galleryLightbox" class="gallery-lightbox" hidden role="dialog" aria-modal="true" aria-label="Pratinjau media"><button type="button" class="gallery-lightbox-close" id="galleryLightboxClose" aria-label="Tutup pratinjau">×</button><div id="galleryLightboxContent" class="gallery-lightbox-content"></div><div id="galleryLightboxCaption" class="gallery-lightbox-caption"></div></div><div id="galleryToast" class="gallery-toast" role="status" aria-live="polite"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="./js/config.js"></script><script src="./js/supabase-client.js"></script><script src="./js/auth.js"></script><script src="./js/auth-guard.js"></script><script src="./js/tarbiyah-theme.js"></script><script src="./js/module.js"></script><script src="./js/module-shell.js"></script><script src="./js/pwa.js"></script><script src="./js/galeri-foto-video.js"></script>
+</body></html>
