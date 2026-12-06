@@ -745,81 +745,220 @@
       return data;
     }
 
-    async function loadHistorical(client, memberId) {
-      const { data: meetings, error: meetingsError } = await client
-        .from("historical_meetings")
-        .select("*")
-        .order("meeting_number", { ascending: true });
-      if (meetingsError) throw meetingsError;
-      const meetingRows = meetings || [];
-      if (!meetingRows.length) return [];
+    
+async function loadHistorical(client, memberId) {
+  // =====================================================
+  // 1. AMBIL KEHADIRAN PERTEMUAN
+  //    Tetap terpisah dari partisipasi materi.
+  // =====================================================
+  const {
+    data: meetingAttendance,
+    error: meetingAttendanceError
+  } = await client
+    .from("historical_meeting_attendance")
+    .select("*")
+    .eq("member_id", memberId)
+    .order("created_at", { ascending: false });
 
-      const meetingIds = uniqueIds(meetingRows.map(item => item.id));
+  if (meetingAttendanceError) throw meetingAttendanceError;
 
-      const { data: attendance, error: attendanceError } = await client
-        .from("historical_meeting_attendance")
-        .select("*")
-        .eq("member_id", memberId)
-        .in("meeting_id", meetingIds);
-      if (attendanceError) throw attendanceError;
+  // =====================================================
+  // 2. AMBIL PARTISIPASI TOPIK/MATERI ANGGOTA
+  //    Tidak bergantung pada kehadiran pertemuan.
+  // =====================================================
+  const {
+    data: topicParticipation,
+    error: topicParticipationError
+  } = await client
+    .from("historical_topic_participation")
+    .select("*")
+    .eq("member_id", memberId)
+    .order("created_at", { ascending: false });
 
-      const attendanceMap = new Map();
-      (attendance || []).forEach(row => { attendanceMap.set(row.meeting_id, row); });
+  if (topicParticipationError) throw topicParticipationError;
 
-      const { data: topics, error: topicsError } = await client
-        .from("historical_topics")
-        .select("*")
-        .in("meeting_id", meetingIds)
-        .order("sort_order", { ascending: true });
-      if (topicsError) throw topicsError;
+  const meetingRows = meetingAttendance || [];
+  const participationRows = topicParticipation || [];
 
-      const topicRows = topics || [];
-      const topicIds = uniqueIds(topicRows.map(item => item.id));
+  // Gabungkan ID pertemuan dari kedua sumber.
+  const meetingIds = uniqueIds([
+    ...meetingRows.map(row => row.meeting_id),
+    ...participationRows.map(row => row.meeting_id)
+  ]);
 
-      let topicAttendance = [];
-      if (topicIds.length) {
-        const { data, error } = await client
-          .from("historical_topic_attendance")
-          .select("*")
-          .eq("member_id", memberId)
-          .in("topic_id", topicIds);
-        if (error) throw error;
-        topicAttendance = data || [];
-      }
+  if (!meetingIds.length) return [];
 
-      const topicAttendanceMap = new Map();
-      topicAttendance.forEach(row => { topicAttendanceMap.set(row.topic_id, row); });
+  // =====================================================
+  // 3. AMBIL DATA PERTEMUAN
+  // =====================================================
+  const {
+    data: meetings,
+    error: meetingsError
+  } = await client
+    .from("historical_meetings")
+    .select("*")
+    .in("id", meetingIds);
 
-      const topicsByMeeting = new Map();
-      topicRows.forEach(topic => {
-        if (!topicsByMeeting.has(topic.meeting_id)) topicsByMeeting.set(topic.meeting_id, []);
-        const attendanceRow = topicAttendanceMap.get(topic.id);
-        topicsByMeeting.get(topic.meeting_id).push({
-          id: topic.id,
-          title: topic.title || "Topik tanpa judul",
-          status: attendanceRow ? normalizeStatus(attendanceRow.attendance_status) : "unknown",
-          note: attendanceRow?.attendance_note || ""
-        });
-      });
+  if (meetingsError) throw meetingsError;
 
-      return meetingRows.map(meeting => {
-        const attendanceRow = attendanceMap.get(meeting.id);
-        return {
-          id: `historical-${meeting.id}`,
-          source: "historical",
-          sourceLabel: "Arsip Historis",
-          title: meeting.title || "Pertemuan Historis",
-          meetingNumber: meeting.meeting_number,
-          date: meeting.meeting_date || null,
-          location: meeting.location_name || "",
-          description: meeting.description || "",
-          status: attendanceRow ? normalizeStatus(attendanceRow.attendance_status) : "unknown",
-          note: attendanceRow?.attendance_note || "",
-          topics: topicsByMeeting.get(meeting.id) || [],
-          createdAt: attendanceRow?.created_at || null
-        };
-      });
+  const meetingMap = new Map(
+    (meetings || []).map(item => [item.id, item])
+  );
+
+  // =====================================================
+  // 4. AMBIL RELASI PERTEMUAN DAN TOPIK
+  // =====================================================
+  const {
+    data: meetingTopics,
+    error: meetingTopicsError
+  } = await client
+    .from("historical_meeting_topics")
+    .select("id, meeting_id, topic_id, sort_order")
+    .in("meeting_id", meetingIds)
+    .order("sort_order", { ascending: true });
+
+  if (meetingTopicsError) throw meetingTopicsError;
+
+  const relationRows = meetingTopics || [];
+  const topicIds = uniqueIds(
+    relationRows.map(row => row.topic_id)
+  );
+
+  // =====================================================
+  // 5. AMBIL JUDUL DARI KATALOG TOPIK
+  // =====================================================
+  let catalogRows = [];
+
+  if (topicIds.length) {
+    const {
+      data,
+      error: catalogError
+    } = await client
+      .from("tarbiyah_topic_catalog")
+      .select("id, title, description, is_active, sort_order")
+      .in("id", topicIds);
+
+    if (catalogError) throw catalogError;
+
+    catalogRows = data || [];
+  }
+
+  const catalogMap = new Map(
+    catalogRows.map(item => [item.id, item])
+  );
+
+  // =====================================================
+  // 6. INDEKS KEHADIRAN PERTEMUAN
+  // =====================================================
+  const meetingAttendanceMap = new Map();
+
+  meetingRows.forEach(row => {
+    if (!meetingAttendanceMap.has(row.meeting_id)) {
+      meetingAttendanceMap.set(row.meeting_id, row);
     }
+  });
+
+  // =====================================================
+  // 7. INDEKS PARTISIPASI TOPIK
+  //    Kunci gabungan meeting_id + topic_id.
+  // =====================================================
+  const participationMap = new Map();
+
+  participationRows.forEach(row => {
+    const key = `${row.meeting_id}:${row.topic_id}`;
+    participationMap.set(key, row);
+  });
+
+  // =====================================================
+  // 8. KELOMPOKKAN TOPIK BERDASARKAN PERTEMUAN
+  // =====================================================
+  const topicsByMeeting = new Map();
+
+  relationRows.forEach(relation => {
+    const catalog = catalogMap.get(relation.topic_id);
+
+    if (!catalog) {
+      console.warn(
+        "[TARBIYAH KEHADIRAN] Topik katalog tidak ditemukan:",
+        relation.topic_id
+      );
+      return;
+    }
+
+    if (!topicsByMeeting.has(relation.meeting_id)) {
+      topicsByMeeting.set(relation.meeting_id, []);
+    }
+
+    const key = `${relation.meeting_id}:${relation.topic_id}`;
+    const participation = participationMap.get(key);
+
+    topicsByMeeting.get(relation.meeting_id).push({
+      id: relation.topic_id,
+      title: catalog.title || "Topik tanpa judul",
+      status: participation
+        ? normalizeStatus(participation.attendance_status)
+        : "unknown",
+      note: participation?.attendance_note || ""
+    });
+  });
+
+  // =====================================================
+  // 9. BENTUK RIWAYAT PERTEMUAN
+  //    Pertemuan dengan partisipasi materi tetap muncul
+  //    walaupun tidak memiliki catatan hadir pertemuan.
+  // =====================================================
+  return meetingIds.map(meetingId => {
+    const meeting = meetingMap.get(meetingId) || {};
+    const meetingRecord = meetingAttendanceMap.get(meetingId);
+    const relatedParticipation = participationRows.filter(
+      row => row.meeting_id === meetingId
+    );
+
+    const latestTopicRecord = relatedParticipation.reduce(
+      (latest, row) => {
+        if (!latest) return row;
+
+        return new Date(row.created_at || 0) >
+          new Date(latest.created_at || 0)
+          ? row
+          : latest;
+      },
+      null
+    );
+
+    const createdAt =
+      meetingRecord?.created_at ||
+      latestTopicRecord?.created_at ||
+      null;
+
+    return {
+      id: `historical-${meetingId}`,
+      source: "historical",
+      sourceLabel: "Arsip Historis",
+
+      title: meeting.title || "Pertemuan Historis",
+      meetingNumber: meeting.meeting_number ?? null,
+      date: meeting.meeting_date || null,
+      location: meeting.location_name || "",
+      description: meeting.description || "",
+
+      // Status pertemuan hanya berasal dari
+      // historical_meeting_attendance.
+      status: meetingRecord
+        ? normalizeStatus(meetingRecord.attendance_status)
+        : "unknown",
+
+      note: meetingRecord?.attendance_note || "",
+
+      // Status topik hanya berasal dari
+      // historical_topic_participation.
+      topics: topicsByMeeting.get(meetingId) || [],
+
+      createdAt
+    };
+  });
+}
+
 
     async function loadLatest(client, memberId) {
       const { data: agendas, error: agendaError } = await client
