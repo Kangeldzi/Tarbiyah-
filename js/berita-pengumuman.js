@@ -1,7 +1,8 @@
+
 /* =========================================================
    TARBIYAH — BERITA & PENGUMUMAN
    File: js/berita-pengumuman.js
-   Version: 3.0.1
+   Version: 3.0.3
 
    Backend:
    - public.news_articles
@@ -23,7 +24,7 @@
 (() => {
   "use strict";
 
-  if (window.TARBIYAH_NEWS?.version === "3.0.1") return;
+  if (window.TARBIYAH_NEWS?.version === "3.0.3") return;
 
   const CONFIG = {
     table: "news_articles",
@@ -332,85 +333,6 @@
     return data.path || path;
   }
 
-  
-  // Membuat gambar thumbnail dari frame video menggunakan Canvas.
-  async function createVideoThumbnail(file) {
-    const objectURL = URL.createObjectURL(file);
-    const video = document.createElement("video");
-
-    video.muted = true;
-    video.playsInline = true;
-    video.preload = "metadata";
-    video.src = objectURL;
-
-    try {
-      await new Promise((resolve, reject) => {
-        video.onloadedmetadata = resolve;
-        video.onerror = () => reject(
-          new Error("Video tidak dapat dibaca untuk membuat thumbnail.")
-        );
-      });
-
-      const duration = Number(video.duration);
-      if (!Number.isFinite(duration) || duration <= 0) {
-        throw new Error("Durasi video tidak valid.");
-      }
-
-      const targetTime = Math.min(1, duration * 0.1);
-
-      await new Promise((resolve, reject) => {
-        video.onseeked = resolve;
-        video.onerror = () => reject(
-          new Error("Frame video tidak dapat dibaca.")
-        );
-        video.currentTime = targetTime;
-      });
-
-      const sourceWidth = video.videoWidth;
-      const sourceHeight = video.videoHeight;
-
-      if (!sourceWidth || !sourceHeight) {
-        throw new Error("Resolusi video tidak tersedia.");
-      }
-
-      const maxWidth = 960;
-      const scale = Math.min(1, maxWidth / sourceWidth);
-      const width = Math.round(sourceWidth * scale);
-      const height = Math.round(sourceHeight * scale);
-
-      const canvas = document.createElement("canvas");
-      canvas.width = width;
-      canvas.height = height;
-
-      const context = canvas.getContext("2d");
-      if (!context) {
-        throw new Error("Canvas tidak tersedia.");
-      }
-
-      context.drawImage(video, 0, 0, width, height);
-
-      const blob = await new Promise(resolve => {
-        canvas.toBlob(resolve, "image/jpeg", 0.84);
-      });
-
-      if (!blob) {
-        throw new Error("Gambar thumbnail gagal dibuat.");
-      }
-
-      return new File(
-        [blob],
-        `video-cover-${Date.now()}.jpg`,
-        { type: "image/jpeg" }
-      );
-
-    } finally {
-      video.pause();
-      video.removeAttribute("src");
-      video.load();
-      URL.revokeObjectURL(objectURL);
-    }
-  }
-
   async function getSignedURL(path) {
     if (!isStoragePath(path)) return null;
 
@@ -426,105 +348,54 @@
     return data?.signedUrl || null;
   }
 
-   async function hydrateMedia(root) {
-  if (!root) return;
-
-  const nodes = $$("[data-storage-path]", root);
-
-  for (const node of nodes) {
-    const path = node.dataset.storagePath;
-
-    if (!isStoragePath(path)) {
-      node.removeAttribute("data-storage-path");
-      continue;
-    }
-
-    const url = await getSignedURL(path);
-
-    if (!url) {
-      errorLog("Media gagal memperoleh signed URL:", path);
-      continue;
-    }
-
-    if (node.tagName === "IMG") {
-      node.src = url;
-      node.removeAttribute("data-storage-path");
-      continue;
-    }
-
-    if (node.tagName === "SOURCE") {
-      node.src = url;
-      node.removeAttribute("data-storage-path");
-
-      const video = node.closest("video");
-
-      if (video) {
-        video.preload = "metadata";
-        video.controls = true;
-        video.playsInline = true;
-        video.load();
-      }
-
-      continue;
-    }
-
-    if (node.tagName === "VIDEO") {
-      const source = $("source", node);
-
-      if (source) {
-        source.src = url;
-
-        if (!source.type) {
-          source.type = "video/mp4";
-        }
-      } else {
-        node.src = url;
-      }
-
-      node.preload = "metadata";
-      node.controls = true;
-      node.playsInline = true;
-      node.load();
-
-      node.removeAttribute("data-storage-path");
-    }
-  }
-}
-
-  // Memuat foto/video Storage di Text Editor tanpa menghapus
-  // data-storage-path. Path asli tetap diperlukan saat artikel disimpan.
-  async function hydrateEditorMedia(root) {
+  async function hydrateMedia(root) {
     if (!root) return;
 
-    const nodes = $$("[data-storage-path]", root);
+    // Jalur media dapat tersimpan pada IMG, VIDEO, atau SOURCE.
+    // Khusus video hasil upload editor, data-storage-path berada pada SOURCE.
+    const nodes = $$('[data-storage-path]', root);
 
     for (const node of nodes) {
       const path = node.dataset.storagePath;
-      if (!isStoragePath(path)) continue;
+
+      if (!isStoragePath(path)) {
+        node.removeAttribute('src');
+        continue;
+      }
 
       const url = await getSignedURL(path);
       if (!url) continue;
 
-      if (node.tagName === "IMG") {
+      if (node.tagName === 'IMG') {
         node.src = url;
+        node.removeAttribute('data-storage-path');
         continue;
       }
 
-      if (node.tagName === "VIDEO") {
+      if (node.tagName === 'SOURCE') {
         node.src = url;
-        node.controls = true;
-        node.playsInline = true;
+        const video = node.closest('video');
+        if (video) video.load();
+        node.removeAttribute('data-storage-path');
+        continue;
+      }
+
+      if (node.tagName === 'VIDEO') {
+        const source = $('source[data-storage-path], source', node);
+
+        if (source) {
+          // Bila path tersimpan pada VIDEO, terapkan ke SOURCE agar konsisten.
+          source.src = url;
+        } else {
+          node.src = url;
+        }
+
         node.load();
-        continue;
-      }
-
-      if (node.tagName === "SOURCE") {
-        node.src = url;
-        node.closest("video")?.load();
+        node.removeAttribute('data-storage-path');
       }
     }
   }
-   
+
   async function hydrateCover(root) {
     if (!root) return;
 
@@ -608,7 +479,7 @@
 
         if ([
           "SCRIPT", "STYLE", "OBJECT", "EMBED",
-                     "FORM", "INPUT", "BUTTON"
+          "FORM", "INPUT", "BUTTON"
         ].includes(tag)) {
           node.remove();
           return;
@@ -829,6 +700,7 @@
 
     if (!article || !elements.detail) return;
 
+  
     state.selectedId = id;
 
     let cover = "";
@@ -915,75 +787,94 @@
   }
 
   /* =====================================================
-     6. RENDER DAFTAR
+     6. RENDER DAFTAR + THUMBNAIL VIDEO
      ===================================================== */
 
- function getArticleThumbnail(article) {
-  // Prioritas pertama: gambar sampul yang memang dipilih.
-  if (article.cover_url) {
-    if (isStoragePath(article.cover_url)) {
-      return `
-        <img
-          data-cover-storage-path="${escapeAttribute(article.cover_url)}"
-          alt="${escapeAttribute(article.title || "Gambar berita")}"
-          loading="lazy"
-        >
-      `;
-    }
+  function getArticleVideo(content) {
+    if (!content) return null;
 
-    const coverURL = safeExternalURL(article.cover_url);
-
-    if (coverURL) {
-      return `
-        <img
-          src="${escapeAttribute(coverURL)}"
-          alt="${escapeAttribute(article.title || "Gambar berita")}"
-          loading="lazy"
-        >
-      `;
-    }
-  }
-
-  // Jika sampul tidak ada, ambil foto pertama dari Text Editor.
-  const doc = new DOMParser().parseFromString(
-    String(article.content || ""),
-    "text/html"
-  );
-
-  const firstImage = doc.querySelector("img");
-
-  if (firstImage) {
-    const storagePath = firstImage.getAttribute("data-storage-path");
-
-    if (isStoragePath(storagePath)) {
-      return `
-        <img
-          data-cover-storage-path="${escapeAttribute(storagePath)}"
-          alt="${escapeAttribute(article.title || "Gambar berita")}"
-          loading="lazy"
-        >
-      `;
-    }
-
-    const imageURL = safeExternalURL(
-      firstImage.getAttribute("src")
+    const doc = new DOMParser().parseFromString(
+      String(content),
+      "text/html"
     );
 
-    if (imageURL) {
-      return `
-        <img
-          src="${escapeAttribute(imageURL)}"
-          alt="${escapeAttribute(article.title || "Gambar berita")}"
-          loading="lazy"
-        >
-      `;
+    const video = doc.querySelector("video");
+
+    if (video) {
+      const source = video.querySelector("source");
+      const rawPath =
+        source?.getAttribute("data-storage-path") ||
+        video.getAttribute("data-storage-path") ||
+        "";
+      const rawURL =
+        source?.getAttribute("src") ||
+        video.getAttribute("src") ||
+        "";
+      // Beberapa konten lama menyimpan path Storage pada atribut src.
+      const storagePath = isStoragePath(rawPath)
+        ? rawPath
+        : (isStoragePath(rawURL) ? rawURL : "");
+      const url = rawURL && !isStoragePath(rawURL)
+        ? safeExternalURL(rawURL)
+        : null;
+      const rawPoster = video.getAttribute("poster") || "";
+      const posterPath = isStoragePath(rawPoster) ? rawPoster : null;
+      const poster = rawPoster && !posterPath
+        ? safeExternalURL(rawPoster)
+        : null;
+
+      if (storagePath || url) {
+        return {
+          path: storagePath || null,
+          url,
+          poster,
+          posterPath,
+          type: source?.getAttribute("type") || "video/mp4"
+        };
+      }
     }
+
+    // Video YouTube yang disisipkan melalui editor.
+    const frame = doc.querySelector("iframe[src]");
+    if (frame) {
+      const embed = getYouTubeEmbedURL(frame.getAttribute("src"));
+      const match = embed?.match(/\/embed\/([A-Za-z0-9_-]{11})/);
+      if (match) {
+        return {
+          path: null,
+          url: null,
+          type: "youtube",
+          thumbnail: `https://img.youtube.com/vi/${match[1]}/hqdefault.jpg`
+        };
+      }
+    }
+
+    return null;
   }
 
-  return `<span aria-hidden="true">✦</span>`;
-}
-   
-   function renderList() {
+  function installVideoThumbnailStyles() {
+    if (document.getElementById("tarbiyah-news-video-styles")) return;
+
+    const style = document.createElement("style");
+    style.id = "tarbiyah-news-video-styles";
+    style.textContent = `
+      .news-thumb.news-thumb--video,.news-thumb.news-thumb-video{position:relative;isolation:isolate;background:#071b15;}
+      .news-thumb.news-thumb--video>img,
+      .news-thumb.news-thumb--video>video,
+      .news-thumb.news-thumb-video>img,
+      .news-thumb.news-thumb-video>video{display:block;width:100%;height:100%;min-height:125px;object-fit:cover;}
+      .news-thumb.news-thumb--video>video,.news-thumb.news-thumb-video>video{background:#071b15;}
+      .news-video-fallback{display:block;width:100%;height:100%;min-height:125px;background:radial-gradient(circle at center,rgba(54,181,138,.22),rgba(3,18,14,.98) 68%);}
+      .news-thumb-play{position:absolute;inset:0;z-index:2;display:grid;place-items:center;width:100%;height:100%;padding:0;border:0;border-radius:inherit;background:linear-gradient(0deg,rgba(0,0,0,.28),rgba(0,0,0,.08));cursor:pointer;}
+      .news-thumb-play span{display:grid;place-items:center;width:48px;height:48px;padding-left:4px;border:1px solid rgba(255,255,255,.75);border-radius:50%;color:#fff;background:rgba(0,0,0,.62);box-shadow:0 5px 20px rgba(0,0,0,.28);font-size:20px;transition:transform .2s,background .2s;}
+      .news-thumb-play:hover span{transform:scale(1.1);background:var(--news-accent,#36b58a);}
+      .news-thumb--video .news-thumb-play:focus-visible,.news-thumb-video .news-thumb-play:focus-visible{outline:3px solid var(--news-accent,#36b58a);outline-offset:-4px;}
+      @media(max-width:700px){.news-thumb.news-thumb--video>img,.news-thumb.news-thumb--video>video,.news-thumb.news-thumb-video>img,.news-thumb.news-thumb-video>video,.news-video-fallback{min-height:105px;}}
+    `;
+    document.head.appendChild(style);
+  }
+
+  function renderList() {
     if (!elements.list) return;
 
     const articles = getFilteredArticles();
@@ -1015,7 +906,77 @@
       : articles;
 
     elements.list.innerHTML = ordered.map(article => {
-      const cover = getArticleThumbnail(article);
+      const videoInfo = getArticleVideo(article.content);
+      let cover = `<span aria-hidden="true">✦</span>`;
+      let hasCover = false;
+
+      if (article.cover_url) {
+        if (isStoragePath(article.cover_url)) {
+          cover = `
+            <img
+              data-cover-storage-path="${escapeAttribute(article.cover_url)}"
+              alt=""
+              loading="lazy"
+            >
+          `;
+          hasCover = true;
+        } else {
+          const url = safeExternalURL(article.cover_url);
+
+          if (url) {
+            cover = `
+              <img
+                src="${escapeAttribute(url)}"
+                alt=""
+                loading="lazy"
+              >
+            `;
+            hasCover = true;
+          }
+        }
+      }
+
+      // Urutan media kartu:
+      // 1) cover_url (foto thumbnail yang dipilih saat publikasi),
+      // 2) thumbnail YouTube atau poster video bila tersedia,
+      // 3) ikon Play bila video tidak memiliki thumbnail.
+      if (videoInfo && !hasCover) {
+        const thumbnailURL = videoInfo.thumbnail || videoInfo.poster;
+
+        if (videoInfo.posterPath) {
+          cover = `
+            <img
+              data-cover-storage-path="${escapeAttribute(videoInfo.posterPath)}"
+              alt="Thumbnail video"
+              loading="lazy"
+            >
+          `;
+        } else if (thumbnailURL) {
+          cover = `
+            <img
+              src="${escapeAttribute(thumbnailURL)}"
+              alt="Thumbnail video"
+              loading="lazy"
+            >
+          `;
+        } else {
+          cover = `
+            <span class="news-video-fallback" aria-hidden="true"></span>
+          `;
+        }
+      }
+
+      const playButton = videoInfo
+        ? `
+          <button
+            type="button"
+            class="news-thumb-play"
+            data-news-open="${escapeAttribute(article.id)}"
+            aria-label="Buka publikasi video: ${escapeAttribute(article.title)}"
+            title="Putar video"
+          ><span aria-hidden="true">▶</span></button>
+        `
+        : "";
 
       const excerpt = article.excerpt ||
         plainTextFromHTML(article.content).slice(0, 180);
@@ -1025,13 +986,7 @@
           class="news-item ${article.is_featured ? "news-item-featured" : ""}"
           data-news-card="${escapeAttribute(article.id)}"
         >
-          <div class="news-thumb ${
-  /<video[\s>]/i.test(article.content || "")
-    ? "news-thumb-video"
-    : ""
-}">
-  ${cover}
-</div>
+          <div class="news-thumb ${videoInfo ? "news-thumb--video news-thumb-video" : ""}">${cover}${playButton}</div>
 
           <div class="news-item-body">
             <div class="news-meta">
@@ -1062,6 +1017,7 @@
     }).join("");
 
     hydrateCover(elements.list);
+    hydrateMedia(elements.list);
 
     const selected = ordered.some(item => item.id === state.selectedId)
       ? state.selectedId
@@ -1135,7 +1091,7 @@
 
     try {
       const { data, error } = await state.supabase
-             .from(CONFIG.table)
+        .from(CONFIG.table)
         .select(`
           id,
           title,
@@ -1444,6 +1400,7 @@
         background:#111;
       }
 
+ 
       .news-cover-preview {
         display:block;
         max-width:220px;
@@ -1451,41 +1408,6 @@
         margin-top:8px;
         border-radius:9px;
       }
-
-     
-      /* Thumbnail video dengan ikon Play */
-      .news-thumb-video {
-        position:relative;
-        overflow:hidden;
-      }
-
-      .news-thumb-video::after {
-        content:"▶";
-        position:absolute;
-        left:50%;
-        top:50%;
-        transform:translate(-50%,-50%);
-        width:48px;
-        height:48px;
-        display:grid;
-        place-items:center;
-        padding-left:3px;
-        border-radius:50%;
-        color:#fff;
-        background:rgba(0,0,0,.68);
-        border:2px solid rgba(255,255,255,.9);
-        box-shadow:0 4px 18px rgba(0,0,0,.3);
-        pointer-events:none;
-        font-size:18px;
-        box-sizing:border-box;
-      }
-
-      .news-thumb-video img {
-        width:100%;
-        height:100%;
-        object-fit:cover;
-      }
-
 
       .news-item.selected {
         border-color:var(--color-primary,#36b58a);
@@ -1650,8 +1572,7 @@
     let savedRange = null;
 
     function saveSelection() {
-
-         const selection = window.getSelection();
+      const selection = window.getSelection();
 
       if (
         selection &&
@@ -1708,10 +1629,6 @@
 
     editor.innerHTML = sanitizeNewsHTML(editor.innerHTML);
     sync();
-
-    // Tampilkan kembali media Storage pada area editor.
-    // Path Storage tetap dipertahankan untuk proses penyimpanan.
-    hydrateEditorMedia(editor);
 
     editor.addEventListener("keyup", saveSelection);
     editor.addEventListener("mouseup", saveSelection);
@@ -1895,7 +1812,6 @@
     });
   }
 
-  
   async function uploadPendingEditorMedia(articleId, html) {
     const doc = new DOMParser().parseFromString(
       String(html || ""),
@@ -1903,7 +1819,6 @@
     );
 
     const pendingNodes = $$("[data-pending-media]", doc.body);
-    let videoThumbnailPath = null;
 
     for (const node of pendingNodes) {
       const marker = node.dataset.pendingMedia;
@@ -1925,39 +1840,20 @@
       node.setAttribute("data-storage-path", path);
 
       if (node.tagName === "VIDEO") {
+        const source = doc.createElement("source");
+        source.setAttribute("data-storage-path", path);
+        source.type = file.type;
+
+        node.removeAttribute("data-storage-path");
+        node.replaceChildren(source);
         node.setAttribute("controls", "");
-        node.setAttribute("playsinline", "");
-        node.setAttribute("preload", "metadata");
-
-        // Buat thumbnail otomatis dari video pertama.
-        // Kegagalan thumbnail tidak membatalkan upload video.
-        if (!videoThumbnailPath) {
-          try {
-            const thumbnailFile = await createVideoThumbnail(file);
-
-            videoThumbnailPath = await uploadMedia(
-              thumbnailFile,
-              articleId,
-              "images"
-            );
-          } catch (thumbnailError) {
-            console.warn(
-              "Thumbnail video otomatis gagal dibuat:",
-              thumbnailError
-            );
-          }
-        }
       }
 
       pendingFiles.delete(marker);
     }
 
-    return {
-      html: sanitizeNewsHTML(doc.body.innerHTML),
-      videoThumbnailPath
-    };
+    return sanitizeNewsHTML(doc.body.innerHTML);
   }
-
 
   /* =====================================================
      12. EDITOR PUBLIKASI
@@ -2156,8 +2052,7 @@
         ${article && state.isSuperAdmin ? `
           <button
             type="button"
-
-                  class="news-admin-button danger"
+            class="news-admin-button danger"
             data-news-delete="${escapeAttribute(article.id)}"
           >Hapus permanen</button>
         ` : ""}
@@ -2206,6 +2101,8 @@
           data-preview-url="${escapeAttribute(url)}"
           alt="Preview sampul"
         >
+
+  
       `;
     });
 
@@ -2378,20 +2275,13 @@
       /*
        * Upload media isi artikel.
        */
-      const mediaResult = await uploadPendingEditorMedia(
-      createdArticleId,
-      rawContent
+      const finalContent = await uploadPendingEditorMedia(
+        createdArticleId,
+        rawContent
       );
 
-      const finalContent = mediaResult.html;
-      const autoVideoThumbnail = mediaResult.videoThumbnailPath;
-
       /*
-       * Prioritas sampul:
-       * 1. Foto sampul baru yang dipilih Admin.
-       * 2. URL sampul manual.
-       * 3. Sampul lama yang sudah tersimpan.
-       * 4. Thumbnail otomatis dari video.
+       * Upload sampul bila pengguna memilih file baru.
        */
       let finalCoverURL = coverURL || null;
 
@@ -2406,16 +2296,11 @@
           item => item.id === existingId
         );
 
-        if (current?.cover_url) {
+        if (current && isStoragePath(current.cover_url)) {
           finalCoverURL = current.cover_url;
         }
       }
 
-      // Gunakan thumbnail video hanya jika belum ada sampul manual/lama.
-      if (!finalCoverURL && autoVideoThumbnail) {
-        finalCoverURL = autoVideoThumbnail;
-      } 
-      
       /*
        * Simpan path Storage dan HTML final.
        */
@@ -2728,6 +2613,8 @@
       year.textContent = String(new Date().getFullYear());
     }
 
+    installVideoThumbnailStyles();
+
     state.supabase =
       window.tarbiyahSupabase ||
       window.supabaseClient ||
@@ -2767,7 +2654,7 @@
     await loadNews();
 
     window.TARBIYAH_NEWS = {
-      version: "3.0.1",
+      version: "3.0.3",
       reload: loadNews,
       reloadAdmin: loadAllForAdmin,
 
