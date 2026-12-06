@@ -1,73 +1,196 @@
+
 /* ============================================================
-   TARBIYAH — GALERI FOTO & VIDEO v2.0.0
-   Integrasi media sumber: learning_materials + news_articles.
-   Media sumber direferensikan, tidak disalin ke gallery-media.
-   Penghapusan metadata galeri tidak menghapus file sumber.
+   TARBIYAH — GALERI FOTO & VIDEO v2.1.0
+
+   FITUR:
+   1. Upload foto dan video langsung ke Galeri.
+   2. Import media dari Pembelajaran dan Berita.
+   3. Media sumber hanya direferensikan, tidak disalin.
+   4. Filter Terbit, Draf, Arsip, dan Semua.
+   5. Edit metadata, arsipkan, dan terbitkan kembali.
+   6. Hapus metadata hanya untuk Super Admin.
+   7. Admin dan Mentor memiliki hak pengelolaan yang sama.
+   8. Anggota hanya dapat melihat media Terbit.
+
+   CATATAN:
+   Penghapusan metadata Galeri tidak menghapus file sumber.
 ============================================================ */
+
 (() => {
   "use strict";
 
-  if (window.TARBIYAH_GALLERY?.version === "2.0.0") return;
+  const VERSION = "2.1.0";
+
+  // Mencegah inisialisasi berulang pada versi yang sama.
+  if (window.TARBIYAH_GALLERY?.version === VERSION) {
+    return;
+  }
 
   const CFG = {
-    version: "2.0.0",
+    version: VERSION,
+
     table: "gallery_items",
     bucket: "gallery-media",
+
     learningTable: "learning_materials",
     learningBucket: "learning-materials",
+
     newsTable: "news_articles",
     newsBucket: "news-media",
+
     signedUrlSeconds: 3600,
     pageSize: 300,
     sourcePageSize: 300,
+
     imageTypes: [
       "image/jpeg",
       "image/png",
       "image/webp",
       "image/gif"
     ],
+
     videoTypes: [
       "video/mp4",
       "video/webm",
       "video/quicktime"
     ],
+
     categories: [
       "Kegiatan",
       "Kajian",
       "Dokumentasi",
       "Pengumuman",
       "Lainnya"
+    ],
+
+    statuses: [
+      "draft",
+      "published",
+      "archived"
     ]
   };
 
-  const $ = (s, root = document) => root.querySelector(s);
-  const $$ = (s, root = document) => [...root.querySelectorAll(s)];
+  const $ = (selector, root = document) =>
+    root?.querySelector(selector) || null;
+
+  const $$ = (selector, root = document) =>
+    root ? [...root.querySelectorAll(selector)] : [];
+
+  const clean = value =>
+    String(value ?? "").trim();
+
+  const norm = value =>
+    clean(value).toLocaleLowerCase("id-ID");
+
+  const esc = value =>
+    String(value ?? "").replace(/[&<>"']/g, char => ({
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#39;"
+    })[char]);
+
+  const statusLabel = value => ({
+    draft: "Draf",
+    published: "Terbit",
+    archived: "Arsip"
+  })[value] || value;
+
+  const formatDate = value => {
+    const date = new Date(value);
+
+    if (!value || Number.isNaN(date.getTime())) {
+      return "Tanggal tidak tersedia";
+    }
+
+    return new Intl.DateTimeFormat("id-ID", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+      timeZone: "Asia/Jakarta"
+    }).format(date);
+  };
+
+  const notify = (message, bad = false) => {
+    if (!el.toast) {
+      console[bad ? "error" : "info"](
+        "[TARBIYAH GALERI]",
+        message
+      );
+      return;
+    }
+
+    el.toast.textContent = String(message || "");
+    el.toast.style.background = bad
+      ? "#8f3030"
+      : "#173d32";
+
+    el.toast.classList.add("show");
+
+    clearTimeout(window.__tarbiyahGalleryToast);
+
+    window.__tarbiyahGalleryToast = setTimeout(() => {
+      el.toast?.classList.remove("show");
+    }, 3200);
+  };
+
+  const showMessage = (message, bad = false) => {
+    if (!el.message) return;
+
+    el.message.textContent = message;
+
+    el.message.style.color = bad
+      ? "#d65a5a"
+      : "var(--text-secondary)";
+  };
+
+  // ==========================================================
+  // STATE
+  // ==========================================================
 
   const state = {
     client: null,
     user: null,
+
     roles: [],
+
     isAdmin: false,
     isSuperAdmin: false,
+
+    // Admin dan Mentor boleh posting serta import.
+    canPublish: false,
+
     items: [],
     status: "published",
+
     loading: false,
     uploading: false,
+
     urls: new Map(),
+
     sourceRows: [],
     sourceModule: "learning",
     sourceLoading: false,
+
     existingSourceKeys: new Set()
   };
+
+  // ==========================================================
+  // DOM ELEMENTS
+  // ==========================================================
 
   const el = {
     grid: $("#galleryGrid"),
     count: $("#galleryCount"),
+
     search: $("#gallerySearch"),
     category: $("#galleryCategory"),
     type: $("#galleryType"),
+
     admin: $("#galleryAdmin"),
     tabs: $("#galleryAdminFilters"),
+
     form: $("#galleryUploadForm"),
     title: $("#galleryTitle"),
     description: $("#galleryDescription"),
@@ -76,14 +199,19 @@
     files: $("#galleryFiles"),
     featured: $("#galleryFeatured"),
     preview: $("#galleryUploadPreview"),
+
     uploadButton: $("#galleryUploadButton"),
     refresh: $("#galleryRefresh"),
+
     message: $("#galleryFormMessage"),
     role: $("#galleryRole"),
+
     lightbox: $("#galleryLightbox"),
     lightboxContent: $("#galleryLightboxContent"),
     lightboxCaption: $("#galleryLightboxCaption"),
+
     toast: $("#galleryToast"),
+
     sourcePanel: $("#gallerySourcePanel"),
     sourceGrid: $("#gallerySourceGrid"),
     sourceCount: $("#gallerySourceCount"),
@@ -91,59 +219,9 @@
     sourceRefresh: $("#gallerySourceRefresh")
   };
 
-  const clean = v => String(v ?? "").trim();
-  const norm = v => clean(v).toLocaleLowerCase("id-ID");
-
-  const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({
-    "&": "&amp;",
-    "<": "&lt;",
-    ">": "&gt;",
-    '"': "&quot;",
-    "'": "&#39;"
-  })[c]);
-
-  const statusLabel = v => ({
-    draft: "Draf",
-    published: "Terbit",
-    archived: "Arsip"
-  })[v] || v;
-
-  const formatDate = v => {
-    const d = new Date(v);
-
-    return !v || Number.isNaN(d.getTime())
-      ? "Tanggal tidak tersedia"
-      : new Intl.DateTimeFormat("id-ID", {
-          day: "numeric",
-          month: "short",
-          year: "numeric",
-          timeZone: "Asia/Jakarta"
-        }).format(d);
-  };
-
-  const notify = (msg, bad = false) => {
-    if (!el.toast) return;
-
-    el.toast.textContent = String(msg || "");
-    el.toast.style.background = bad ? "#8f3030" : "#173d32";
-    el.toast.classList.add("show");
-
-    clearTimeout(window.__tarbiyahGalleryToast);
-
-    window.__tarbiyahGalleryToast = setTimeout(
-      () => el.toast.classList.remove("show"),
-      3200
-    );
-  };
-
-  const showMessage = (msg, bad = false) => {
-    if (!el.message) return;
-
-    el.message.textContent = msg;
-    el.message.style.color = bad
-      ? "#d65a5a"
-      : "var(--text-secondary)";
-  };
+  // ==========================================================
+  // SUPABASE CLIENT
+  // ==========================================================
 
   function getClient() {
     if (window.tarbiyahSupabase) {
@@ -166,8 +244,15 @@
     );
   }
 
+  // ==========================================================
+  // ROLE DAN HAK AKSES
+  // ==========================================================
+
   async function loadIdentity() {
-    const { data, error } = await state.client.auth.getUser();
+    const {
+      data,
+      error
+    } = await state.client.auth.getUser();
 
     if (error) throw error;
 
@@ -191,52 +276,92 @@
 
     const roles = [];
 
-    (rows || []).forEach(r => {
-      const rel = Array.isArray(r.roles)
-        ? r.roles
-        : [r.roles];
+    (rows || []).forEach(row => {
+      const relations = Array.isArray(row.roles)
+        ? row.roles
+        : [row.roles];
 
-      rel.forEach(x => {
-        if (x?.name) {
-          roles.push(
-            norm(x.name).replace(/\s+/g, "_")
-          );
+      relations.forEach(relation => {
+        if (!relation?.name) return;
+
+        let role = norm(relation.name)
+          .replace(/[\s-]+/g, "_");
+
+        // Menyamakan beberapa variasi penamaan role.
+        if (role === "superadmin") {
+          role = "super_admin";
         }
+
+        roles.push(role);
       });
     });
 
     state.roles = [...new Set(roles)];
 
+    // Super Admin.
     state.isSuperAdmin =
       state.roles.includes("super_admin");
 
+    // Admin dan Mentor sama-sama pengelola Galeri.
     state.isAdmin =
       state.isSuperAdmin ||
-      state.roles.includes("admin");
+      state.roles.includes("admin") ||
+      state.roles.includes("mentor");
 
-    if (el.admin) el.admin.hidden = !state.isAdmin;
-    if (el.tabs) el.tabs.hidden = !state.isAdmin;
+    // Hak posting dan import untuk ketiga role pengelola.
+    state.canPublish = state.isAdmin;
+
+    // Pengaturan tampilan berdasarkan hak akses.
+    if (el.admin) {
+      el.admin.hidden = !state.canPublish;
+    }
+
+    if (el.tabs) {
+      el.tabs.hidden = !state.isAdmin;
+    }
+
+    if (el.sourcePanel) {
+      el.sourcePanel.hidden = !state.canPublish;
+    }
 
     if (el.role) {
-      el.role.textContent = state.isSuperAdmin
-        ? "SUPER ADMIN"
-        : state.isAdmin
-          ? "ADMIN"
-          : state.roles.join(", ").toUpperCase();
+      if (state.isSuperAdmin) {
+        el.role.textContent = "SUPER ADMIN";
+      } else if (state.roles.includes("admin")) {
+        el.role.textContent = "ADMIN";
+      } else if (state.roles.includes("mentor")) {
+        el.role.textContent = "MENTOR";
+      } else {
+        el.role.textContent = "ANGGOTA";
+      }
     }
 
     document.body.classList.remove("auth-pending");
+
+    console.info(
+      "[TARBIYAH GALERI] Identitas:",
+      state.roles,
+      {
+        canManage: state.isAdmin,
+        canPublish: state.canPublish,
+        canDelete: state.isSuperAdmin
+      }
+    );
   }
+
+  // ==========================================================
+  // VALIDASI URL DAN STORAGE PATH
+  // ==========================================================
 
   function safeExternal(value) {
     try {
-      const u = new URL(
+      const url = new URL(
         String(value || "").trim(),
         document.baseURI
       );
 
-      return ["http:", "https:"].includes(u.protocol)
-        ? u.href
+      return ["http:", "https:"].includes(url.protocol)
+        ? url.href
         : null;
     } catch (_) {
       return null;
@@ -274,12 +399,17 @@
       return safeExternal(path);
     }
 
-    if (!isSafePath(bucket, path)) return null;
+    if (!isSafePath(bucket, path)) {
+      return null;
+    }
 
     const key = `${bucket}:${path}`;
     const cached = state.urls.get(key);
 
-    if (cached && cached.expires > Date.now() + 30000) {
+    if (
+      cached &&
+      cached.expires > Date.now() + 30000
+    ) {
       return cached.url;
     }
 
@@ -288,15 +418,19 @@
       error
     } = await state.client.storage
       .from(bucket)
-      .createSignedUrl(path, CFG.signedUrlSeconds);
+      .createSignedUrl(
+        path,
+        CFG.signedUrlSeconds
+      );
 
     if (error) {
       console.error(
-        "[TARBIYAH GALERI] Signed URL gagal",
+        "[TARBIYAH GALERI] Signed URL gagal:",
         bucket,
         path,
         error
       );
+
       return null;
     }
 
@@ -305,12 +439,17 @@
     if (url) {
       state.urls.set(key, {
         url,
-        expires: Date.now() + CFG.signedUrlSeconds * 1000
+        expires:
+          Date.now() + CFG.signedUrlSeconds * 1000
       });
     }
 
     return url;
   }
+
+  // ==========================================================
+  // VALIDASI DAN UPLOAD FILE
+  // ==========================================================
 
   function fileExtension(file) {
     const ext = clean(file.name)
@@ -323,6 +462,7 @@
       "image/png": ["png"],
       "image/webp": ["webp"],
       "image/gif": ["gif"],
+
       "video/mp4": ["mp4"],
       "video/webm": ["webm"],
       "video/quicktime": ["mov"]
@@ -334,8 +474,13 @@
   }
 
   function validateFile(file) {
-    if (CFG.imageTypes.includes(file.type)) return "photo";
-    if (CFG.videoTypes.includes(file.type)) return "video";
+    if (CFG.imageTypes.includes(file.type)) {
+      return "photo";
+    }
+
+    if (CFG.videoTypes.includes(file.type)) {
+      return "video";
+    }
 
     throw new Error(
       `Format file ${file.name} tidak didukung.`
@@ -347,7 +492,9 @@
     const ext = fileExtension(file);
 
     if (!ext) {
-      throw new Error("Ekstensi file tidak valid.");
+      throw new Error(
+        "Ekstensi file tidak valid."
+      );
     }
 
     const path =
@@ -372,8 +519,12 @@
     };
   }
 
+  // ==========================================================
+  // MEMUAT DATA GALERI
+  // ==========================================================
+
   async function loadItems() {
-    if (state.loading) return;
+    if (state.loading || !state.client) return;
 
     state.loading = true;
 
@@ -383,25 +534,37 @@
     }
 
     try {
-      let q = state.client
+      let query = state.client
         .from(CFG.table)
         .select("*")
-        .order("is_featured", { ascending: false })
-        .order("sort_order", { ascending: true })
-        .order("created_at", { ascending: false })
+        .order("is_featured", {
+          ascending: false
+        })
+        .order("sort_order", {
+          ascending: true
+        })
+        .order("created_at", {
+          ascending: false
+        })
         .limit(CFG.pageSize);
 
+      // Anggota hanya dapat membaca media Terbit.
       if (!state.isAdmin) {
-        q = q.eq("status", "published");
+        query = query.eq("status", "published");
       } else if (state.status !== "all") {
-        q = q.eq("status", state.status);
+        query = query.eq("status", state.status);
       }
 
-      const { data, error } = await q;
+      const {
+        data,
+        error
+      } = await query;
 
       if (error) throw error;
 
-      state.items = Array.isArray(data) ? data : [];
+      state.items = Array.isArray(data)
+        ? data
+        : [];
 
       await render();
 
@@ -410,13 +573,19 @@
         state.items.length
       );
     } catch (error) {
-      console.error("[TARBIYAH GALERI] Load:", error);
+      console.error(
+        "[TARBIYAH GALERI] Load:",
+        error
+      );
 
       if (el.grid) {
         el.grid.innerHTML = `
           <div class="gallery-state">
             Galeri belum dapat dimuat.<br>
-            ${esc(error.message || "Periksa koneksi dan RLS.")}
+            ${esc(
+              error.message ||
+              "Periksa koneksi dan RLS."
+            )}
           </div>
         `;
       }
@@ -429,22 +598,30 @@
     }
   }
 
+  // ==========================================================
+  // FILTER GALERI
+  // ==========================================================
+
   function filteredItems() {
-    const q = norm(el.search?.value);
-    const cat = norm(el.category?.value);
+    const query = norm(el.search?.value);
+    const category = norm(el.category?.value);
     const type = el.type?.value;
 
-    return state.items.filter(i =>
-      (!cat || norm(i.category) === cat) &&
-      (!type || i.media_type === type) &&
+    return state.items.filter(item =>
+      (!category ||
+        norm(item.category) === category) &&
+
+      (!type ||
+        item.media_type === type) &&
+
       (
-        !q ||
+        !query ||
         norm([
-          i.title,
-          i.description,
-          i.category,
-          i.source_module
-        ].join(" ")).includes(q)
+          item.title,
+          item.description,
+          item.category,
+          item.source_module
+        ].join(" ")).includes(query)
       )
     );
   }
@@ -461,47 +638,60 @@
     return "Upload Galeri";
   }
 
+  // ==========================================================
+  // RENDER GALERI
+  // ==========================================================
+
   async function render() {
+    if (!el.grid) return;
+
     const items = filteredItems();
 
     if (el.count) {
-      el.count.textContent = `${items.length} media`;
+      el.count.textContent =
+        `${items.length} media`;
     }
 
     if (!items.length) {
       el.grid.innerHTML = `
         <div class="gallery-state">
           ${
-            state.isAdmin && state.status !== "published"
+            state.isAdmin &&
+            state.status !== "published"
               ? "Belum ada media pada daftar ini."
               : "Belum ada dokumentasi yang diterbitkan."
           }
         </div>
       `;
+
       return;
     }
 
-    el.grid.innerHTML = items.map(i => `
+    el.grid.innerHTML = items.map(item => `
       <article
         class="gallery-card"
-        data-gallery-card="${esc(i.id)}"
+        data-gallery-card="${esc(item.id)}"
       >
         <div
           class="gallery-media"
-          data-gallery-open="${esc(i.id)}"
+          data-gallery-open="${esc(item.id)}"
         >
           <span class="gallery-media-placeholder">
-            ${i.media_type === "video" ? "▶" : "▧"}
+            ${
+              item.media_type === "video"
+                ? "▶"
+                : "▧"
+            }
           </span>
 
           ${
-            i.is_featured
+            item.is_featured
               ? '<span class="gallery-featured">✦ UNGGULAN</span>'
               : ""
           }
 
           ${
-            i.media_type === "video"
+            item.media_type === "video"
               ? '<span class="gallery-play">▶ Video</span>'
               : ""
           }
@@ -510,46 +700,52 @@
         <div class="gallery-card-body">
           <div class="gallery-card-meta">
             <span class="gallery-category">
-              ${esc(i.category)}
+              ${esc(item.category)}
             </span>
-            <time>${esc(formatDate(i.created_at))}</time>
+
+            <time>
+              ${esc(formatDate(item.created_at))}
+            </time>
           </div>
 
-          <h3>${esc(i.title)}</h3>
+          <h3>${esc(item.title)}</h3>
 
           <p>
-            ${esc(i.description || "Dokumentasi TARBIYAH.")}
+            ${esc(
+              item.description ||
+              "Dokumentasi TARBIYAH."
+            )}
           </p>
 
           <span class="gallery-origin">
-            ${esc(sourceLabel(i))}
+            ${esc(sourceLabel(item))}
           </span>
 
           ${
             state.isAdmin
               ? `
                 <span class="gallery-status">
-                  ${esc(statusLabel(i.status))}
+                  ${esc(statusLabel(item.status))}
                 </span>
 
                 <div class="gallery-card-actions">
                   <button
                     type="button"
-                    data-gallery-edit="${esc(i.id)}"
+                    data-gallery-edit="${esc(item.id)}"
                   >Edit</button>
 
                   ${
-                    i.status !== "published"
+                    item.status !== "published"
                       ? `
                         <button
                           type="button"
-                          data-gallery-publish="${esc(i.id)}"
+                          data-gallery-publish="${esc(item.id)}"
                         >Terbitkan</button>
                       `
                       : `
                         <button
                           type="button"
-                          data-gallery-archive="${esc(i.id)}"
+                          data-gallery-archive="${esc(item.id)}"
                         >Arsipkan</button>
                       `
                   }
@@ -560,7 +756,7 @@
                         <button
                           type="button"
                           class="danger"
-                          data-gallery-delete="${esc(i.id)}"
+                          data-gallery-delete="${esc(item.id)}"
                         >Hapus metadata</button>
                       `
                       : ""
@@ -573,34 +769,39 @@
       </article>
     `).join("");
 
-    await Promise.all(items.map(async i => {
+    await Promise.all(items.map(async item => {
       const url = await signedURL(
-        i.storage_bucket,
-        i.storage_path
+        item.storage_bucket,
+        item.storage_path
       );
 
       if (!url) return;
 
       const card = $(
-        `[data-gallery-card="${CSS.escape(String(i.id))}"]`
+        `[data-gallery-card="${CSS.escape(String(item.id))}"]`,
+        el.grid
       );
 
-      const media = card?.querySelector(".gallery-media");
+      const media = card?.querySelector(
+        ".gallery-media"
+      );
 
       if (!media) return;
 
       let node;
 
-      if (i.media_type === "video") {
+      if (item.media_type === "video") {
         node = document.createElement("video");
+
         node.src = url;
         node.muted = true;
         node.playsInline = true;
         node.preload = "metadata";
       } else {
         node = document.createElement("img");
+
         node.src = url;
-        node.alt = i.title || "Foto Galeri";
+        node.alt = item.title || "Foto Galeri";
         node.loading = "lazy";
       }
 
@@ -612,26 +813,37 @@
     }));
   }
 
+  // ==========================================================
+  // YOUTUBE
+  // ==========================================================
+
   function youtubeEmbed(value) {
     try {
-      const u = new URL(value);
-      const h = u.hostname.toLowerCase().replace(/^www\./, "");
+      const url = new URL(value);
+
+      const host = url.hostname
+        .toLowerCase()
+        .replace(/^www\./, "");
 
       let id = null;
 
-      if (h === "youtu.be") {
-        id = u.pathname.split("/").filter(Boolean)[0];
+      if (host === "youtu.be") {
+        id = url.pathname
+          .split("/")
+          .filter(Boolean)[0];
       } else if (
         [
           "youtube.com",
           "m.youtube.com",
           "youtube-nocookie.com"
-        ].includes(h)
+        ].includes(host)
       ) {
-        if (u.pathname === "/watch") {
-          id = u.searchParams.get("v");
-        } else if (/^\/(embed|shorts|live)\//.test(u.pathname)) {
-          id = u.pathname.split("/")[2];
+        if (url.pathname === "/watch") {
+          id = url.searchParams.get("v");
+        } else if (
+          /^\/(embed|shorts|live)\//.test(url.pathname)
+        ) {
+          id = url.pathname.split("/")[2];
         }
       }
 
@@ -643,16 +855,28 @@
     }
   }
 
+  // ==========================================================
+  // LIGHTBOX
+  // ==========================================================
+
   async function openLightbox(id) {
-    const i = state.items.find(
+    if (
+      !el.lightbox ||
+      !el.lightboxContent ||
+      !el.lightboxCaption
+    ) {
+      return;
+    }
+
+    const item = state.items.find(
       x => String(x.id) === String(id)
     );
 
-    if (!i) return;
+    if (!item) return;
 
     const url = await signedURL(
-      i.storage_bucket,
-      i.storage_path
+      item.storage_bucket,
+      item.storage_path
     );
 
     if (!url) {
@@ -660,6 +884,7 @@
         "Media tidak dapat dibuka. Periksa akses bucket sumber.",
         true
       );
+
       return;
     }
 
@@ -668,47 +893,78 @@
     let node;
 
     if (
-      i.media_type === "video" &&
-      i.storage_bucket === "external" &&
+      item.media_type === "video" &&
+      item.storage_bucket === "external" &&
       youtubeEmbed(url)
     ) {
       node = document.createElement("iframe");
+
       node.src = youtubeEmbed(url);
-      node.title = i.title || "Video";
+      node.title = item.title || "Video";
+
       node.allow =
         "accelerometer; autoplay; encrypted-media; picture-in-picture";
+
       node.allowFullscreen = true;
-    } else if (i.media_type === "video") {
+    } else if (item.media_type === "video") {
       node = document.createElement("video");
+
       node.src = url;
       node.controls = true;
       node.autoplay = true;
       node.playsInline = true;
     } else {
       node = document.createElement("img");
+
       node.src = url;
-      node.alt = i.title || "Foto";
+      node.alt = item.title || "Foto";
     }
 
     el.lightboxContent.append(node);
 
     el.lightboxCaption.textContent =
-      `${i.title || ""} · ${sourceLabel(i)}`;
+      `${item.title || ""} · ${sourceLabel(item)}`;
 
     el.lightbox.hidden = false;
     document.body.style.overflow = "hidden";
   }
 
   function closeLightbox() {
+    if (!el.lightbox) return;
+
     el.lightbox.hidden = true;
-    el.lightboxContent.innerHTML = "";
+
+    if (el.lightboxContent) {
+      el.lightboxContent.innerHTML = "";
+    }
+
     document.body.style.overflow = "";
   }
 
-  async function saveUpload(event) {
-    event.preventDefault();
+  // ==========================================================
+  // UPLOAD MEDIA BARU
+  // Super Admin, Admin, dan Mentor.
+  // ==========================================================
 
-    if (!state.isAdmin || state.uploading) return;
+  async function saveUpload(event) {
+    event?.preventDefault();
+
+    if (!state.canPublish || state.uploading) {
+      return;
+    }
+
+    if (
+      !el.files ||
+      !el.uploadStatus ||
+      !el.uploadCategory
+    ) {
+      notify(
+        "Form upload belum tersedia dengan lengkap.",
+        true
+      );
+
+      return;
+    }
 
     const files = [...(el.files.files || [])];
 
@@ -717,148 +973,226 @@
         "Pilih minimal satu foto atau video.",
         true
       );
+
       return;
     }
 
     state.uploading = true;
-    el.uploadButton.disabled = true;
-    el.refresh.disabled = true;
 
-    showMessage(`Menyiapkan ${files.length} file…`);
+    if (el.uploadButton) {
+      el.uploadButton.disabled = true;
+    }
 
-    let ok = 0;
-    const fail = [];
+    if (el.refresh) {
+      el.refresh.disabled = true;
+    }
+
+    showMessage(
+      `Menyiapkan ${files.length} file…`
+    );
+
+    let success = 0;
+    const failures = [];
 
     try {
       for (const file of files) {
-        let up = null;
+        let uploaded = null;
 
         try {
           const id = crypto.randomUUID();
 
-          up = await uploadFile(file, id);
+          uploaded = await uploadFile(file, id);
 
           const status = el.uploadStatus.value;
 
+          if (!CFG.statuses.includes(status)) {
+            throw new Error(
+              "Status publikasi tidak valid."
+            );
+          }
+
           const payload = {
             id,
+
             title:
-              clean(el.title.value) ||
+              clean(el.title?.value) ||
               file.name.replace(/\.[^.]+$/, ""),
+
             description:
-              clean(el.description.value) || null,
+              clean(el.description?.value) || null,
+
             category: el.uploadCategory.value,
-            media_type: up.mediaType,
+
+            media_type: uploaded.mediaType,
+
             storage_bucket: CFG.bucket,
-            storage_path: up.path,
+            storage_path: uploaded.path,
+
             source_module: "gallery",
             source_record_id: null,
+
             thumbnail_bucket: null,
             thumbnail_path: null,
+
             status,
-            is_featured: el.featured.checked,
+
+            is_featured:
+              Boolean(el.featured?.checked),
+
             sort_order: 0,
+
             uploaded_by: state.user.id,
+
             published_by:
               status === "published"
                 ? state.user.id
                 : null,
+
             published_at:
               status === "published"
                 ? new Date().toISOString()
                 : null
           };
 
-          const { error } = await state.client
+          const {
+            error
+          } = await state.client
             .from(CFG.table)
             .insert(payload);
 
           if (error) throw error;
 
-          ok++;
-        } catch (e) {
-          fail.push(
-            `${file.name}: ${e.message || "gagal"}`
+          success++;
+        } catch (error) {
+          failures.push(
+            `${file.name}: ${error.message || "gagal"}`
           );
 
-          if (up?.path) {
-            const { error } = await state.client
-              .storage
+          /*
+           * Penghapusan file Storage hanya dilakukan
+           * oleh Super Admin.
+           *
+           * Admin dan Mentor tidak diberi hak DELETE.
+           * Karena itu, file yang sudah ter-upload tetapi
+           * gagal disimpan sebagai metadata tidak dihapus
+           * secara otomatis oleh role tersebut.
+           */
+          if (
+            uploaded?.path &&
+            state.isSuperAdmin
+          ) {
+            const {
+              error: cleanupError
+            } = await state.client.storage
               .from(CFG.bucket)
-              .remove([up.path]);
+              .remove([uploaded.path]);
 
-            if (error) {
-              console.warn("Cleanup gagal", error);
+            if (cleanupError) {
+              console.warn(
+                "[TARBIYAH GALERI] Cleanup gagal:",
+                cleanupError
+              );
             }
+          } else if (uploaded?.path) {
+            console.warn(
+              "[TARBIYAH GALERI] File ter-upload tetapi metadata gagal disimpan. Perlu pemeriksaan Super Admin:",
+              uploaded.path
+            );
           }
         }
       }
 
-      if (ok) {
-        el.form.reset();
-        el.preview.textContent = "";
+      if (success > 0) {
+        el.form?.reset();
+
+        if (el.preview) {
+          el.preview.textContent = "";
+        }
+
         await loadItems();
       }
 
-      const msg =
-        `${ok} dari ${files.length} file berhasil disimpan.`;
+      const message =
+        `${success} dari ${files.length} file berhasil disimpan.`;
 
       showMessage(
-        fail.length
-          ? `${msg} ${fail.join(" | ")}`
-          : msg,
-        fail.length > 0
+        failures.length
+          ? `${message} ${failures.join(" | ")}`
+          : message,
+        failures.length > 0
       );
 
-      notify(msg, fail.length > 0);
+      notify(
+        message,
+        failures.length > 0
+      );
     } finally {
       state.uploading = false;
-      el.uploadButton.disabled = false;
-      el.refresh.disabled = false;
+
+      if (el.uploadButton) {
+        el.uploadButton.disabled = false;
+      }
+
+      if (el.refresh) {
+        el.refresh.disabled = false;
+      }
     }
   }
 
+  // ==========================================================
+  // EDIT METADATA
+  // Super Admin, Admin, dan Mentor.
+  // ==========================================================
+
   function editItem(id) {
-    const i = state.items.find(
+    if (!state.isAdmin) return;
+
+    const item = state.items.find(
       x => String(x.id) === String(id)
     );
 
-    if (!i || !state.isAdmin) return;
+    if (!item) return;
 
     const title = prompt(
       "Ubah judul media:",
-      i.title || ""
+      item.title || ""
     );
 
     if (title === null) return;
 
-    const desc = prompt(
+    const description = prompt(
       "Ubah deskripsi:",
-      i.description || ""
+      item.description || ""
     );
 
-    if (desc === null) return;
+    if (description === null) return;
 
-    const cat = prompt(
+    const category = prompt(
       "Kategori (Kegiatan, Kajian, Dokumentasi, Pengumuman, Lainnya):",
-      i.category || "Kegiatan"
+      item.category || "Kegiatan"
     );
 
-    if (cat === null) return;
+    if (category === null) return;
 
-    if (!CFG.categories.includes(cat.trim())) {
-      notify("Kategori tidak sesuai pilihan.", true);
+    if (!CFG.categories.includes(category.trim())) {
+      notify(
+        "Kategori tidak sesuai pilihan.",
+        true
+      );
+
       return;
     }
 
     updateItem(id, {
       title: clean(title),
-      description: clean(desc) || null,
-      category: cat.trim()
+      description: clean(description) || null,
+      category: category.trim()
     });
   }
 
   async function updateItem(id, patch) {
+    if (!state.isAdmin) return;
+
     try {
       const {
         data,
@@ -881,21 +1215,52 @@
         );
       }
 
-      notify("Metadata galeri berhasil diperbarui.");
-      await loadItems();
-    } catch (e) {
-      console.error(e);
       notify(
-        e.message || "Perubahan gagal disimpan.",
+        "Metadata Galeri berhasil diperbarui."
+      );
+
+      await loadItems();
+    } catch (error) {
+      console.error(
+        "[TARBIYAH GALERI] Update:",
+        error
+      );
+
+      notify(
+        error.message ||
+        "Perubahan gagal disimpan.",
         true
       );
     }
   }
 
+  // ==========================================================
+  // ARSIPKAN / TERBITKAN KEMBALI
+  // Super Admin, Admin, dan Mentor.
+  // ==========================================================
+
   async function setStatus(id, status) {
     if (!state.isAdmin) return;
 
-    const patch = { status };
+    if (!CFG.statuses.includes(status)) {
+      notify(
+        "Status media tidak valid.",
+        true
+      );
+
+      return;
+    }
+
+    const item = state.items.find(
+      x => String(x.id) === String(id)
+    );
+
+    if (!item) return;
+
+    const patch = {
+      status,
+      updated_at: new Date().toISOString()
+    };
 
     if (status === "published") {
       patch.published_by = state.user.id;
@@ -903,7 +1268,7 @@
     }
 
     if (!confirm(
-      `Ubah status media menjadi ${statusLabel(status)}?`
+      `Ubah status media "${item.title}" menjadi ${statusLabel(status)}?`
     )) {
       return;
     }
@@ -911,24 +1276,39 @@
     await updateItem(id, patch);
   }
 
-  async function deleteMetadata(id) {
-    if (!state.isSuperAdmin) return;
+  // ==========================================================
+  // HAPUS METADATA
+  // KHUSUS SUPER ADMIN.
+  // Tidak menghapus file Storage.
+  // ==========================================================
 
-    const i = state.items.find(
+  async function deleteMetadata(id) {
+    if (!state.isSuperAdmin) {
+      notify(
+        "Hanya Super Admin yang dapat menghapus metadata.",
+        true
+      );
+
+      return;
+    }
+
+    const item = state.items.find(
       x => String(x.id) === String(id)
     );
 
-    if (!i) return;
+    if (!item) return;
 
     if (!confirm(
-      `Hapus metadata "${i.title}" dari Galeri?\n\n` +
+      `Hapus metadata "${item.title}" dari Galeri?\n\n` +
       "File asli di Storage sumber TIDAK akan dihapus."
     )) {
       return;
     }
 
     try {
-      const { error } = await state.client
+      const {
+        error
+      } = await state.client
         .from(CFG.table)
         .delete()
         .eq("id", id);
@@ -940,9 +1320,15 @@
       );
 
       await loadItems();
-    } catch (e) {
+    } catch (error) {
+      console.error(
+        "[TARBIYAH GALERI] Delete:",
+        error
+      );
+
       notify(
-        e.message || "Gagal menghapus metadata.",
+        error.message ||
+        "Gagal menghapus metadata.",
         true
       );
     }
@@ -968,7 +1354,10 @@
         ? safeExternal(path)
         : null;
 
-    if (bucket === "external" && !external) {
+    if (
+      bucket === "external" &&
+      !external
+    ) {
       return null;
     }
 
@@ -980,40 +1369,51 @@
     }
 
     return {
-      key: `${module}|${recordId}|${bucket}|${path}`,
+      key:
+        `${module}|${recordId}|${bucket}|${path}`,
+
       source_module: module,
       source_record_id: recordId,
-      title: clean(title) || "Dokumentasi",
-      description: clean(description) || null,
-      category: mapCategory(category, module),
+
+      title:
+        clean(title) || "Dokumentasi",
+
+      description:
+        clean(description) || null,
+
+      category:
+        mapCategory(category, module),
+
       storage_bucket: bucket,
       storage_path: path,
+
       media_type: type,
+
       source_date: sourceDate || null
     };
   }
 
   function mapCategory(value, module) {
-    const v = norm(value);
+    const category = norm(value);
 
     if (
-      v.includes("kajian") ||
-      v.includes("tauhid") ||
-      v.includes("akidah")
+      category.includes("kajian") ||
+      category.includes("tauhid") ||
+      category.includes("akidah")
     ) {
       return "Kajian";
     }
 
     if (
-      v.includes("pengumuman") ||
-      v.includes("informasi")
+      category.includes("pengumuman") ||
+      category.includes("informasi")
     ) {
       return "Pengumuman";
     }
 
     if (
-      v.includes("kegiatan") ||
-      v.includes("berita")
+      category.includes("kegiatan") ||
+      category.includes("berita")
     ) {
       return "Kegiatan";
     }
@@ -1023,8 +1423,12 @@
       : "Dokumentasi";
   }
 
-  function extractHTMLMedia(html, opts) {
-    const out = [];
+  // ----------------------------------------------------------
+  // Ambil foto/video dari HTML konten sumber.
+  // ----------------------------------------------------------
+
+  function extractHTMLMedia(html, options) {
+    const output = [];
 
     const doc = new DOMParser().parseFromString(
       String(html || ""),
@@ -1035,68 +1439,87 @@
       module,
       record,
       bucket
-    } = opts;
+    } = options;
 
     const add = (path, type) => {
-      const b =
+      const storageBucket =
         path && /^https?:\/\//i.test(path)
           ? "external"
           : bucket;
 
-      const x = mediaCandidate({
+      const candidate = mediaCandidate({
         module,
+
         recordId: record.id,
         title: record.title,
+
         description:
-          record.description || record.excerpt,
+          record.description ||
+          record.excerpt,
+
         category: record.category,
-        bucket: b,
+
+        bucket: storageBucket,
         path,
         type,
+
         sourceDate:
-          record.published_at || record.created_at
+          record.published_at ||
+          record.created_at
       });
 
-      if (x) out.push(x);
+      if (candidate) {
+        output.push(candidate);
+      }
     };
 
-    doc.querySelectorAll("img").forEach(n => {
-      const p =
-        n.getAttribute("data-storage-path") ||
-        n.getAttribute("src");
+    doc.querySelectorAll("img").forEach(node => {
+      const path =
+        node.getAttribute("data-storage-path") ||
+        node.getAttribute("src");
 
-      if (p) add(p, "photo");
+      if (path) {
+        add(path, "photo");
+      }
     });
 
-    doc.querySelectorAll("video").forEach(v => {
-      const p =
-        v.getAttribute("data-storage-path") ||
-        v.getAttribute("src") ||
-        v.querySelector("source")
+    doc.querySelectorAll("video").forEach(video => {
+      const path =
+        video.getAttribute("data-storage-path") ||
+        video.getAttribute("src") ||
+        video.querySelector("source")
           ?.getAttribute("data-storage-path") ||
-        v.querySelector("source")
+        video.querySelector("source")
           ?.getAttribute("src");
 
-      if (p) add(p, "video");
+      if (path) {
+        add(path, "video");
+      }
     });
 
     doc.querySelectorAll(
-      "source[data-storage-path],source[src]"
-    ).forEach(s => {
-      if (s.closest("video")) return;
+      "source[data-storage-path], source[src]"
+    ).forEach(source => {
+      if (source.closest("video")) return;
 
-      const p =
-        s.getAttribute("data-storage-path") ||
-        s.getAttribute("src");
+      const path =
+        source.getAttribute("data-storage-path") ||
+        source.getAttribute("src");
 
-      if (p) add(p, "video");
+      if (path) {
+        add(path, "video");
+      }
     });
 
-    return out;
+    return output;
   }
 
+  // ----------------------------------------------------------
+  // Ambil media dari Pembelajaran.
+  // ----------------------------------------------------------
+
   function collectLearning(row) {
-    const out = [];
+    const output = [];
 
     const base = {
       module: "learning",
@@ -1111,31 +1534,37 @@
     const file = clean(row.file_url);
 
     if (type === "video" && file) {
-      const ext = safeExternal(file);
+      const external = safeExternal(file);
 
       const candidate = mediaCandidate({
         module: "learning",
         recordId: row.id,
+
         title: row.title,
         description: row.description,
         category: row.category,
-        bucket: ext
+
+        bucket: external
           ? "external"
           : CFG.learningBucket,
+
         path: file,
         type: "video",
+
         sourceDate: row.created_at
       });
 
-      if (candidate) out.push(candidate);
+      if (candidate) {
+        output.push(candidate);
+      }
     }
 
-    const thumb = clean(row.thumbnail_url);
+    const thumbnail = clean(row.thumbnail_url);
 
-    if (thumb) {
-      const thumbBucket = isSafePath(
+    if (thumbnail) {
+      const thumbnailBucket = isSafePath(
         CFG.learningBucket,
-        thumb
+        thumbnail
       )
         ? CFG.learningBucket
         : "external";
@@ -1143,51 +1572,69 @@
       const candidate = mediaCandidate({
         module: "learning",
         recordId: row.id,
+
         title: row.title,
         description: row.description,
         category: row.category,
-        bucket: thumbBucket,
-        path: thumb,
+
+        bucket: thumbnailBucket,
+        path: thumbnail,
         type: "photo",
+
         sourceDate: row.created_at
       });
 
-      if (candidate) out.push(candidate);
+      if (candidate) {
+        output.push(candidate);
+      }
     }
 
-    out.push(
+    output.push(
       ...extractHTMLMedia(row.content, base)
     );
 
-    return out;
+    return output;
   }
 
+  // ----------------------------------------------------------
+  // Ambil media dari Berita.
+  // ----------------------------------------------------------
+
   function collectNews(row) {
-    const out = [];
+    const output = [];
+
     const cover = clean(row.cover_url);
 
     if (cover) {
-      const isExternal = !!safeExternal(cover);
+      const isExternal =
+        !!safeExternal(cover);
 
       const candidate = mediaCandidate({
         module: "news",
         recordId: row.id,
+
         title: row.title,
         description: row.excerpt,
         category: row.category,
+
         bucket: isExternal
           ? "external"
           : CFG.newsBucket,
+
         path: cover,
         type: "photo",
+
         sourceDate:
-          row.published_at || row.created_at
+          row.published_at ||
+          row.created_at
       });
 
-      if (candidate) out.push(candidate);
+      if (candidate) {
+        output.push(candidate);
+      }
     }
 
-    out.push(
+    output.push(
       ...extractHTMLMedia(row.content, {
         module: "news",
         record: row,
@@ -1195,11 +1642,28 @@
       })
     );
 
-    return out;
+    return output;
   }
 
+  // ==========================================================
+  // MEMUAT MEDIA SUMBER
+  // Super Admin, Admin, dan Mentor.
+  // ==========================================================
+
   async function loadSourceMedia() {
-    if (!state.isAdmin || state.sourceLoading) return;
+    if (
+      !state.canPublish ||
+      state.sourceLoading
+    ) {
+      return;
+    }
+
+    if (
+      !el.sourceGrid ||
+      !el.sourceCount
+    ) {
+      return;
+    }
 
     state.sourceLoading = true;
 
@@ -1219,43 +1683,55 @@
         } = await state.client
           .from(CFG.learningTable)
           .select("*")
-          .order("created_at", { ascending: false })
+          .order("created_at", {
+            ascending: false
+          })
           .limit(CFG.sourcePageSize);
 
         if (error) throw error;
 
         rows = data || [];
 
-        rows.forEach(r => {
-          candidates.push(...collectLearning(r));
+        rows.forEach(row => {
+          candidates.push(
+            ...collectLearning(row)
+          );
         });
-      } else {
+      } else if (state.sourceModule === "news") {
         const {
           data,
           error
         } = await state.client
           .from(CFG.newsTable)
           .select("*")
-          .order("created_at", { ascending: false })
+          .order("created_at", {
+            ascending: false
+          })
           .limit(CFG.sourcePageSize);
 
         if (error) throw error;
 
         rows = data || [];
 
-        rows.forEach(r => {
-          candidates.push(...collectNews(r));
+        rows.forEach(row => {
+          candidates.push(
+            ...collectNews(row)
+          );
         });
       }
 
+      // Hilangkan media sumber yang duplikat.
       const unique = new Map();
 
-      candidates.forEach(c => {
-        unique.set(c.key, c);
+      candidates.forEach(candidate => {
+        unique.set(candidate.key, candidate);
       });
 
-      state.sourceRows = [...unique.values()];
+      state.sourceRows = [
+        ...unique.values()
+      ];
 
+      // Periksa media yang sudah pernah diimport.
       const {
         data: linked,
         error: linkedError
@@ -1264,14 +1740,18 @@
         .select(
           "source_module,source_record_id,storage_bucket,storage_path"
         )
-        .not("source_record_id", "is", null)
+        .not(
+          "source_record_id",
+          "is",
+          null
+        )
         .limit(1000);
 
       if (linkedError) throw linkedError;
 
       state.existingSourceKeys = new Set(
-        (linked || []).map(i =>
-          `${i.source_module}|${i.source_record_id}|${i.storage_bucket}|${i.storage_path}`
+        (linked || []).map(item =>
+          `${item.source_module}|${item.source_record_id}|${item.storage_bucket}|${item.storage_path}`
         )
       );
 
@@ -1287,31 +1767,41 @@
 
       el.sourceCount.textContent =
         `${state.sourceRows.length} media ditemukan dari ${rows.length} data`;
-    } catch (e) {
+    } catch (error) {
       console.error(
         "[TARBIYAH GALERI] Sumber media:",
-        e
+        error
       );
 
       el.sourceGrid.innerHTML = `
         <div class="gallery-state">
           Media sumber gagal dimuat.<br>
-          ${esc(e.message || "Periksa akses tabel sumber.")}
+          ${esc(
+            error.message ||
+            "Periksa akses tabel sumber."
+          )}
         </div>
       `;
 
-      el.sourceCount.textContent = "Gagal memuat";
+      el.sourceCount.textContent =
+        "Gagal memuat";
     } finally {
       state.sourceLoading = false;
     }
   }
 
+  // ==========================================================
+  // RENDER PILIHAN MEDIA SUMBER
+  // ==========================================================
+
   async function renderSourceRows() {
+    if (!el.sourceGrid) return;
+
     const existing = state.existingSourceKeys;
 
-    el.sourceGrid.innerHTML = state.sourceRows
-      .map((r, index) => {
-        const imported = existing.has(r.key);
+    el.sourceGrid.innerHTML =
+      state.sourceRows.map((row, index) => {
+        const imported = existing.has(row.key);
 
         return `
           <label class="gallery-source-card ${
@@ -1324,22 +1814,24 @@
             >
 
             <span class="gallery-source-icon">
-              ${r.media_type === "video" ? "▶" : "▧"}
+              ${row.media_type === "video" ? "▶" : "▧"}
             </span>
 
             <span class="gallery-source-info">
-              <strong>${esc(r.title)}</strong>
+              <strong>${esc(row.title)}</strong>
 
               <small>
                 ${
-                  r.media_type === "video"
+                  row.media_type === "video"
                     ? "Video"
                     : "Foto"
                 }
-                · ${esc(r.category)}
+
+                · ${esc(row.category)}
+
                 · ${
                   esc(
-                    r.source_module === "learning"
+                    row.source_module === "learning"
                       ? "Pembelajaran"
                       : "Berita & Pengumuman"
                   )
@@ -1354,21 +1846,24 @@
             </span>
           </label>
         `;
-      })
-      .join("");
+      }).join("");
 
     await Promise.all(
-      state.sourceRows.map(async (r, index) => {
-        const card = $(
+      state.sourceRows.map(async (row, index) => {
+        const input = $(
           `.gallery-source-card input[value="${index}"]`,
           el.sourceGrid
-        )?.closest(".gallery-source-card");
+        );
+
+        const card = input?.closest(
+          ".gallery-source-card"
+        );
 
         if (!card) return;
 
         const url = await signedURL(
-          r.storage_bucket,
-          r.storage_path
+          row.storage_bucket,
+          row.storage_path
         );
 
         if (!url) return;
@@ -1377,222 +1872,428 @@
           ".gallery-source-icon"
         );
 
-        if (r.media_type === "video") {
-          const v = document.createElement("span");
-          v.textContent = "▶";
-          icon.replaceChildren(v);
+        if (!icon) return;
+
+        if (row.media_type === "video") {
+          const videoIcon =
+            document.createElement("span");
+
+          videoIcon.textContent = "▶";
+
+          icon.replaceChildren(videoIcon);
         } else {
-          const img = document.createElement("img");
-          img.src = url;
-          img.alt = "";
-          icon.replaceChildren(img);
+          const image =
+            document.createElement("img");
+
+          image.src = url;
+          image.alt = "";
+          image.loading = "lazy";
+
+          icon.replaceChildren(image);
         }
       })
     );
   }
 
-  async function addSourceMedia() {
-    if (!state.isAdmin) return;
+  // ==========================================================
+  // IMPORT MEDIA SUMBER KE GALERI
+  // Super Admin, Admin, dan Mentor.
+  // ==========================================================
 
-    const selected = $$(".gallery-source-card input:checked", el.sourceGrid)
-      .map(x => state.sourceRows[Number(x.value)])
+  async function addSourceMedia() {
+    if (!state.canPublish) return;
+
+    if (!el.sourceGrid || !el.sourceAdd) {
+      return;
+    }
+
+    const selected = $$(
+      ".gallery-source-card input:checked",
+      el.sourceGrid
+    )
+      .map(input =>
+        state.sourceRows[Number(input.value)]
+      )
       .filter(Boolean);
 
     if (!selected.length) {
-      notify("Pilih minimal satu media sumber.", true);
+      notify(
+        "Pilih minimal satu media sumber.",
+        true
+      );
+
       return;
     }
 
     el.sourceAdd.disabled = true;
 
-    let ok = 0;
-    const fail = [];
-    const status = el.uploadStatus.value;
+    let success = 0;
+    let skipped = 0;
+
+    const failures = [];
+
+    const status = el.uploadStatus?.value ||
+      "draft";
 
     try {
-      for (const r of selected) {
+      if (!CFG.statuses.includes(status)) {
+        throw new Error(
+          "Status publikasi tidak valid."
+        );
+      }
+
+      for (const row of selected) {
         try {
+          // Pemeriksaan ulang agar tidak terjadi duplikasi.
           const {
             data: found,
             error: findError
           } = await state.client
             .from(CFG.table)
             .select("id")
-            .eq("source_module", r.source_module)
-            .eq("source_record_id", r.source_record_id)
-            .eq("storage_bucket", r.storage_bucket)
-            .eq("storage_path", r.storage_path)
+            .eq(
+              "source_module",
+              row.source_module
+            )
+            .eq(
+              "source_record_id",
+              row.source_record_id
+            )
+            .eq(
+              "storage_bucket",
+              row.storage_bucket
+            )
+            .eq(
+              "storage_path",
+              row.storage_path
+            )
             .limit(1);
 
           if (findError) throw findError;
 
-          if (found?.length) continue;
+          if (found?.length) {
+            skipped++;
+            state.existingSourceKeys.add(row.key);
+            continue;
+          }
 
           const payload = {
             id: crypto.randomUUID(),
-            title: r.title,
-            description: r.description,
-            category: r.category,
-            media_type: r.media_type,
-            storage_bucket: r.storage_bucket,
-            storage_path: r.storage_path,
-            source_module: r.source_module,
-            source_record_id: r.source_record_id,
+
+            title: row.title,
+            description: row.description,
+            category: row.category,
+
+            media_type: row.media_type,
+
+            storage_bucket: row.storage_bucket,
+            storage_path: row.storage_path,
+
+            source_module: row.source_module,
+            source_record_id: row.source_record_id,
+
             thumbnail_bucket: null,
             thumbnail_path: null,
+
             status,
+
             is_featured: false,
             sort_order: 0,
+
             uploaded_by: state.user.id,
+
             published_by:
               status === "published"
                 ? state.user.id
                 : null,
+
             published_at:
               status === "published"
                 ? new Date().toISOString()
                 : null
           };
 
-          const { error } = await state.client
+          const {
+            error
+          } = await state.client
             .from(CFG.table)
             .insert(payload);
 
           if (error) throw error;
 
-          ok++;
-          state.existingSourceKeys.add(r.key);
-        } catch (e) {
-          fail.push(e.message || "gagal ditambahkan");
+          success++;
+
+          state.existingSourceKeys.add(row.key);
+        } catch (error) {
+          failures.push(
+            error.message ||
+            "Gagal menambahkan media."
+          );
         }
       }
 
       await loadItems();
       await renderSourceRows();
 
-      const msg =
-        `${ok} media baru berhasil ditambahkan ke Galeri.`;
+      const message =
+        `${success} media baru berhasil ditambahkan ke Galeri.` +
+        (skipped
+          ? ` ${skipped} media dilewati karena sudah ada.`
+          : "");
 
-      notify(msg, fail.length > 0);
+      notify(
+        message,
+        failures.length > 0
+      );
 
       showMessage(
-        fail.length
-          ? `${msg} ${fail.join(" | ")}`
-          : msg,
-        fail.length > 0
+        failures.length
+          ? `${message} ${failures.join(" | ")}`
+          : message,
+        failures.length > 0
+      );
+    } catch (error) {
+      console.error(
+        "[TARBIYAH GALERI] Import:",
+        error
+      );
+
+      notify(
+        error.message ||
+        "Import media gagal.",
+        true
       );
     } finally {
       el.sourceAdd.disabled = false;
     }
   }
 
+  // ==========================================================
+  // EVENT LISTENERS
+  // ==========================================================
+
   function bindEvents() {
-    el.form.addEventListener("submit", saveUpload);
+    // Form upload.
+    el.form?.addEventListener(
+      "submit",
+      saveUpload
+    );
 
-    el.refresh.addEventListener("click", loadItems);
+    // Refresh Galeri.
+    el.refresh?.addEventListener(
+      "click",
+      loadItems
+    );
 
-    [el.search, el.category, el.type].forEach(input => {
+    // Filter Galeri.
+    [
+      el.search,
+      el.category,
+      el.type
+    ].filter(Boolean).forEach(input => {
       input.addEventListener(
-        input === el.search ? "input" : "change",
+        input === el.search
+          ? "input"
+          : "change",
         render
       );
     });
 
-    el.files.addEventListener("change", () => {
-      const f = [...el.files.files];
+    // Preview nama file yang dipilih.
+    el.files?.addEventListener(
+      "change",
+      () => {
+        const files = [...(el.files.files || [])];
 
-      el.preview.textContent = f.length
-        ? f.map(x =>
-            `${x.name} (${(x.size / 1048576).toFixed(2)} MB)`
-          ).join(" • ")
-        : "";
-    });
+        if (!el.preview) return;
 
-    el.tabs
-      .querySelectorAll("[data-gallery-status]")
-      .forEach(b => {
-        b.addEventListener("click", async () => {
-          state.status = b.dataset.galleryStatus;
-
-          el.tabs
-            .querySelectorAll("button")
-            .forEach(x => {
-              x.classList.toggle("active", x === b);
-            });
-
-          await loadItems();
-        });
-      });
-
-    el.grid.addEventListener("click", e => {
-      const t = e.target.closest(
-        "[data-gallery-open],[data-gallery-edit],[data-gallery-publish],[data-gallery-archive],[data-gallery-delete]"
-      );
-
-      if (!t) return;
-
-      if (t.dataset.galleryOpen) {
-        openLightbox(t.dataset.galleryOpen);
-      } else if (t.dataset.galleryEdit) {
-        editItem(t.dataset.galleryEdit);
-      } else if (t.dataset.galleryPublish) {
-        setStatus(t.dataset.galleryPublish, "published");
-      } else if (t.dataset.galleryArchive) {
-        setStatus(t.dataset.galleryArchive, "archived");
-      } else if (t.dataset.galleryDelete) {
-        deleteMetadata(t.dataset.galleryDelete);
+        el.preview.textContent = files.length
+          ? files.map(file =>
+              `${file.name} (${(
+                file.size / 1048576
+              ).toFixed(2)} MB)`
+            ).join(" • ")
+          : "";
       }
-    });
+    );
 
-    el.sourcePanel
-      .querySelectorAll("[data-gallery-source]")
-      .forEach(b => {
-        b.addEventListener("click", async () => {
-          state.sourceModule = b.dataset.gallerySource;
+    // Filter status Draf, Terbit, Arsip, Semua.
+    el.tabs?.addEventListener(
+      "click",
+      async event => {
+        const button = event.target.closest(
+          "[data-gallery-status]"
+        );
 
-          el.sourcePanel
-            .querySelectorAll("[data-gallery-source]")
-            .forEach(x => {
-              x.classList.toggle("active", x === b);
-            });
+        if (!button || !state.isAdmin) return;
 
-          await loadSourceMedia();
-        });
-      });
+        const status =
+          button.dataset.galleryStatus;
 
-    el.sourceAdd.addEventListener(
+        if (
+          status !== "all" &&
+          !CFG.statuses.includes(status)
+        ) {
+          return;
+        }
+
+        state.status = status;
+
+        el.tabs
+          .querySelectorAll("button")
+          .forEach(item => {
+            item.classList.toggle(
+              "active",
+              item === button
+            );
+          });
+
+        await loadItems();
+      }
+    );
+
+    // Aksi kartu Galeri.
+    el.grid?.addEventListener(
+      "click",
+      event => {
+        const target = event.target.closest(
+          "[data-gallery-open]," +
+          "[data-gallery-edit]," +
+          "[data-gallery-publish]," +
+          "[data-gallery-archive]," +
+          "[data-gallery-delete]"
+        );
+
+        if (!target) return;
+
+        if (target.dataset.galleryOpen) {
+          openLightbox(
+            target.dataset.galleryOpen
+          );
+
+        } else if (target.dataset.galleryEdit) {
+          if (!state.isAdmin) return;
+
+          editItem(
+            target.dataset.galleryEdit
+          );
+
+        } else if (target.dataset.galleryPublish) {
+          if (!state.isAdmin) return;
+
+          setStatus(
+            target.dataset.galleryPublish,
+            "published"
+          );
+
+        } else if (target.dataset.galleryArchive) {
+          if (!state.isAdmin) return;
+
+          setStatus(
+            target.dataset.galleryArchive,
+            "archived"
+          );
+
+        } else if (target.dataset.galleryDelete) {
+          if (!state.isSuperAdmin) return;
+
+          deleteMetadata(
+            target.dataset.galleryDelete
+          );
+        }
+      }
+    );
+
+    // Pilihan sumber Pembelajaran / Berita.
+    el.sourcePanel?.addEventListener(
+      "click",
+      async event => {
+        const button = event.target.closest(
+          "[data-gallery-source]"
+        );
+
+        if (!button || !state.canPublish) {
+          return;
+        }
+
+        const module =
+          button.dataset.gallerySource;
+
+        if (
+          !["learning", "news"].includes(module)
+        ) {
+          return;
+        }
+
+        state.sourceModule = module;
+
+        el.sourcePanel
+          .querySelectorAll("[data-gallery-source]")
+          .forEach(item => {
+            item.classList.toggle(
+              "active",
+              item === button
+            );
+          });
+
+        await loadSourceMedia();
+      }
+    );
+
+    // Tambahkan media sumber.
+    el.sourceAdd?.addEventListener(
       "click",
       addSourceMedia
     );
 
-    el.sourceRefresh.addEventListener(
+    // Refresh media sumber.
+    el.sourceRefresh?.addEventListener(
       "click",
       loadSourceMedia
     );
 
-    $("#galleryLightboxClose").addEventListener(
+    // Tutup lightbox.
+    $("#galleryLightboxClose")?.addEventListener(
       "click",
       closeLightbox
     );
 
-    el.lightbox.addEventListener("click", e => {
-      if (e.target === el.lightbox) {
-        closeLightbox();
+    el.lightbox?.addEventListener(
+      "click",
+      event => {
+        if (event.target === el.lightbox) {
+          closeLightbox();
+        }
       }
-    });
+    );
 
-    document.addEventListener("keydown", e => {
-      if (
-        e.key === "Escape" &&
-        !el.lightbox.hidden
-      ) {
-        closeLightbox();
+    // Tombol Escape untuk menutup lightbox.
+    document.addEventListener(
+      "keydown",
+      event => {
+        if (
+          event.key === "Escape" &&
+          el.lightbox &&
+          !el.lightbox.hidden
+        ) {
+          closeLightbox();
+        }
       }
-    });
+    );
   }
+
+  // ==========================================================
+  // INITIALIZATION
+  // ==========================================================
 
   async function initialize() {
     try {
+      if (!el.grid) {
+        throw new Error(
+          "Elemen #galleryGrid tidak ditemukan pada halaman."
+        );
+      }
+
       state.client = getClient();
 
       await loadIdentity();
@@ -1601,46 +2302,80 @@
 
       await loadItems();
 
-      if (state.isAdmin) {
+      // Hanya pengelola Galeri yang mengambil media sumber.
+      if (state.canPublish) {
         await loadSourceMedia();
       }
 
       console.info(
-        "[TARBIYAH GALERI] v2.0.0 siap",
+        `[TARBIYAH GALERI] v${VERSION} siap.`,
         state.roles
       );
-    } catch (e) {
+    } catch (error) {
       console.error(
         "[TARBIYAH GALERI] Inisialisasi:",
-        e
+        error
       );
 
       if (el.grid) {
         el.grid.innerHTML = `
           <div class="gallery-state">
             Galeri tidak dapat diinisialisasi.<br>
-            ${esc(e.message || "Periksa autentikasi dan konfigurasi.")}
+            ${esc(
+              error.message ||
+              "Periksa autentikasi dan konfigurasi."
+            )}
           </div>
         `;
       }
 
       notify(
-        e.message || "Modul Galeri gagal dimuat.",
+        error.message ||
+        "Modul Galeri gagal dimuat.",
         true
       );
     }
   }
 
-  if ($("#galleryYear")) {
-    $("#galleryYear").textContent =
+  // ==========================================================
+  // FOOTER YEAR
+  // ==========================================================
+
+  const year = $("#galleryYear");
+
+  if (year) {
+    year.textContent =
       new Date().getFullYear();
   }
 
+  // ==========================================================
+  // PUBLIC API
+  // ==========================================================
+
   window.TARBIYAH_GALLERY = {
-    version: CFG.version,
+    version: VERSION,
+
     refresh: loadItems,
-    refreshSources: loadSourceMedia
+
+    refreshSources: loadSourceMedia,
+
+    getAccess() {
+      return {
+        roles: [...state.roles],
+
+        isSuperAdmin: state.isSuperAdmin,
+        isAdmin: state.isAdmin,
+
+        canPublish: state.canPublish,
+
+        canDelete: state.isSuperAdmin
+      };
+    }
   };
+
+  // ==========================================================
+  // START
+  // ==========================================================
 
   if (document.readyState === "loading") {
     document.addEventListener(
@@ -1651,4 +2386,5 @@
   } else {
     initialize();
   }
+
 })();
