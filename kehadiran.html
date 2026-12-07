@@ -8,15 +8,6 @@
   <meta name="description" content="Riwayat Kehadiran Anggota TARBIYAH">
   <title>Riwayat Kehadiran | TARBIYAH</title>
 
-  <!-- ERUDA CONSOLE -->
-  <script src="https://cdn.jsdelivr.net/npm/eruda"></script>
-  <script>
-    if (window.eruda) {
-      window.eruda.init();
-      console.log("[TARBIYAH] Eruda Console aktif.");
-    }
-  </script>
-
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" href="./assets/icons/icon-192.png">
 
@@ -38,14 +29,68 @@
       --attendance-border: var(--border, rgba(255,255,255,.09));
     }
 
+    * {
+      box-sizing: border-box;
+    }
+
     body {
       font-family: Inter, sans-serif;
+      min-height: 100vh;
     }
 
     .attendance-page {
-      width: min(1100px, 100%);
+      width: min(1150px, 100%);
       margin: auto;
-      padding: 24px 18px 100px;
+      padding: 22px 18px 100px;
+    }
+
+    .attendance-topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 25px;
+      padding-bottom: 15px;
+      border-bottom: 1px solid var(--attendance-border);
+    }
+
+    .attendance-brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+      text-decoration: none;
+      color: inherit;
+    }
+
+    .attendance-brand img {
+      width: 38px;
+      height: 38px;
+      object-fit: contain;
+    }
+
+    .attendance-brand strong {
+      display: block;
+      font: 800 1rem Poppins, sans-serif;
+      letter-spacing: .04em;
+    }
+
+    .attendance-brand small {
+      display: block;
+      color: var(--attendance-muted);
+      font-size: .68rem;
+      margin-top: 2px;
+    }
+
+    .attendance-theme-button {
+      width: 42px;
+      height: 42px;
+      border-radius: 12px;
+      border: 1px solid var(--attendance-border);
+      background: var(--attendance-card);
+      color: inherit;
+      font-size: 1.1rem;
+      cursor: pointer;
     }
 
     .attendance-header {
@@ -91,6 +136,51 @@
       border-radius: 50%;
     }
 
+    .attendance-role {
+      display: inline-flex;
+      align-items: center;
+      border-radius: 30px;
+      padding: 7px 11px;
+      background: rgba(16,185,129,.1);
+      color: var(--attendance-green);
+      font-size: .72rem;
+      font-weight: 800;
+      margin-top: 10px;
+    }
+
+    .attendance-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .attendance-button {
+      min-height: 40px;
+      border: 0;
+      background: #047857;
+      color: white;
+      border-radius: 10px;
+      padding: 10px 14px;
+      font: 700 .78rem Inter, sans-serif;
+      cursor: pointer;
+    }
+
+    .attendance-button.secondary {
+      background: transparent;
+      color: inherit;
+      border: 1px solid var(--attendance-border);
+    }
+
+    .attendance-button:hover {
+      filter: brightness(1.12);
+    }
+
+    .attendance-button:disabled {
+      opacity: .55;
+      cursor: not-allowed;
+    }
+
     .attendance-summary {
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -107,6 +197,7 @@
 
     .summary-card {
       padding: 17px;
+      min-width: 0;
     }
 
     .summary-icon {
@@ -128,6 +219,7 @@
     .attendance-panel {
       padding: 19px;
       margin-bottom: 18px;
+      min-width: 0;
     }
 
     .panel-heading {
@@ -147,8 +239,8 @@
     .panel-heading p {
       color: var(--attendance-muted);
       font-size: .77rem;
-      margin: 5px 0 0;
       line-height: 1.6;
+      margin: 5px 0 0;
     }
 
     .attendance-progress {
@@ -197,25 +289,6 @@
       border-color: rgba(248,113,113,.2);
     }
 
-    .attendance-button {
-      border: 0;
-      background: #047857;
-      color: white;
-      border-radius: 10px;
-      padding: 10px 14px;
-      font: 700 .78rem Inter, sans-serif;
-      cursor: pointer;
-    }
-
-    .attendance-button:hover {
-      background: #059669;
-    }
-
-    .attendance-button:disabled {
-      opacity: .6;
-      cursor: wait;
-    }
-
     .attendance-tabs {
       display: flex;
       gap: 8px;
@@ -256,12 +329,6 @@
       background: var(--attendance-card);
       font: inherit;
       font-size: .8rem;
-      outline: none;
-    }
-
-    .attendance-filters input:focus,
-    .attendance-filters select:focus {
-      border-color: var(--attendance-green);
     }
 
     .attendance-filters input {
@@ -269,33 +336,67 @@
       min-width: 160px;
     }
 
-    .member-filter {
-      display: none;
+    .member-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+      gap: 11px;
+    }
+
+    .member-card {
+      display: flex;
+      align-items: center;
+      gap: 11px;
       width: 100%;
-      margin-bottom: 14px;
-    }
-
-    .member-filter.visible {
-      display: block;
-    }
-
-    .member-filter label {
-      display: block;
-      color: var(--attendance-muted);
-      font-size: .75rem;
-      margin-bottom: 7px;
-      font-weight: 600;
-    }
-
-    .member-filter select {
-      width: 100%;
+      text-align: left;
+      padding: 13px;
       border: 1px solid var(--attendance-border);
-      border-radius: 10px;
-      padding: 11px 12px;
+      background: transparent;
       color: inherit;
-      background: var(--attendance-card);
-      font: inherit;
-      font-size: .82rem;
+      border-radius: 13px;
+      cursor: pointer;
+      min-width: 0;
+    }
+
+    .member-card.active {
+      border-color: var(--attendance-green);
+      background: rgba(16,185,129,.08);
+    }
+
+    .member-avatar {
+      display: grid;
+      place-items: center;
+      width: 42px;
+      height: 42px;
+      flex: 0 0 42px;
+      border-radius: 50%;
+      background: rgba(16,185,129,.12);
+      color: var(--attendance-green);
+      font-weight: 800;
+    }
+
+    .member-info {
+      min-width: 0;
+      flex: 1;
+    }
+
+    .member-info strong {
+      display: block;
+      font-size: .8rem;
+      overflow-wrap: anywhere;
+    }
+
+    .member-info small {
+      display: block;
+      margin-top: 4px;
+      color: var(--attendance-muted);
+      font-size: .68rem;
+      overflow-wrap: anywhere;
+    }
+
+    .member-count {
+      color: var(--attendance-muted);
+      font-size: .72rem;
+      margin-top: 12px;
     }
 
     .attendance-list {
@@ -369,12 +470,13 @@
       margin-top: 8px;
     }
 
-    .attendance-status.absent {
+    .attendance-status.alpa {
       background: rgba(248,113,113,.1);
       color: #f87171;
     }
 
-    .attendance-status.permission {
+    .attendance-status.izin,
+    .attendance-status.sakit {
       background: rgba(251,191,36,.1);
       color: #fbbf24;
     }
@@ -454,14 +556,6 @@
       color: #f87171;
     }
 
-    .attendance-member {
-      display: inline-block;
-      margin-top: 7px;
-      color: var(--attendance-green);
-      font-size: .72rem;
-      font-weight: 700;
-    }
-
     .attendance-empty {
       text-align: center;
       padding: 35px 15px;
@@ -478,14 +572,41 @@
       margin-bottom: 10px;
     }
 
+    .import-preview {
+      overflow-x: auto;
+      margin-top: 12px;
+    }
+
+    .import-preview table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: .72rem;
+    }
+
+    .import-preview th,
+    .import-preview td {
+      padding: 9px;
+      text-align: left;
+      border-bottom: 1px solid var(--attendance-border);
+      white-space: nowrap;
+    }
+
+    .import-preview th {
+      color: var(--attendance-green);
+    }
+
     .attendance-loading {
       opacity: .65;
       pointer-events: none;
     }
 
+    [hidden] {
+      display: none !important;
+    }
+
     @media(max-width: 650px) {
       .attendance-page {
-        padding: 19px 13px 90px;
+        padding: 16px 13px 90px;
       }
 
       .attendance-summary {
@@ -511,6 +632,14 @@
       .attendance-status {
         display: table;
       }
+
+      .attendance-actions {
+        width: 100%;
+      }
+
+      .attendance-actions button {
+        flex: 1;
+      }
     }
 
     @media(max-width: 370px) {
@@ -526,23 +655,68 @@
 </head>
 
 <body>
+
   <main class="attendance-page" data-module="kehadiran">
+
+    <div class="attendance-topbar">
+      <a class="attendance-brand" href="./tarbiyah.html">
+        <img src="./assets/icons/icon-192.png" alt="Logo TARBIYAH">
+        <span>
+          <strong>TARBIYAH</strong>
+          <small>Pembelajaran Muslim</small>
+        </span>
+      </a>
+
+      <button
+        type="button"
+        id="btnTheme"
+        class="attendance-theme-button"
+        data-theme-toggle
+        aria-label="Ubah tema tampilan"
+        title="Ubah tema">
+        ◐
+      </button>
+    </div>
 
     <header class="attendance-header">
       <div>
         <div class="attendance-badge">REKAM JEJAK KEGIATAN</div>
         <h1>Riwayat Kehadiran</h1>
         <p>
-          Lihat perjalanan keikutsertaan dalam kajian,
+          Pantau perjalanan keikutsertaan dalam kajian,
           pembelajaran, dan kegiatan TARBIYAH.
         </p>
+        <div class="attendance-role" id="roleLabel">Memeriksa hak akses...</div>
       </div>
 
-      <button class="attendance-button" id="refreshAttendance" type="button">
-        ↻ Perbarui
-      </button>
+      <div class="attendance-actions">
+        <button class="attendance-button secondary" id="downloadTemplate" type="button" hidden>
+          ↓ Template Import
+        </button>
+
+        <button class="attendance-button secondary" id="importButton" type="button" hidden>
+          ↑ Import Excel
+        </button>
+
+        <button class="attendance-button" id="exportButton" type="button" hidden>
+          ↓ Export Excel
+        </button>
+
+        <button class="attendance-button secondary" id="refreshAttendance" type="button">
+          ↻ Perbarui
+        </button>
+
+        <input
+          type="file"
+          id="importFile"
+          accept=".xlsx,.xls,.csv"
+          hidden>
+      </div>
     </header>
 
+    <div class="attendance-message" id="attendanceMessage" role="status"></div>
+
+    <!-- RINGKASAN -->
     <section class="attendance-summary">
       <article class="summary-card">
         <div class="summary-icon">📚</div>
@@ -563,11 +737,12 @@
       </article>
     </section>
 
+    <!-- GRAFIK RINGKASAN -->
     <section class="attendance-panel">
       <div class="panel-heading">
         <div>
           <h2>📊 Tingkat Kehadiran</h2>
-          <p>Persentase berdasarkan catatan kehadiran yang tersedia.</p>
+          <p>Persentase berdasarkan status kehadiran yang tercatat.</p>
         </div>
       </div>
 
@@ -580,32 +755,41 @@
       </p>
     </section>
 
+    <!-- DAFTAR ANGGOTA -->
+    <section class="attendance-panel" id="memberPanel" hidden>
+      <div class="panel-heading">
+        <div>
+          <h2>👥 Daftar Anggota</h2>
+          <p id="memberPanelDescription">
+            Anggota yang dapat diakses sesuai hak akun.
+          </p>
+        </div>
+      </div>
+
+      <div class="member-grid" id="memberList"></div>
+      <div class="member-count" id="memberCount"></div>
+    </section>
+
+    <!-- RIWAYAT -->
     <section class="attendance-panel">
       <div class="panel-heading">
         <div>
           <h2>🗓️ Riwayat Kegiatan</h2>
-          <p id="attendanceDescription">
+          <p id="historyDescription">
             Arsip historis dan kajian terbaru.
           </p>
         </div>
       </div>
 
-      <div class="attendance-message" id="attendanceMessage" role="status"></div>
-
-      <div class="member-filter" id="memberFilterWrapper">
-        <label for="memberFilter">Pilih anggota</label>
-        <select id="memberFilter">
-          <option value="all">Semua anggota</option>
-        </select>
-      </div>
-
       <div class="attendance-tabs" role="group" aria-label="Kategori riwayat">
         <button class="attendance-tab active" type="button" data-source="all">
-          Semua Kajian
+          Semua
         </button>
+
         <button class="attendance-tab" type="button" data-source="historical">
           Arsip Historis
         </button>
+
         <button class="attendance-tab" type="button" data-source="latest">
           Kajian Terbaru
         </button>
@@ -615,9 +799,8 @@
         <input
           type="search"
           id="attendanceSearch"
-          placeholder="Cari judul kajian atau topik..."
-          aria-label="Cari kajian atau topik"
-        >
+          placeholder="Cari nama, kajian, atau topik..."
+          aria-label="Cari riwayat">
 
         <select id="attendanceFilter" aria-label="Filter status">
           <option value="all">Semua Status</option>
@@ -636,8 +819,36 @@
         </div>
       </div>
     </section>
+
+    <!-- IMPORT PREVIEW -->
+    <section class="attendance-panel" id="importPanel" hidden>
+      <div class="panel-heading">
+        <div>
+          <h2>📥 Pratinjau Import Arsip</h2>
+          <p>
+            Periksa data sebelum dikirim ke Supabase.
+            Import hanya memproses arsip kehadiran historis.
+          </p>
+        </div>
+      </div>
+
+      <div class="attendance-message show" id="importMessage"></div>
+      <div class="import-preview" id="importPreview"></div>
+
+      <div class="attendance-actions" style="margin-top:15px">
+        <button type="button" class="attendance-button" id="applyImport" disabled>
+          Konfirmasi Import
+        </button>
+
+        <button type="button" class="attendance-button secondary" id="cancelImport">
+          Batalkan
+        </button>
+      </div>
+    </section>
+
   </main>
 
+  <!-- DEPENDENSI TARBIYAH -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="./js/config.js"></script>
   <script src="./js/supabase-client.js"></script>
@@ -652,20 +863,32 @@
   (() => {
     "use strict";
 
+    if (window.__TARBIYAH_ATTENDANCE_V2__) return;
+    window.__TARBIYAH_ATTENDANCE_V2__ = true;
+
     const $ = id => document.getElementById(id);
 
-    const state = {
-      client: null,
-      user: null,
-      roles: [],
-      roleMode: "member",
-      ownMember: null,
-      members: [],
-      memberMap: new Map(),
-      selectedMemberId: "all",
-      records: [],
-      source: "all",
-      loading: false
+    const CONFIG = {
+      roleTable: "user_roles",
+      pageSize: 1000,
+      timezone: "Asia/Jakarta",
+      xlsxURL: "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"
+    };
+
+    const ROLE_PRIORITY = [
+      "super_admin",
+      "admin",
+      "mentor",
+      "member",
+      "registered_user"
+    ];
+
+    const ROLE_LABELS = {
+      super_admin: "SUPER ADMIN",
+      admin: "ADMIN",
+      mentor: "MENTOR",
+      member: "ANGGOTA",
+      registered_user: "PENGGUNA TERDAFTAR"
     };
 
     const STATUS_LABELS = {
@@ -676,14 +899,51 @@
       unknown: "Belum ada catatan"
     };
 
-    const STATUS_VALUES = ["hadir", "izin", "sakit", "alpa"];
+    const state = {
+      client: null,
+      user: null,
+      roles: [],
+      role: null,
 
-    function getSupabase() {
-      return window.tarbiyahSupabase || null;
+      members: [],
+      memberMap: new Map(),
+
+      meetings: [],
+      meetingMap: new Map(),
+
+      records: [],
+      source: "all",
+      selectedMemberId: "all",
+
+      importRows: [],
+      loading: false,
+      importing: false,
+      initialized: false,
+      xlsxPromise: null
+    };
+
+    /* =====================================================
+       UTILITAS
+    ===================================================== */
+
+    function log(...args) {
+      console.info("[TARBIYAH KEHADIRAN]", ...args);
+    }
+
+    function logError(...args) {
+      console.error("[TARBIYAH KEHADIRAN]", ...args);
+    }
+
+    function clean(value) {
+      return String(value ?? "").trim();
+    }
+
+    function uniqueIds(values) {
+      return [...new Set((values || []).filter(Boolean))];
     }
 
     function normalizeStatus(value) {
-      const status = String(value || "").toLowerCase().trim();
+      const status = clean(value).toLowerCase();
 
       if (["hadir", "present", "attended"].includes(status)) return "hadir";
       if (["izin", "permission"].includes(status)) return "izin";
@@ -691,23 +951,6 @@
       if (["alpa", "absent"].includes(status)) return "alpa";
 
       return "unknown";
-    }
-
-    function uniqueIds(values) {
-      return [...new Set((values || []).filter(Boolean))];
-    }
-
-    function showMessage(message, isError = false) {
-      const element = $("attendanceMessage");
-      element.textContent = message;
-      element.classList.add("show");
-      element.classList.toggle("error", isError);
-    }
-
-    function clearMessage() {
-      const element = $("attendanceMessage");
-      element.textContent = "";
-      element.classList.remove("show", "error");
     }
 
     function safeDate(value) {
@@ -722,12 +965,12 @@
 
       if (!date) return "Tanggal belum diketahui";
 
-      return date.toLocaleDateString("id-ID", {
+      return new Intl.DateTimeFormat("id-ID", {
+        timeZone: CONFIG.timezone,
         day: "numeric",
         month: "long",
-        year: "numeric",
-        timeZone: "Asia/Jakarta"
-      });
+        year: "numeric"
+      }).format(date);
     }
 
     function dateBox(value) {
@@ -738,131 +981,236 @@
       }
 
       return {
-        day: date.toLocaleDateString("id-ID", {
-          day: "2-digit",
-          timeZone: "Asia/Jakarta"
-        }),
-        month: date.toLocaleDateString("id-ID", {
-          month: "short",
-          timeZone: "Asia/Jakarta"
-        })
+        day: new Intl.DateTimeFormat("id-ID", {
+          timeZone: CONFIG.timezone,
+          day: "2-digit"
+        }).format(date),
+
+        month: new Intl.DateTimeFormat("id-ID", {
+          timeZone: CONFIG.timezone,
+          month: "short"
+        }).format(date)
       };
     }
 
-    function statusClass(status) {
-      if (status === "alpa") return "absent";
-      if (status === "izin" || status === "sakit") return "permission";
-      if (status === "unknown") return "unknown";
-      return "";
+    function escapeHTML(value) {
+      return String(value ?? "").replace(/[&<>"']/g, char => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;"
+      })[char]);
     }
 
-    function createStatusBadge(status) {
-      const badge = document.createElement("span");
-      badge.className = `attendance-status ${statusClass(status)}`;
-      badge.textContent = STATUS_LABELS[status] || STATUS_LABELS.unknown;
-      return badge;
+    function showMessage(message, isError = false) {
+      const element = $("attendanceMessage");
+
+      element.textContent = message;
+      element.classList.add("show");
+      element.classList.toggle("error", isError);
     }
 
-    function createEmpty(message, icon = "📭") {
-      const empty = document.createElement("div");
-      empty.className = "attendance-empty";
+    function clearMessage() {
+      const element = $("attendanceMessage");
 
-      const symbol = document.createElement("span");
-      symbol.textContent = icon;
-
-      const text = document.createElement("div");
-      text.textContent = message;
-
-      empty.append(symbol, text);
-      return empty;
+      element.textContent = "";
+      element.classList.remove("show", "error");
     }
 
-    function getMemberName(memberId) {
-      const member = state.memberMap.get(memberId);
+    function showImportMessage(message, isError = false) {
+      const element = $("importMessage");
 
-      if (!member) return "Anggota";
-
-      return member.full_name ||
-        member.username ||
-        member.member_number ||
-        "Anggota";
+      element.textContent = message;
+      element.classList.add("show");
+      element.classList.toggle("error", isError);
     }
 
-    function isAdminRole() {
-      return state.roles.includes("super_admin") ||
-        state.roles.includes("admin");
+    function getSupabase() {
+      return window.tarbiyahSupabase || null;
     }
 
-    function isMentorRole() {
-      return state.roles.includes("mentor");
+    async function waitForSupabase() {
+      for (let attempt = 0; attempt < 50; attempt++) {
+        const client = getSupabase();
+
+        if (client?.auth && typeof client.from === "function") {
+          return client;
+        }
+
+        await new Promise(resolve => window.setTimeout(resolve, 200));
+      }
+
+      throw new Error(
+        "Supabase belum siap. Periksa konfigurasi js/supabase-client.js."
+      );
     }
 
-    async function loadCurrentRoles(client, userId) {
-      const { data: assignments, error } = await client
-        .from("user_roles")
-        .select("role_id")
-        .eq("user_id", userId);
+    async function fetchAll(makeQuery) {
+      const result = [];
+      let from = 0;
+
+      while (true) {
+        const { data, error } = await makeQuery().range(
+          from,
+          from + CONFIG.pageSize - 1
+        );
+
+        if (error) throw error;
+
+        const rows = data || [];
+        result.push(...rows);
+
+        if (rows.length < CONFIG.pageSize) break;
+
+        from += CONFIG.pageSize;
+      }
+
+      return result;
+    }
+
+    /* =====================================================
+       AUTENTIKASI DAN ROLE
+    ===================================================== */
+
+    async function loadCurrentUser(client) {
+      const { data, error } = await client.auth.getUser();
 
       if (error) throw error;
 
-      const roleIds = uniqueIds(
-        (assignments || []).map(item => item.role_id)
-      );
+      if (!data?.user) {
+        throw new Error("Sesi pengguna tidak ditemukan. Silakan login kembali.");
+      }
 
-      if (!roleIds.length) return [];
-
-      const { data: roles, error: roleError } = await client
-        .from("roles")
-        .select("id, name")
-        .in("id", roleIds);
-
-      if (roleError) throw roleError;
-
-      return uniqueIds(
-        (roles || []).map(item =>
-          String(item.name || "").toLowerCase().trim()
-        )
-      );
+      state.user = data.user;
+      return data.user;
     }
 
-    async function loadOwnMember(client, userId) {
+    async function loadCurrentRoles(client) {
+      const { data, error } = await client
+        .from(CONFIG.roleTable)
+        .select("role_id, roles(name)")
+        .eq("user_id", state.user.id);
+
+      if (error) throw error;
+
+      state.roles = uniqueIds(
+        (data || []).map(row => {
+          const relation = Array.isArray(row.roles)
+            ? row.roles[0]
+            : row.roles;
+
+          return clean(relation?.name).toLowerCase();
+        }).filter(Boolean)
+      );
+
+      state.role = ROLE_PRIORITY.find(role =>
+        state.roles.includes(role)
+      ) || null;
+
+      if (!state.role) {
+        throw new Error(
+          "Role akun belum ditemukan atau belum memiliki izin membuka halaman Kehadiran."
+        );
+      }
+
+      $("roleLabel").textContent =
+        ROLE_LABELS[state.role] || state.role.toUpperCase();
+
+      log("Role:", state.roles);
+      log("Mode akses:", state.role);
+    }
+
+    /* =====================================================
+       DATA ANGGOTA
+    ===================================================== */
+
+    async function loadAdminMembers(client) {
+      const members = await fetchAll(() =>
+        client
+          .from("members")
+          .select("id, user_id, member_number, membership_status, created_at")
+          .order("created_at", { ascending: true })
+      );
+
+      return members;
+    }
+
+    async function loadMentorMembers(client) {
+      const { data: assignments, error } = await client
+        .from("mentor_assignments")
+        .select("member_id")
+        .eq("mentor_user_id", state.user.id)
+        .eq("is_active", true);
+
+      if (error) throw error;
+
+      const memberIds = uniqueIds(
+        (assignments || []).map(item => item.member_id)
+      );
+
+      log("Penugasan Mentor:", memberIds.length);
+
+      if (!memberIds.length) return [];
+
+      const members = await fetchAll(() =>
+        client
+          .from("members")
+          .select("id, user_id, member_number, membership_status, created_at")
+          .in("id", memberIds)
+      );
+
+      return members;
+    }
+
+    async function loadOwnMember(client) {
       const { data, error } = await client
         .from("members")
-        .select("id, user_id, member_number, membership_status")
-        .eq("user_id", userId)
+        .select("id, user_id, member_number, membership_status, created_at")
+        .eq("user_id", state.user.id)
         .maybeSingle();
 
       if (error) throw error;
+
       return data || null;
     }
 
-    async function loadMembers(client) {
-      let query = client
-        .from("members")
-        .select("id, user_id, member_number, membership_status");
+    async function loadProfiles(client, members) {
+      const userIds = uniqueIds(
+        members.map(member => member.user_id)
+      );
 
-      if (state.roleMode === "member") {
-        query = query.eq("user_id", state.user.id);
-      }
+      if (!userIds.length) return [];
 
-      const { data, error } = await query;
-
-      if (error) throw error;
-
-      const members = data || [];
-      const userIds = uniqueIds(members.map(item => item.user_id));
-
-      let profiles = [];
-
-      if (userIds.length) {
-        const { data: profileData, error: profileError } = await client
+      return await fetchAll(() =>
+        client
           .from("profiles")
           .select("id, full_name, username")
-          .in("id", userIds);
+          .in("id", userIds)
+      );
+    }
 
-        if (profileError) throw profileError;
-        profiles = profileData || [];
+    async function resolveAccess(client) {
+      let members = [];
+
+      if (
+        state.role === "super_admin" ||
+        state.role === "admin"
+      ) {
+        members = await loadAdminMembers(client);
+      } else if (state.role === "mentor") {
+        members = await loadMentorMembers(client);
+      } else if (state.role === "member") {
+        const ownMember = await loadOwnMember(client);
+
+        if (ownMember) members = [ownMember];
+      } else {
+        throw new Error(
+          "Pengguna terdaftar belum memiliki akses ke riwayat kehadiran."
+        );
       }
+
+      const profiles = await loadProfiles(client, members);
 
       const profileMap = new Map(
         profiles.map(profile => [profile.id, profile])
@@ -882,363 +1230,211 @@
         state.members.map(member => [member.id, member])
       );
 
-      return state.members;
-    }
-
-    async function resolveAccess(client) {
-      state.roles = await loadCurrentRoles(client, state.user.id);
-      state.ownMember = await loadOwnMember(client, state.user.id);
-
-      /*
-       * Prioritas akses:
-       * Super Admin / Admin = seluruh anggota
-       * Mentor = anggota binaan aktif
-       * Member = data milik sendiri
-       *
-       * Role pengguna dapat lebih dari satu.
-       */
-      if (isAdminRole()) {
-        state.roleMode = "admin";
-        await loadMembers(client);
-      } else if (isMentorRole()) {
-        state.roleMode = "mentor";
-        await loadMentorMembers(client);
-      } else {
-        state.roleMode = "member";
-
-        if (!state.ownMember) {
-          throw new Error(
-            "Data keanggotaan tidak ditemukan untuk akun ini. Hubungi Admin TARBIYAH."
-          );
-        }
-
-        await loadMembers(client);
+      if (state.role === "member" && !state.members.length) {
+        showMessage(
+          "Data keanggotaan akun ini belum tersedia. Riwayat pribadi belum dapat ditampilkan.",
+          true
+        );
       }
 
-      configureMemberFilter();
-    }
-
-    
-async function loadMentorMembers(client) {
-  const { data: assignments, error } = await client
-    .from("mentor_assignments")
-    .select("member_id")
-    .eq("mentor_user_id", state.user.id)
-    .eq("is_active", true);
-
-  // DEBUG: Pemeriksaan penugasan Mentor
-  console.log("[MENTOR DEBUG] User ID:", state.user.id);
-  console.log("[MENTOR DEBUG] Assignment error:", error);
-  console.log("[MENTOR DEBUG] Assignment rows:", assignments);
-
-  if (error) throw error;
-
-  // Ambil ID anggota dari hasil penugasan
-  const memberIds = uniqueIds(
-    (assignments || []).map(item => item.member_id)
-  );
-
-  console.log("[MENTOR DEBUG] Member IDs:", memberIds);
-
-  if (!memberIds.length) {
-    state.members = [];
-    state.memberMap = new Map();
-    return;
-  }
-
-  // Ambil data anggota yang ditugaskan
-  const { data: members, error: memberError } = await client
-    .from("members")
-    .select("id, user_id, member_number, membership_status")
-    .in("id", memberIds);
-
-  console.log("[MENTOR DEBUG] Members error:", memberError);
-  console.log("[MENTOR DEBUG] Members rows:", members);
-
-  if (memberError) throw memberError;
-
-  const userIds = uniqueIds(
-    (members || []).map(item => item.user_id)
-  );
-
-  let profiles = [];
-
-  if (userIds.length) {
-    const { data, error: profileError } = await client
-      .from("profiles")
-      .select("id, full_name, username")
-      .in("id", userIds);
-
-    console.log("[MENTOR DEBUG] Profiles error:", profileError);
-    console.log("[MENTOR DEBUG] Profiles rows:", data);
-
-    if (profileError) throw profileError;
-    profiles = data || [];
-  }
-
-  const profileMap = new Map(
-    profiles.map(profile => [profile.id, profile])
-  );
-
-  state.members = (members || []).map(member => {
-    const profile = profileMap.get(member.user_id) || {};
-
-    return {
-      ...member,
-      full_name: profile.full_name || "",
-      username: profile.username || ""
-    };
-  });
-
-  state.memberMap = new Map(
-    state.members.map(member => [member.id, member])
-  );
-
-  console.log("[MENTOR DEBUG] Final members:", state.members);
-}
-
-    function configureMemberFilter() {
-      const wrapper = $("memberFilterWrapper");
-      const select = $("memberFilter");
-
-      select.replaceChildren();
-
-      if (state.roleMode === "member") {
-        wrapper.classList.remove("visible");
-        state.selectedMemberId = state.ownMember.id;
-        return;
+      if (
+        state.selectedMemberId !== "all" &&
+        !state.memberMap.has(state.selectedMemberId)
+      ) {
+        state.selectedMemberId = "all";
       }
 
-      wrapper.classList.add("visible");
+      log("Anggota yang dapat diakses:", state.members.length);
 
-      const allOption = document.createElement("option");
-      allOption.value = "all";
-      allOption.textContent = "Semua anggota";
-      select.appendChild(allOption);
-
-      state.members.forEach(member => {
-        const option = document.createElement("option");
-        option.value = member.id;
-
-        const number = member.member_number
-          ? ` (${member.member_number})`
-          : "";
-
-        option.textContent = `${getMemberName(member.id)}${number}`;
-        select.appendChild(option);
-      });
-
-      state.selectedMemberId = "all";
-      select.value = "all";
-
-      $("attendanceDescription").textContent =
-        state.roleMode === "mentor"
-          ? "Riwayat kehadiran anggota binaan yang ditugaskan kepada Anda."
-          : "Riwayat kehadiran seluruh anggota TARBIYAH.";
+      renderMembers();
+      updatePermissionButtons();
     }
 
-    function getVisibleMemberIds() {
-      if (state.roleMode === "member") {
-        return state.ownMember ? [state.ownMember.id] : [];
-      }
+    /* =====================================================
+       DATA ARSIP HISTORIS
+    ===================================================== */
 
-      if (state.selectedMemberId !== "all") {
-        return [state.selectedMemberId];
-      }
-
-      return state.members.map(member => member.id);
-    }
-
-    async function loadHistorical(client) {
-      const memberIds = getVisibleMemberIds();
-
+    async function loadHistorical(client, memberIds) {
       if (!memberIds.length) return [];
 
-      const { data: attendanceRows, error: attendanceError } = await client
-        .from("historical_meeting_attendance")
-        .select("*")
-        .in("member_id", memberIds);
-
-      if (attendanceError) throw attendanceError;
-
-      const { data: participationRows, error: participationError } =
-        await client
-          .from("historical_topic_participation")
+      const attendance = await fetchAll(() =>
+        client
+          .from("historical_meeting_attendance")
           .select("*")
-          .in("member_id", memberIds);
-
-      if (participationError) throw participationError;
-
-      const meetingIds = uniqueIds([
-        ...(attendanceRows || []).map(row => row.meeting_id),
-        ...(participationRows || []).map(row => row.meeting_id)
-      ]);
-
-      if (!meetingIds.length) return [];
-
-      const { data: meetings, error: meetingsError } = await client
-        .from("historical_meetings")
-        .select("*")
-        .in("id", meetingIds);
-
-      if (meetingsError) throw meetingsError;
-
-      const meetingMap = new Map(
-        (meetings || []).map(meeting => [meeting.id, meeting])
+          .in("member_id", memberIds)
+          .order("created_at", { ascending: false })
       );
 
-      const { data: meetingTopics, error: topicsError } = await client
-        .from("historical_meeting_topics")
-        .select("id, meeting_id, topic_id, sort_order")
-        .in("meeting_id", meetingIds)
-        .order("sort_order", { ascending: true });
+      if (!attendance.length) return [];
 
-      if (topicsError) throw topicsError;
+      const meetingIds = uniqueIds(
+        attendance.map(row => row.meeting_id)
+      );
+
+      const meetings = await fetchAll(() =>
+        client
+          .from("historical_meetings")
+          .select("id, meeting_number, meeting_date, title, location_name, description")
+          .in("id", meetingIds)
+      );
+
+      const meetingMap = new Map(
+        meetings.map(meeting => [meeting.id, meeting])
+      );
+
+      const meetingTopics = await fetchAll(() =>
+        client
+          .from("historical_meeting_topics")
+          .select("id, meeting_id, topic_id, sort_order")
+          .in("meeting_id", meetingIds)
+          .order("sort_order", { ascending: true })
+      );
 
       const topicIds = uniqueIds(
-        (meetingTopics || []).map(item => item.topic_id)
+        meetingTopics.map(item => item.topic_id)
       );
 
       let catalog = [];
 
       if (topicIds.length) {
-        const { data, error } = await client
-          .from("tarbiyah_topic_catalog")
-          .select("id, title, description")
-          .in("id", topicIds);
-
-        if (error) throw error;
-        catalog = data || [];
+        catalog = await fetchAll(() =>
+          client
+            .from("tarbiyah_topic_catalog")
+            .select("id, title, sort_order")
+            .in("id", topicIds)
+            .order("sort_order", { ascending: true })
+        );
       }
 
       const catalogMap = new Map(
         catalog.map(item => [item.id, item])
       );
 
+      let participation = [];
+
+      if (meetingIds.length && memberIds.length) {
+        participation = await fetchAll(() =>
+          client
+            .from("historical_topic_participation")
+            .select("meeting_id, topic_id, member_id, attendance_status, attendance_note")
+            .in("meeting_id", meetingIds)
+            .in("member_id", memberIds)
+        );
+      }
+
       const participationMap = new Map();
 
-      (participationRows || []).forEach(row => {
-        const key = `${row.meeting_id}|${row.topic_id}|${row.member_id}`;
-        participationMap.set(key, row);
+      participation.forEach(row => {
+        participationMap.set(
+          `${row.meeting_id}:${row.topic_id}:${row.member_id}`,
+          row
+        );
       });
 
-      const attendanceMap = new Map();
+      const topicsByMeeting = new Map();
 
-      (attendanceRows || []).forEach(row => {
-        const key = `${row.meeting_id}|${row.member_id}`;
-        attendanceMap.set(key, row);
+      meetingTopics.forEach(topic => {
+        if (!topicsByMeeting.has(topic.meeting_id)) {
+          topicsByMeeting.set(topic.meeting_id, []);
+        }
+
+        const catalogItem = catalogMap.get(topic.topic_id) || {};
+
+        topicsByMeeting.get(topic.meeting_id).push({
+          id: topic.topic_id,
+          title: catalogItem.title || "Topik tanpa judul"
+        });
       });
 
-      /*
-       * Satu record dibentuk berdasarkan pasangan meeting + member.
-       * Record dapat berasal dari kehadiran pertemuan atau
-       * partisipasi topik. Tidak membuat status Alpa otomatis.
-       */
-      const recordKeys = new Set();
+      return attendance.map(row => {
+        const meeting = meetingMap.get(row.meeting_id) || {};
+        const member = state.memberMap.get(row.member_id) || {};
 
-      (attendanceRows || []).forEach(row => {
-        recordKeys.add(`${row.meeting_id}|${row.member_id}`);
-      });
+        const topics = (
+          topicsByMeeting.get(row.meeting_id) || []
+        ).map(topic => {
+          const attendanceRow = participationMap.get(
+            `${row.meeting_id}:${topic.id}:${row.member_id}`
+          );
 
-      (participationRows || []).forEach(row => {
-        recordKeys.add(`${row.meeting_id}|${row.member_id}`);
-      });
+          return {
+            ...topic,
+            status: attendanceRow
+              ? normalizeStatus(attendanceRow.attendance_status)
+              : "unknown",
+            note: attendanceRow?.attendance_note || ""
+          };
+        });
 
-      const records = [];
-
-      recordKeys.forEach(key => {
-        const [meetingId, memberId] = key.split("|");
-
-        const meeting = meetingMap.get(meetingId);
-        if (!meeting) return;
-
-        const attendance = attendanceMap.get(key);
-
-        const topics = (meetingTopics || [])
-          .filter(item => item.meeting_id === meetingId)
-          .map(item => {
-            const topic = catalogMap.get(item.topic_id) || {};
-
-            const participationKey =
-              `${meetingId}|${item.topic_id}|${memberId}`;
-
-            const participation = participationMap.get(participationKey);
-
-            return {
-              id: item.id,
-              topicId: item.topic_id,
-              title: topic.title || "Topik tanpa judul",
-              status: participation
-                ? normalizeStatus(participation.attendance_status)
-                : "unknown",
-              note: participation?.attendance_note || ""
-            };
-          });
-
-        records.push({
-          id: `historical-${meetingId}-${memberId}`,
+        return {
+          id: `historical-${row.id}`,
+          rawId: row.id,
+          memberId: row.member_id,
+          memberName: member.full_name || member.username || "Anggota TARBIYAH",
+          memberNumber: member.member_number || "",
           source: "historical",
           sourceLabel: "Arsip Historis",
-          meetingId,
-          memberId,
-          memberName: getMemberName(memberId),
+          meetingId: row.meeting_id,
           title: meeting.title || "Pertemuan Historis",
           meetingNumber: meeting.meeting_number,
           date: meeting.meeting_date || null,
           location: meeting.location_name || "",
           description: meeting.description || "",
-          status: attendance
-            ? normalizeStatus(attendance.attendance_status)
-            : "unknown",
-          note: attendance?.attendance_note || "",
+          status: normalizeStatus(row.attendance_status),
+          note: row.attendance_note || "",
           topics,
-          createdAt: attendance?.created_at || null
-        });
+          createdAt: row.created_at || null
+        };
       });
-
-      return records;
     }
 
-    async function loadLatest(client) {
-      const memberIds = getVisibleMemberIds();
+    /* =====================================================
+       DATA KAJIAN TERBARU
+    ===================================================== */
 
+    async function loadLatest(client, memberIds) {
       if (!memberIds.length) return [];
 
-      const { data: attendanceRows, error: attendanceError } = await client
-        .from("kajian_attendance")
-        .select("*")
-        .in("member_id", memberIds)
-        .order("attended_at", { ascending: false })
-        .limit(1000);
-
-      if (attendanceError) throw attendanceError;
-
-      const rows = attendanceRows || [];
-
-      if (!rows.length) return [];
-
-      const agendaIds = uniqueIds(rows.map(row => row.agenda_id));
-
-      const { data: agendas, error: agendaError } = await client
-        .from("kajian_agenda")
-        .select("*")
-        .in("id", agendaIds);
-
-      if (agendaError) throw agendaError;
-
-      const agendaMap = new Map(
-        (agendas || []).map(item => [item.id, item])
+      const attendance = await fetchAll(() =>
+        client
+          .from("kajian_attendance")
+          .select("id, agenda_id, member_id, attended_at, attendance_method, manual_reason, attendance_status, created_at")
+          .in("member_id", memberIds)
+          .order("attended_at", { ascending: false })
       );
 
-      return rows.map(row => {
+      if (!attendance.length) return [];
+
+      const agendaIds = uniqueIds(
+        attendance.map(row => row.agenda_id)
+      );
+
+      const agendas = agendaIds.length
+        ? await fetchAll(() =>
+            client
+              .from("kajian_agenda")
+              .select("id, title, description, speaker_name, starts_at, ends_at, location_name, location_address, status")
+              .in("id", agendaIds)
+          )
+        : [];
+
+      const agendaMap = new Map(
+        agendas.map(agenda => [agenda.id, agenda])
+      );
+
+      return attendance.map(row => {
         const agenda = agendaMap.get(row.agenda_id) || {};
+        const member = state.memberMap.get(row.member_id) || {};
 
         return {
           id: `latest-${row.id}`,
+          rawId: row.id,
+          memberId: row.member_id,
+          memberName: member.full_name || member.username || "Anggota TARBIYAH",
+          memberNumber: member.member_number || "",
           source: "latest",
           sourceLabel: "Kajian Terbaru",
-          memberId: row.member_id,
-          memberName: getMemberName(row.member_id),
+          agendaId: row.agenda_id,
           title: agenda.title || "Kajian TARBIYAH",
           date: row.attended_at || agenda.starts_at || null,
           location: agenda.location_name || agenda.location_address || "",
@@ -1253,16 +1449,175 @@ async function loadMentorMembers(client) {
       });
     }
 
-    function sortRecords(records) {
-      return records.sort((a, b) => {
-        const dateA = safeDate(a.date);
-        const dateB = safeDate(b.date);
+    /* =====================================================
+       DATA PERTEMUAN UNTUK VALIDASI IMPORT
+    ===================================================== */
 
-        if (dateA && dateB) return dateB - dateA;
-        if (dateA) return -1;
-        if (dateB) return 1;
+    async function loadMeetingsForImport(client) {
+      if (
+        state.role !== "admin" &&
+        state.role !== "super_admin"
+      ) {
+        state.meetings = [];
+        state.meetingMap = new Map();
+        return;
+      }
 
-        return (b.meetingNumber || 0) - (a.meetingNumber || 0);
+      const meetings = await fetchAll(() =>
+        client
+          .from("historical_meetings")
+          .select("id, meeting_number, meeting_date, title")
+          .order("meeting_number", { ascending: true })
+      );
+
+      state.meetings = meetings;
+      state.meetingMap = new Map(
+        meetings.map(meeting => [meeting.id, meeting])
+      );
+    }
+
+    /* =====================================================
+       RENDER ANGGOTA
+    ===================================================== */
+
+    function getInitials(name) {
+      return clean(name)
+        .split(/\s+/)
+        .filter(Boolean)
+        .slice(0, 2)
+        .map(part => part.charAt(0))
+        .join("")
+        .toUpperCase() || "A";
+    }
+
+    function renderMembers() {
+      const panel = $("memberPanel");
+      const list = $("memberList");
+
+      if (state.role === "member") {
+        panel.hidden = true;
+        return;
+      }
+
+      panel.hidden = false;
+
+      $("memberPanelDescription").textContent =
+        state.role === "mentor"
+          ? "Daftar anggota binaan aktif yang ditugaskan kepada Anda."
+          : "Daftar anggota yang dapat diakses sesuai hak Admin.";
+
+      list.replaceChildren();
+
+      const allButton = document.createElement("button");
+      allButton.type = "button";
+      allButton.className =
+        "member-card" +
+        (state.selectedMemberId === "all" ? " active" : "");
+
+      const allAvatar = document.createElement("span");
+      allAvatar.className = "member-avatar";
+      allAvatar.textContent = "◎";
+
+      const allInfo = document.createElement("span");
+      allInfo.className = "member-info";
+
+      const allName = document.createElement("strong");
+      allName.textContent = "Semua anggota";
+
+      const allNumber = document.createElement("small");
+      allNumber.textContent = `${state.members.length} anggota`;
+
+      allInfo.append(allName, allNumber);
+      allButton.append(allAvatar, allInfo);
+
+      allButton.addEventListener("click", () => {
+        state.selectedMemberId = "all";
+        renderMembers();
+        renderRecords();
+      });
+
+      list.appendChild(allButton);
+
+      state.members.forEach(member => {
+        const name =
+          member.full_name ||
+          member.username ||
+          "Anggota TARBIYAH";
+
+        const button = document.createElement("button");
+        button.type = "button";
+
+        button.className =
+          "member-card" +
+          (state.selectedMemberId === member.id ? " active" : "");
+
+        const avatar = document.createElement("span");
+        avatar.className = "member-avatar";
+        avatar.textContent = getInitials(name);
+
+        const info = document.createElement("span");
+        info.className = "member-info";
+
+        const strong = document.createElement("strong");
+        strong.textContent = name;
+
+        const small = document.createElement("small");
+        small.textContent =
+          `No. ${member.member_number || "—"} · ${member.membership_status || "Status belum tersedia"}`;
+
+        info.append(strong, small);
+        button.append(avatar, info);
+
+        button.addEventListener("click", () => {
+          state.selectedMemberId = member.id;
+          renderMembers();
+          renderRecords();
+        });
+
+        list.appendChild(button);
+      });
+
+      $("memberCount").textContent =
+        `Total anggota dalam cakupan akses: ${state.members.length}`;
+    }
+
+    /* =====================================================
+       FILTER DAN RINGKASAN
+    ===================================================== */
+
+    function getFilteredRecords() {
+      const keyword = clean($("attendanceSearch").value).toLowerCase();
+      const filter = $("attendanceFilter").value;
+
+      return state.records.filter(record => {
+        const sourceMatches =
+          state.source === "all" ||
+          record.source === state.source;
+
+        const memberMatches =
+          state.selectedMemberId === "all" ||
+          record.memberId === state.selectedMemberId;
+
+        const searchable = [
+          record.memberName,
+          record.memberNumber,
+          record.title,
+          record.location,
+          record.description,
+          record.speaker,
+          ...(record.topics || []).map(topic => topic.title)
+        ].join(" ").toLowerCase();
+
+        const keywordMatches = searchable.includes(keyword);
+        const statusMatches =
+          filter === "all" || record.status === filter;
+
+        return (
+          sourceMatches &&
+          memberMatches &&
+          keywordMatches &&
+          statusMatches
+        );
       });
     }
 
@@ -1273,11 +1628,9 @@ async function loadMentorMembers(client) {
         item => item.status === "hadir"
       ).length;
 
-      const known = records.filter(
-        item => STATUS_VALUES.includes(item.status)
+      const known = records.filter(item =>
+        ["hadir", "izin", "sakit", "alpa"].includes(item.status)
       ).length;
-
-      const unknown = total - known;
 
       const percentage = known
         ? Math.round((present / known) * 100)
@@ -1296,29 +1649,26 @@ async function loadMentorMembers(client) {
         `${percentage}%`;
 
       $("attendanceProgressText").textContent = known
-        ? `${present} dari ${known} kegiatan dengan status terkonfirmasi tercatat hadir. ${unknown} catatan belum memiliki status yang dapat dihitung.`
+        ? `${present} dari ${known} catatan dengan status terkonfirmasi tercatat hadir. ${total - known} catatan belum memiliki status yang dapat dihitung.`
         : "Belum ada status kehadiran yang dapat dihitung.";
     }
 
-    function matchesRecord(record, keyword, filter) {
-      const searchable = [
-        record.title,
-        record.location,
-        record.description,
-        record.speaker,
-        record.memberName,
-        ...(record.topics || []).map(topic => topic.title)
-      ].join(" ").toLowerCase();
+    /* =====================================================
+       RENDER RIWAYAT
+    ===================================================== */
 
-      const matchesKeyword = searchable.includes(keyword);
-      const matchesStatus =
-        filter === "all" || record.status === filter;
+    function createStatusBadge(status) {
+      const badge = document.createElement("span");
 
-      return matchesKeyword && matchesStatus;
+      badge.className = `attendance-status ${status}`;
+      badge.textContent =
+        STATUS_LABELS[status] || STATUS_LABELS.unknown;
+
+      return badge;
     }
 
     function createTopicDetails(record) {
-      if (!record.topics || !record.topics.length) return null;
+      if (!record.topics?.length) return null;
 
       const details = document.createElement("details");
       details.className = "attendance-topics";
@@ -1334,16 +1684,16 @@ async function loadMentorMembers(client) {
         const row = document.createElement("div");
         row.className = "topic-row";
 
-        const name = document.createElement("div");
+        const name = document.createElement("span");
         name.className = "topic-name";
         name.textContent = `${index + 1}. ${topic.title}`;
 
-        const badge = document.createElement("span");
-        badge.className = `topic-state ${topic.status}`;
-        badge.textContent =
+        const status = document.createElement("span");
+        status.className = `topic-state ${topic.status}`;
+        status.textContent =
           STATUS_LABELS[topic.status] || STATUS_LABELS.unknown;
 
-        row.append(name, badge);
+        row.append(name, status);
         list.appendChild(row);
       });
 
@@ -1379,7 +1729,8 @@ async function loadMentorMembers(client) {
         ? `Pertemuan ${record.meetingNumber} — ${record.title}`
         : record.title;
 
-      const details = document.createElement("p");
+      const metadata = document.createElement("p");
+
       const detailParts = [formatDate(record.date)];
 
       if (record.location) detailParts.push(record.location);
@@ -1387,19 +1738,16 @@ async function loadMentorMembers(client) {
         detailParts.push(`Pemateri: ${record.speaker}`);
       }
 
-      details.textContent = detailParts.join(" · ");
+      metadata.textContent = detailParts.join(" · ");
 
-      info.append(
-        title,
-        details,
-        createStatusBadge(record.status)
-      );
+      info.append(title, metadata, createStatusBadge(record.status));
 
-      if (state.roleMode !== "member" && record.memberName) {
-        const member = document.createElement("div");
-        member.className = "attendance-member";
-        member.textContent = `Anggota: ${record.memberName}`;
-        info.appendChild(member);
+      if (state.role !== "member") {
+        const memberLabel = document.createElement("span");
+        memberLabel.className = "attendance-source";
+        memberLabel.textContent =
+          `${record.memberName} · ${record.memberNumber || "Tanpa nomor"}`;
+        info.appendChild(memberLabel);
       }
 
       const source = document.createElement("span");
@@ -1414,7 +1762,6 @@ async function loadMentorMembers(client) {
           record.attendanceMethod === "qr"
             ? "Presensi QR"
             : "Presensi Manual";
-
         info.appendChild(method);
       }
 
@@ -1428,164 +1775,684 @@ async function loadMentorMembers(client) {
       top.append(dateElement, info);
       item.appendChild(top);
 
-      const topicDetails = createTopicDetails(record);
-
-      if (topicDetails) {
-        item.appendChild(topicDetails);
-      }
+      const topics = createTopicDetails(record);
+      if (topics) item.appendChild(topics);
 
       return item;
     }
 
-    function getFilteredRecords() {
-      const keyword = $("attendanceSearch")
-        .value.trim().toLowerCase();
-
-      const filter = $("attendanceFilter").value;
-
-      return state.records.filter(record => {
-        const sourceMatches =
-          state.source === "all" ||
-          record.source === state.source;
-
-        const memberMatches =
-          state.selectedMemberId === "all" ||
-          record.memberId === state.selectedMemberId;
-
-        return sourceMatches &&
-          memberMatches &&
-          matchesRecord(record, keyword, filter);
-      });
-    }
-
     function renderRecords() {
       const list = $("attendanceList");
-      const filtered = getFilteredRecords();
+      const records = getFilteredRecords();
 
       list.replaceChildren();
 
-      if (!filtered.length) {
-        list.appendChild(
-          createEmpty(
-            state.records.length
-              ? "Tidak ada riwayat yang sesuai dengan pencarian atau filter."
-              : "Belum ada catatan kehadiran yang dapat ditampilkan."
-          )
-        );
-        return;
+      if (!records.length) {
+        const empty = document.createElement("div");
+        empty.className = "attendance-empty";
+
+        const icon = document.createElement("span");
+        icon.textContent = "📭";
+
+        const message = document.createElement("div");
+
+        message.textContent = state.records.length
+          ? "Tidak ada riwayat yang sesuai dengan pencarian atau filter."
+          : state.members.length
+            ? "Anggota berhasil dimuat. Belum ada catatan kehadiran untuk anggota dalam cakupan ini."
+            : "Belum ada data anggota atau catatan kehadiran yang dapat ditampilkan.";
+
+        empty.append(icon, message);
+        list.appendChild(empty);
+      } else {
+        records.forEach(record => {
+          list.appendChild(createRecordCard(record));
+        });
       }
 
-      filtered.forEach(record => {
-        list.appendChild(createRecordCard(record));
-      });
+      renderSummary(records);
     }
+
+    /* =====================================================
+       PERIZINAN TOMBOL
+    ===================================================== */
+
+    function updatePermissionButtons() {
+      const isAdmin =
+        state.role === "admin" ||
+        state.role === "super_admin";
+
+      $("exportButton").hidden = false;
+
+      $("importButton").hidden = !isAdmin;
+      $("downloadTemplate").hidden = !isAdmin;
+
+      $("historyDescription").textContent =
+        state.role === "mentor"
+          ? "Riwayat kehadiran dua anggota binaan sesuai penugasan aktif."
+          : state.role === "member"
+            ? "Riwayat kehadiran akun Anda."
+            : "Riwayat kehadiran seluruh anggota TARBIYAH.";
+    }
+
+    /* =====================================================
+       LOAD DATA UTAMA
+    ===================================================== */
 
     async function loadAttendance() {
       if (state.loading) return;
 
-      const client = getSupabase();
-
-      if (!client) {
-        showMessage(
-          "Koneksi Supabase tidak ditemukan. Periksa js/supabase-client.js.",
-          true
-        );
-        return;
-      }
-
       state.loading = true;
+
       $("refreshAttendance").disabled = true;
       $("attendanceList").classList.add("attendance-loading");
 
       clearMessage();
 
       try {
-        const { data: authData, error: authError } =
-          await client.auth.getUser();
+        const client = await waitForSupabase();
+        state.client = client;
 
-        if (authError) throw authError;
-
-        const user = authData?.user;
-
-        if (!user) {
-          throw new Error(
-            "Sesi login tidak ditemukan. Silakan login kembali."
-          );
-        }
-
-        state.user = user;
-
+        await loadCurrentUser(client);
+        await loadCurrentRoles(client);
         await resolveAccess(client);
 
-        if (
-          (state.roleMode === "mentor" || state.roleMode === "admin") &&
-          !state.members.length
-        ) {
-          state.records = [];
-          renderSummary([]);
-          renderRecords();
-
-          showMessage(
-            state.roleMode === "mentor"
-              ? "Belum ada anggota binaan aktif yang ditugaskan kepada akun Mentor ini."
-              : "Belum ada data anggota yang dapat ditampilkan."
-          );
-
-          return;
-        }
-
-        const [historical, latest] = await Promise.all([
-          loadHistorical(client),
-          loadLatest(client)
-        ]);
-
-        state.records = sortRecords([
-          ...historical,
-          ...latest
-        ]);
-
-        renderSummary(state.records);
-        renderRecords();
-
-        const roleLabel = {
-          admin: "Admin",
-          mentor: "Mentor",
-          member: "Anggota"
-        }[state.roleMode];
-
-        showMessage(
-          `Riwayat berhasil dimuat untuk akses ${roleLabel}: ${historical.length} arsip historis dan ${latest.length} kajian terbaru.`
+        const memberIds = state.members.map(
+          member => member.id
         );
 
-        console.log("[TARBIYAH KEHADIRAN] Role:", state.roles);
-        console.log("[TARBIYAH KEHADIRAN] Mode:", state.roleMode);
-        console.log("[TARBIYAH KEHADIRAN] Anggota:", state.members.length);
-        console.log("[TARBIYAH KEHADIRAN] Historis:", historical.length);
-        console.log("[TARBIYAH KEHADIRAN] Kajian terbaru:", latest.length);
+        let historical = [];
+        let latest = [];
+
+        if (memberIds.length) {
+          [historical, latest] = await Promise.all([
+            loadHistorical(client, memberIds),
+            loadLatest(client, memberIds)
+          ]);
+        }
+
+        state.records = [...historical, ...latest].sort((a, b) => {
+          const dateA = safeDate(a.date);
+          const dateB = safeDate(b.date);
+
+          if (dateA && dateB) return dateB - dateA;
+          if (dateA) return -1;
+          if (dateB) return 1;
+
+          return (b.meetingNumber || 0) -
+            (a.meetingNumber || 0);
+        });
+
+        await loadMeetingsForImport(client);
+
+        renderMembers();
+        renderRecords();
+
+        log("Anggota:", state.members.length);
+        log("Historis:", historical.length);
+        log("Kajian terbaru:", latest.length);
+
+        showMessage(
+          `Data berhasil dimuat: ${state.members.length} anggota, ${historical.length} arsip historis, dan ${latest.length} kajian terbaru.`
+        );
 
       } catch (error) {
-        console.error("[TARBIYAH KEHADIRAN]", error);
+        logError("Gagal memuat data:", error);
 
+        state.members = [];
+        state.memberMap.clear();
         state.records = [];
-        renderSummary([]);
+
+        renderMembers();
         renderRecords();
 
         showMessage(
           error?.message ||
-          "Terjadi kesalahan saat memuat riwayat kehadiran.",
+          "Terjadi kesalahan ketika memuat data kehadiran.",
           true
         );
+
       } finally {
         state.loading = false;
+
         $("refreshAttendance").disabled = false;
         $("attendanceList").classList.remove("attendance-loading");
       }
     }
 
+    /* =====================================================
+       LIBRARY EXCEL
+    ===================================================== */
+
+    function loadXLSX() {
+      if (window.XLSX) {
+        return Promise.resolve(window.XLSX);
+      }
+
+      if (state.xlsxPromise) {
+        return state.xlsxPromise;
+      }
+
+      state.xlsxPromise = new Promise((resolve, reject) => {
+        const script = document.createElement("script");
+
+        script.src = CONFIG.xlsxURL;
+        script.async = true;
+
+        script.onload = () => {
+          if (window.XLSX) {
+            resolve(window.XLSX);
+          } else {
+            reject(new Error("Library Excel tidak tersedia."));
+          }
+        };
+
+        script.onerror = () => {
+          reject(new Error("Gagal memuat library Excel."));
+        };
+
+        document.head.appendChild(script);
+      }).catch(error => {
+        state.xlsxPromise = null;
+        throw error;
+      });
+
+      return state.xlsxPromise;
+    }
+
+    function downloadWorkbook(workbook, filename) {
+      const XLSX = window.XLSX;
+
+      XLSX.writeFile(workbook, filename);
+    }
+
+    /* =====================================================
+       EXPORT EXCEL
+    ===================================================== */
+
+    async function exportExcel() {
+      const button = $("exportButton");
+
+      if (button.disabled) return;
+
+      button.disabled = true;
+      button.textContent = "Menyiapkan...";
+
+      try {
+        const XLSX = await loadXLSX();
+
+        const visibleRecords = getFilteredRecords();
+
+        const historyRows = visibleRecords.map(record => ({
+          "Nama Anggota": record.memberName,
+          "Nomor Anggota": record.memberNumber,
+          "Sumber": record.sourceLabel,
+          "ID Pertemuan": record.meetingId || "",
+          "ID Agenda": record.agendaId || "",
+          "Judul Kegiatan": record.title,
+          "Tanggal": record.date || "",
+          "Lokasi": record.location,
+          "Status Kehadiran": STATUS_LABELS[record.status],
+          "Catatan": record.note || ""
+        }));
+
+        const topicRows = [];
+
+        visibleRecords.forEach(record => {
+          (record.topics || []).forEach(topic => {
+            topicRows.push({
+              "Nama Anggota": record.memberName,
+              "Nomor Anggota": record.memberNumber,
+              "Judul Pertemuan": record.title,
+              "Topik": topic.title,
+              "Status": STATUS_LABELS[topic.status],
+              "Catatan": topic.note || ""
+            });
+          });
+        });
+
+        const memberRows = state.members.map(member => ({
+          "ID Anggota": member.id,
+          "Nama Anggota": member.full_name || member.username || "",
+          "Username": member.username || "",
+          "Nomor Anggota": member.member_number || "",
+          "Status Keanggotaan": member.membership_status || ""
+        }));
+
+        const workbook = XLSX.utils.book_new();
+
+        XLSX.utils.book_append_sheet(
+          workbook,
+          XLSX.utils.json_to_sheet(historyRows),
+          "Riwayat Kehadiran"
+        );
+
+        XLSX.utils.book_append_sheet(
+          workbook,
+          XLSX.utils.json_to_sheet(topicRows),
+          "Detail Topik"
+        );
+
+        XLSX.utils.book_append_sheet(
+          workbook,
+          XLSX.utils.json_to_sheet(memberRows),
+          "Daftar Anggota"
+        );
+
+        const date = new Date().toISOString().slice(0, 10);
+
+        downloadWorkbook(
+          workbook,
+          `TARBIYAH-Kehadiran-${date}.xlsx`
+        );
+
+        showMessage(
+          `Export Excel berhasil. ${visibleRecords.length} catatan dimasukkan ke file.`
+        );
+
+      } catch (error) {
+        logError("Export gagal:", error);
+        showMessage(error.message || "Export Excel gagal.", true);
+
+      } finally {
+        button.disabled = false;
+        button.textContent = "↓ Export Excel";
+      }
+    }
+
+    /* =====================================================
+       TEMPLATE IMPORT
+    ===================================================== */
+
+    async function downloadImportTemplate() {
+      try {
+        const XLSX = await loadXLSX();
+
+        const worksheet = XLSX.utils.aoa_to_sheet([
+          [
+            "meeting_id",
+            "member_id",
+            "attendance_status",
+            "attendance_note"
+          ]
+        ]);
+
+        const workbook = XLSX.utils.book_new();
+
+        XLSX.utils.book_append_sheet(
+          workbook,
+          worksheet,
+          "Import Kehadiran"
+        );
+
+        downloadWorkbook(
+          workbook,
+          "TEMPLATE-IMPORT-KEHADIRAN-TARBIYAH.xlsx"
+        );
+
+        showMessage(
+          "Template berhasil dibuat. Gunakan ID pertemuan dan ID anggota yang valid."
+        );
+
+      } catch (error) {
+        logError("Template gagal:", error);
+        showMessage(error.message, true);
+      }
+    }
+
+    /* =====================================================
+       VALIDASI IMPORT
+    ===================================================== */
+
+    function normalizeImportRow(row) {
+      const normalized = {};
+
+      Object.keys(row || {}).forEach(key => {
+        normalized[clean(key).toLowerCase()] = row[key];
+      });
+
+      return {
+        meeting_id: clean(normalized.meeting_id),
+        member_id: clean(normalized.member_id),
+        attendance_status: normalizeStatus(
+          normalized.attendance_status
+        ),
+        attendance_note: clean(normalized.attendance_note)
+      };
+    }
+
+    function validateImportRows(rows) {
+      const seen = new Set();
+      const errors = [];
+
+      const validStatuses = [
+        "hadir",
+        "izin",
+        "sakit",
+        "alpa"
+      ];
+
+      const validated = rows.map((raw, index) => {
+        const row = normalizeImportRow(raw);
+        const rowNumber = index + 2;
+
+        if (!row.meeting_id) {
+          errors.push(`Baris ${rowNumber}: meeting_id kosong.`);
+        }
+
+        if (!row.member_id) {
+          errors.push(`Baris ${rowNumber}: member_id kosong.`);
+        }
+
+        if (!validStatuses.includes(row.attendance_status)) {
+          errors.push(`Baris ${rowNumber}: status tidak valid.`);
+        }
+
+        if (!state.memberMap.has(row.member_id)) {
+          errors.push(
+            `Baris ${rowNumber}: anggota tidak termasuk cakupan akses Admin.`
+          );
+        }
+
+        if (!state.meetingMap.has(row.meeting_id)) {
+          errors.push(
+            `Baris ${rowNumber}: ID pertemuan tidak ditemukan.`
+          );
+        }
+
+        const key = `${row.meeting_id}:${row.member_id}`;
+
+        if (seen.has(key)) {
+          errors.push(
+            `Baris ${rowNumber}: kombinasi pertemuan dan anggota duplikat.`
+          );
+        }
+
+        seen.add(key);
+
+        return row;
+      });
+
+      return {
+        rows: validated,
+        errors
+      };
+    }
+
+    /* =====================================================
+       BACA FILE IMPORT
+    ===================================================== */
+
+    async function handleImportFile(file) {
+      if (!file) return;
+
+      const isAdmin =
+        state.role === "admin" ||
+        state.role === "super_admin";
+
+      if (!isAdmin) {
+        showMessage(
+          "Akun ini tidak memiliki izin import arsip.",
+          true
+        );
+        return;
+      }
+
+      try {
+        const XLSX = await loadXLSX();
+        const buffer = await file.arrayBuffer();
+
+        const workbook = XLSX.read(buffer, {
+          type: "array"
+        });
+
+        const sheetName =
+          workbook.SheetNames.includes("Import Kehadiran")
+            ? "Import Kehadiran"
+            : workbook.SheetNames[0];
+
+        if (!sheetName) {
+          throw new Error("Worksheet tidak ditemukan.");
+        }
+
+        const worksheet = workbook.Sheets[sheetName];
+
+        const rows = XLSX.utils.sheet_to_json(
+          worksheet,
+          { defval: "" }
+        );
+
+        if (!rows.length) {
+          throw new Error("File tidak memiliki data untuk diimport.");
+        }
+
+        const result = validateImportRows(rows);
+
+        state.importRows = result.rows;
+
+        $("importPanel").hidden = false;
+        $("importPreview").replaceChildren();
+
+        const previewRows = result.rows.slice(0, 20);
+
+        const table = document.createElement("table");
+        const thead = document.createElement("thead");
+        const tbody = document.createElement("tbody");
+
+        thead.innerHTML = `
+          <tr>
+            <th>ID Pertemuan</th>
+            <th>ID Anggota</th>
+            <th>Status</th>
+            <th>Catatan</th>
+          </tr>
+        `;
+
+        previewRows.forEach(row => {
+          const tr = document.createElement("tr");
+
+          [
+            row.meeting_id,
+            row.member_id,
+            row.attendance_status,
+            row.attendance_note
+          ].forEach(value => {
+            const td = document.createElement("td");
+            td.textContent = value;
+            tr.appendChild(td);
+          });
+
+          tbody.appendChild(tr);
+        });
+
+        table.append(thead, tbody);
+        $("importPreview").appendChild(table);
+
+        $("applyImport").disabled =
+          result.errors.length > 0 ||
+          result.rows.length === 0;
+
+        if (result.errors.length) {
+          showImportMessage(
+            `Ditemukan ${result.errors.length} masalah:\n` +
+            result.errors.slice(0, 10).join("\n"),
+            true
+          );
+        } else {
+          showImportMessage(
+            `${result.rows.length} baris valid. Periksa pratinjau sebelum menekan Konfirmasi Import.`
+          );
+        }
+
+      } catch (error) {
+        logError("Pembacaan file gagal:", error);
+        showMessage(error.message || "File tidak dapat dibaca.", true);
+      }
+    }
+
+    /* =====================================================
+       PROSES IMPORT KE SUPABASE
+    ===================================================== */
+
+    async function applyImport() {
+      if (state.importing || !state.importRows.length) return;
+
+      const isAdmin =
+        state.role === "admin" ||
+        state.role === "super_admin";
+
+      if (!isAdmin) {
+        showImportMessage(
+          "Akun ini tidak memiliki izin import.",
+          true
+        );
+        return;
+      }
+
+      const confirmed = window.confirm(
+        `Anda akan memproses ${state.importRows.length} baris arsip historis. Data yang sudah ada akan diperbarui. Lanjutkan?`
+      );
+
+      if (!confirmed) return;
+
+      state.importing = true;
+
+      $("applyImport").disabled = true;
+      $("cancelImport").disabled = true;
+
+      let inserted = 0;
+      let updated = 0;
+      let failed = 0;
+
+      try {
+        const client = state.client;
+
+        for (const row of state.importRows) {
+          try {
+            const { data: existing, error: findError } = await client
+              .from("historical_meeting_attendance")
+              .select("id")
+              .eq("meeting_id", row.meeting_id)
+              .eq("member_id", row.member_id)
+              .maybeSingle();
+
+            if (findError) throw findError;
+
+            const payload = {
+              attendance_status: row.attendance_status,
+              attendance_note: row.attendance_note || null,
+              recorded_by: state.user.id
+            };
+
+            if (existing?.id) {
+              const { error } = await client
+                .from("historical_meeting_attendance")
+                .update(payload)
+                .eq("id", existing.id);
+
+              if (error) throw error;
+              updated++;
+
+            } else {
+              const { error } = await client
+                .from("historical_meeting_attendance")
+                .insert({
+                  meeting_id: row.meeting_id,
+                  member_id: row.member_id,
+                  ...payload
+                });
+
+              if (error) throw error;
+              inserted++;
+            }
+
+          } catch (error) {
+            failed++;
+
+            logError(
+              "Import baris gagal:",
+              row.meeting_id,
+              row.member_id,
+              error
+            );
+          }
+        }
+
+        $("importPanel").hidden = true;
+        state.importRows = [];
+
+        showMessage(
+          `Import selesai. ${inserted} data baru, ${updated} data diperbarui, ${failed} data gagal.`
+        );
+
+        await loadAttendance();
+
+      } catch (error) {
+        logError("Import gagal:", error);
+
+        showImportMessage(
+          error.message || "Proses import gagal.",
+          true
+        );
+
+      } finally {
+        state.importing = false;
+
+        $("applyImport").disabled = false;
+        $("cancelImport").disabled = false;
+      }
+    }
+
+    function cancelImport() {
+      state.importRows = [];
+
+      $("importPanel").hidden = true;
+      $("importFile").value = "";
+      $("applyImport").disabled = true;
+    }
+
+    /* =====================================================
+       EVENT HALAMAN
+    ===================================================== */
+
     function bindEvents() {
       $("refreshAttendance").addEventListener(
         "click",
         loadAttendance
+      );
+
+      $("exportButton").addEventListener(
+        "click",
+        exportExcel
+      );
+
+      $("importButton").addEventListener(
+        "click",
+        () => $("importFile").click()
+      );
+
+      $("downloadTemplate").addEventListener(
+        "click",
+        downloadImportTemplate
+      );
+
+      $("importFile").addEventListener(
+        "change",
+        event => {
+          const file = event.target.files?.[0];
+
+          if (file) handleImportFile(file);
+        }
+      );
+
+      $("applyImport").addEventListener(
+        "click",
+        applyImport
+      );
+
+      $("cancelImport").addEventListener(
+        "click",
+        cancelImport
       );
 
       $("attendanceSearch").addEventListener(
@@ -1598,20 +2465,9 @@ async function loadMentorMembers(client) {
         renderRecords
       );
 
-      $("memberFilter").addEventListener("change", event => {
-        state.selectedMemberId = event.target.value || "all";
-        renderSummary(
-          state.records.filter(record =>
-            state.selectedMemberId === "all" ||
-            record.memberId === state.selectedMemberId
-          )
-        );
-        renderRecords();
-      });
-
-      document.querySelectorAll(".attendance-tab").forEach(button => {
+      document.querySelectorAll("[data-source]").forEach(button => {
         button.addEventListener("click", () => {
-          document.querySelectorAll(".attendance-tab").forEach(tab => {
+          document.querySelectorAll("[data-source]").forEach(tab => {
             tab.classList.remove("active");
           });
 
@@ -1623,26 +2479,65 @@ async function loadMentorMembers(client) {
       });
     }
 
-    function init() {
+    /* =====================================================
+       INISIALISASI
+    ===================================================== */
+
+    async function initialize() {
+      if (state.initialized) return;
+
+      state.initialized = true;
+
       bindEvents();
-      loadAttendance();
+
+      try {
+        await loadAttendance();
+
+        log("Attendance v2.0.0 siap.");
+
+      } catch (error) {
+        state.initialized = false;
+        logError("Inisialisasi gagal:", error);
+
+        showMessage(
+          error.message || "Halaman Kehadiran gagal diinisialisasi.",
+          true
+        );
+      }
     }
 
-    window.TARBIYAH_ATTENDANCE = {
+    window.TARBIYAH_ATTENDANCE = Object.freeze({
+      version: "2.0.0",
+
       refresh: loadAttendance,
-      getRecords: () => [...state.records],
+
+      getRole: () => state.role,
+
       getRoles: () => [...state.roles],
-      getRoleMode: () => state.roleMode,
-      getMembers: () => [...state.members]
-    };
+
+      getMembers: () => state.members.map(member => ({
+        ...member
+      })),
+
+      getRecords: () => state.records.map(record => ({
+        ...record
+      })),
+
+      getSelectedMember: () => state.selectedMemberId
+    });
 
     if (document.readyState === "loading") {
-      document.addEventListener("DOMContentLoaded", init);
+      document.addEventListener(
+        "DOMContentLoaded",
+        initialize,
+        { once: true }
+      );
     } else {
-      init();
+      initialize();
     }
 
   })();
   </script>
+
 </body>
 </html>
