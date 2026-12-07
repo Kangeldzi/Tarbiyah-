@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="id" data-theme="dark">
 <head>
@@ -6,13 +7,6 @@
   <meta name="theme-color" content="#102a22">
   <meta name="description" content="Riwayat Kehadiran Anggota TARBIYAH">
   <title>Riwayat Kehadiran | TARBIYAH</title>
-  
-  <!-- ERUDA CONSOLE - DEBUG SEMENTARA -->
-  <script src="https://cdn.jsdelivr.net/npm/eruda"></script>
-  <script>
-    eruda.init();
-    console.log("[TARBIYAH] Eruda Console aktif.");
-  </script>
 
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" href="./assets/icons/icon-192.png">
@@ -26,8 +20,6 @@
   <link rel="stylesheet" href="./css/theme.css">
   <link rel="stylesheet" href="./css/module.css">
   <link rel="stylesheet" href="./css/module-shell.css">
-  
-  <!-- CSS Navigasi Universal -->
   <link rel="stylesheet" href="./css/page-navigation.css">
 
   <style>
@@ -110,6 +102,7 @@
 
     .summary-card {
       padding: 17px;
+      min-width: 0;
     }
 
     .summary-icon {
@@ -153,6 +146,7 @@
       color: var(--attendance-muted);
       font-size: .77rem;
       margin: 5px 0 0;
+      line-height: 1.6;
     }
 
     .attendance-progress {
@@ -191,9 +185,7 @@
       border: 1px solid rgba(16,185,129,.2);
     }
 
-    .attendance-message.show {
-      display: block;
-    }
+    .attendance-message.show { display: block; }
 
     .attendance-message.error {
       background: rgba(248,113,113,.08);
@@ -212,13 +204,29 @@
       transition: .2s;
     }
 
-    .attendance-button:hover {
-      background: #059669;
-    }
+    .attendance-button:hover { background: #059669; }
 
     .attendance-button:disabled {
       opacity: .6;
       cursor: wait;
+    }
+
+    .attendance-button.secondary {
+      background: rgba(148,163,184,.12);
+      color: var(--text-primary);
+      border: 1px solid var(--attendance-border);
+    }
+
+    .attendance-button.secondary:hover {
+      background: rgba(148,163,184,.2);
+    }
+
+    .attendance-button.danger {
+      background: #991b1b;
+    }
+
+    .attendance-button.danger:hover {
+      background: #b91c1c;
     }
 
     .attendance-tabs {
@@ -378,7 +386,6 @@
       border-radius: 20px;
     }
 
-    /* PERBAIKAN ELEMEN DETAILS */
     .attendance-topics {
       margin-top: 14px;
       padding-top: 12px;
@@ -391,14 +398,12 @@
       font-weight: 700;
       color: var(--attendance-green);
       user-select: none;
-      outline: none; /* Menghilangkan outline bawaan */
+      outline: none;
       position: relative;
-      z-index: 10; /* Memastikan bisa diklik */
+      z-index: 10;
     }
 
-    .attendance-topics summary:hover {
-      text-decoration: underline;
-    }
+    .attendance-topics summary:hover { text-decoration: underline; }
 
     .topic-list {
       display: grid;
@@ -467,44 +472,102 @@
       pointer-events: none;
     }
 
+    /* FITUR EXCEL */
+    .excel-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 9px;
+      margin-top: 15px;
+    }
+
+    .excel-help {
+      color: var(--attendance-muted);
+      font-size: .75rem;
+      line-height: 1.7;
+      margin: 10px 0 0;
+    }
+
+    .excel-file {
+      display: none;
+    }
+
+    .excel-preview {
+      display: none;
+      margin-top: 15px;
+      padding: 14px;
+      border: 1px solid var(--attendance-border);
+      border-radius: 12px;
+      background: rgba(148,163,184,.05);
+    }
+
+    .excel-preview.show { display: block; }
+
+    .excel-preview h3 {
+      margin: 0 0 8px;
+      font: 700 .88rem Poppins, sans-serif;
+    }
+
+    .excel-preview p {
+      font-size: .76rem;
+      line-height: 1.65;
+      color: var(--attendance-muted);
+      margin: 5px 0;
+    }
+
+    .excel-preview strong { color: var(--text-primary); }
+
+    .excel-preview-actions {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: 12px;
+    }
+
+    .attendance-stat-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+      margin-top: 16px;
+    }
+
+    .attendance-stat {
+      padding: 12px;
+      border-radius: 12px;
+      border: 1px solid var(--attendance-border);
+      min-width: 0;
+    }
+
+    .attendance-stat small {
+      display: block;
+      font-size: .7rem;
+      color: var(--attendance-muted);
+      margin-bottom: 5px;
+    }
+
+    .attendance-stat strong {
+      font: 800 1.25rem Poppins, sans-serif;
+    }
+
+    .attendance-stat.present strong { color: #34d399; }
+    .attendance-stat.permission strong { color: #fbbf24; }
+    .attendance-stat.absent strong { color: #f87171; }
+    .attendance-stat.unknown strong { color: var(--attendance-muted); }
+
     @media(max-width: 650px) {
-      .attendance-page {
-        padding: 19px 13px 90px;
-      }
-
-      .attendance-summary {
-        gap: 9px;
-      }
-
-      .summary-card {
-        padding: 12px;
-      }
-
-      .summary-card strong {
-        font-size: 1.25rem;
-      }
-
-      .attendance-panel {
-        padding: 14px;
-      }
-
-      .attendance-item {
-        padding: 11px;
-      }
-
-      .attendance-status {
-        display: table;
-      }
+      .attendance-page { padding: 19px 13px 90px; }
+      .attendance-summary { gap: 9px; }
+      .summary-card { padding: 12px; }
+      .summary-card strong { font-size: 1.25rem; }
+      .attendance-panel { padding: 14px; }
+      .attendance-item { padding: 11px; }
+      .attendance-status { display: table; }
+      .attendance-stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
 
     @media(max-width: 370px) {
-      .attendance-summary {
-        grid-template-columns: 1fr;
-      }
-
-      .attendance-tab {
-        padding: 8px 10px;
-      }
+      .attendance-summary { grid-template-columns: 1fr; }
+      .attendance-tab { padding: 8px 10px; }
+      .excel-actions .attendance-button { width: 100%; }
     }
   </style>
 </head>
@@ -512,8 +575,7 @@
 <body class="auth-pending">
   <main class="attendance-page" data-module="kehadiran">
 
-    <!-- 1. TOMBOL BACK (Diletakkan berdiri sendiri agar pasti bisa diklik) -->
-    <div class="page-header-nav" style="margin-bottom: 24px;">
+    <div class="page-header-nav" style="margin-bottom:24px;">
       <a href="./dashboard.html" class="tarbiyah-page-nav__button" aria-label="Kembali ke Dashboard">
         <span class="tarbiyah-page-nav__icon">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
@@ -525,7 +587,6 @@
       </a>
     </div>
 
-    <!-- 2. HEADER ASLI (Hanya ada satu, di luar form) -->
     <header class="attendance-header">
       <div>
         <div class="attendance-badge">REKAM JEJAK KEGIATAN</div>
@@ -541,7 +602,6 @@
       </button>
     </header>
 
-    <!-- 3. KONTEN ASLI -->
     <section class="attendance-summary">
       <article class="summary-card">
         <div class="summary-icon">📚</div>
@@ -577,6 +637,79 @@
       <p class="attendance-note" id="attendanceProgressText">
         Menunggu data kehadiran...
       </p>
+
+      <div class="attendance-stat-grid">
+        <div class="attendance-stat present">
+          <small>Hadir</small>
+          <strong id="statHadir">—</strong>
+        </div>
+        <div class="attendance-stat permission">
+          <small>Izin</small>
+          <strong id="statIzin">—</strong>
+        </div>
+        <div class="attendance-stat permission">
+          <small>Sakit</small>
+          <strong id="statSakit">—</strong>
+        </div>
+        <div class="attendance-stat absent">
+          <small>Alpa</small>
+          <strong id="statAlpa">—</strong>
+        </div>
+      </div>
+    </section>
+
+    <!-- PANEL IMPORT EXPORT -->
+    <section class="attendance-panel">
+      <div class="panel-heading">
+        <div>
+          <h2>📁 Import & Export Excel</h2>
+          <p>Kelola arsip kehadiran melalui file Excel (.xlsx).</p>
+        </div>
+      </div>
+
+      <div class="attendance-message" id="excelMessage" role="status"></div>
+
+      <div class="excel-actions">
+        <button type="button" class="attendance-button" id="exportExcel">
+          ⬇ Export Excel
+        </button>
+
+        <button type="button" class="attendance-button secondary" id="downloadTemplate">
+          📄 Unduh Template
+        </button>
+
+        <button type="button" class="attendance-button secondary" id="chooseImport">
+          ⬆ Pilih File Excel
+        </button>
+
+        <input
+          type="file"
+          id="excelFile"
+          class="excel-file"
+          accept=".xlsx,.xls"
+        >
+      </div>
+
+      <p class="excel-help">
+        Export menghasilkan empat sheet: Ringkasan, Riwayat Kehadiran,
+        Detail Topik, dan Daftar Anggota. Untuk import, gunakan sheet
+        <strong>Riwayat Kehadiran</strong> dengan kolom Nomor Pertemuan,
+        Nomor Anggota, Status, dan Catatan. Impor mengikuti izin akses
+        Supabase yang berlaku pada akun Anda.
+      </p>
+
+      <div class="excel-preview" id="excelPreview">
+        <h3>Pratinjau Import Excel</h3>
+        <p id="excelPreviewText">Belum ada file yang diperiksa.</p>
+        <div class="excel-preview-actions">
+          <button type="button" class="attendance-button" id="confirmImport" disabled>
+            Konfirmasi Import
+          </button>
+          <button type="button" class="attendance-button secondary" id="cancelImport">
+            Batal
+          </button>
+        </div>
+      </div>
     </section>
 
     <section class="attendance-panel">
@@ -589,20 +722,12 @@
 
       <div class="attendance-message" id="attendanceMessage" role="status"></div>
 
-      <!-- TABS NAVIGASI -->
       <div class="attendance-tabs" role="group" aria-label="Kategori riwayat">
-        <button type="button" class="attendance-tab active" data-source="all">
-          Semua Kajian
-        </button>
-        <button type="button" class="attendance-tab" data-source="historical">
-          Arsip Historis
-        </button>
-        <button type="button" class="attendance-tab" data-source="latest">
-          Kajian Terbaru
-        </button>
+        <button type="button" class="attendance-tab active" data-source="all">Semua Kajian</button>
+        <button type="button" class="attendance-tab" data-source="historical">Arsip Historis</button>
+        <button type="button" class="attendance-tab" data-source="latest">Kajian Terbaru</button>
       </div>
 
-      <!-- FILTER & SEARCH -->
       <div class="attendance-filters">
         <input
           type="search"
@@ -621,7 +746,6 @@
         </select>
       </div>
 
-      <!-- LIST DATA -->
       <div class="attendance-list" id="attendanceList">
         <div class="attendance-empty">
           <span>⏳</span>
@@ -631,18 +755,16 @@
     </section>
   </main>
 
-  <!-- SCRIPTS -->
+  <!-- LIBRARY EXCEL -->
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+
+  <!-- SCRIPTS ASLI TARBIYAH -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="./js/config.js"></script>
   <script src="./js/supabase-client.js"></script>
   <script src="./js/auth.js"></script>
   <script src="./js/auth-guard.js"></script>
-  
-  <!-- SCRIPT TEMA -->
   <script src="./js/tarbiyah-theme.js"></script>
-  
-  <script src="./js/module.js"></script>
-  <script src="./js/module-shell.js"></script>
   <script src="./js/pwa.js"></script>
 
   <script>
@@ -657,7 +779,10 @@
       member: null,
       records: [],
       source: "all",
-      loading: false
+      loading: false,
+      importing: false,
+      importRows: [],
+      importFileName: ""
     };
 
     const STATUS_LABELS = {
@@ -668,28 +793,42 @@
       unknown: "Belum ada catatan"
     };
 
+    const EXCEL_COLUMNS = {
+      meeting: ["Nomor Pertemuan", "Meeting Number", "meeting_number"],
+      member: ["Nomor Anggota", "Member Number", "member_number"],
+      name: ["Nama Anggota", "Nama", "Full Name", "full_name"],
+      status: ["Status", "Status Kehadiran", "attendance_status"],
+      note: ["Catatan", "Keterangan", "attendance_note"]
+    };
+
     function getSupabase() {
       return window.tarbiyahSupabase || null;
     }
 
     function normalizeStatus(value) {
       const status = String(value || "").toLowerCase().trim();
+
       if (["hadir", "present", "attended"].includes(status)) return "hadir";
       if (["izin", "permission"].includes(status)) return "izin";
       if (["sakit", "sick"].includes(status)) return "sakit";
       if (["alpa", "absent"].includes(status)) return "alpa";
+
       return "unknown";
     }
 
-    function showMessage(message, isError = false) {
-      const element = $("attendanceMessage");
+    function showMessage(message, isError = false, target = "attendanceMessage") {
+      const element = $(target);
+      if (!element) return;
+
       element.textContent = message;
       element.classList.add("show");
       element.classList.toggle("error", isError);
     }
 
-    function clearMessage() {
-      const element = $("attendanceMessage");
+    function clearMessage(target = "attendanceMessage") {
+      const element = $(target);
+      if (!element) return;
+
       element.textContent = "";
       element.classList.remove("show", "error");
     }
@@ -702,13 +841,21 @@
 
     function formatDate(value) {
       const date = safeDate(value);
+
       if (!date) return "Tanggal belum diketahui";
-      return date.toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" });
+
+      return date.toLocaleDateString("id-ID", {
+        day: "numeric",
+        month: "long",
+        year: "numeric"
+      });
     }
 
     function dateBox(value) {
       const date = safeDate(value);
+
       if (!date) return { day: "—", month: "TANPA TANGGAL" };
+
       return {
         day: date.toLocaleDateString("id-ID", { day: "2-digit" }),
         month: date.toLocaleDateString("id-ID", { month: "short" })
@@ -732,10 +879,13 @@
     function createEmpty(message, icon = "📭") {
       const empty = document.createElement("div");
       empty.className = "attendance-empty";
+
       const symbol = document.createElement("span");
       symbol.textContent = icon;
+
       const text = document.createElement("div");
       text.textContent = message;
+
       empty.append(symbol, text);
       return empty;
     }
@@ -750,8 +900,15 @@
         .select("id, user_id, member_number, membership_status")
         .eq("user_id", userId)
         .maybeSingle();
+
       if (error) throw error;
-      if (!data) throw new Error("Data keanggotaan tidak ditemukan untuk akun ini. Hubungi Admin TARBIYAH.");
+
+      if (!data) {
+        throw new Error(
+          "Data keanggotaan tidak ditemukan untuk akun ini. Hubungi Admin TARBIYAH."
+        );
+      }
+
       return data;
     }
 
@@ -760,7 +917,9 @@
         .from("historical_meetings")
         .select("*")
         .order("meeting_number", { ascending: true });
+
       if (meetingsError) throw meetingsError;
+
       const meetingRows = meetings || [];
       if (!meetingRows.length) return [];
 
@@ -771,51 +930,71 @@
         .select("*")
         .eq("member_id", memberId)
         .in("meeting_id", meetingIds);
+
       if (attendanceError) throw attendanceError;
 
       const attendanceMap = new Map();
-      (attendance || []).forEach(row => { attendanceMap.set(row.meeting_id, row); });
+
+      (attendance || []).forEach(row => {
+        attendanceMap.set(row.meeting_id, row);
+      });
 
       const { data: topics, error: topicsError } = await client
         .from("historical_topics")
         .select("*")
         .in("meeting_id", meetingIds)
         .order("sort_order", { ascending: true });
+
       if (topicsError) throw topicsError;
 
       const topicRows = topics || [];
       const topicIds = uniqueIds(topicRows.map(item => item.id));
 
       let topicAttendance = [];
+
       if (topicIds.length) {
         const { data, error } = await client
           .from("historical_topic_attendance")
           .select("*")
           .eq("member_id", memberId)
           .in("topic_id", topicIds);
+
         if (error) throw error;
+
         topicAttendance = data || [];
       }
 
       const topicAttendanceMap = new Map();
-      topicAttendance.forEach(row => { topicAttendanceMap.set(row.topic_id, row); });
+
+      topicAttendance.forEach(row => {
+        topicAttendanceMap.set(row.topic_id, row);
+      });
 
       const topicsByMeeting = new Map();
+
       topicRows.forEach(topic => {
-        if (!topicsByMeeting.has(topic.meeting_id)) topicsByMeeting.set(topic.meeting_id, []);
+        if (!topicsByMeeting.has(topic.meeting_id)) {
+          topicsByMeeting.set(topic.meeting_id, []);
+        }
+
         const attendanceRow = topicAttendanceMap.get(topic.id);
+
         topicsByMeeting.get(topic.meeting_id).push({
           id: topic.id,
           title: topic.title || "Topik tanpa judul",
-          status: attendanceRow ? normalizeStatus(attendanceRow.attendance_status) : "unknown",
+          status: attendanceRow
+            ? normalizeStatus(attendanceRow.attendance_status)
+            : "unknown",
           note: attendanceRow?.attendance_note || ""
         });
       });
 
       return meetingRows.map(meeting => {
         const attendanceRow = attendanceMap.get(meeting.id);
+
         return {
           id: `historical-${meeting.id}`,
+          dbId: meeting.id,
           source: "historical",
           sourceLabel: "Arsip Historis",
           title: meeting.title || "Pertemuan Historis",
@@ -823,7 +1002,9 @@
           date: meeting.meeting_date || null,
           location: meeting.location_name || "",
           description: meeting.description || "",
-          status: attendanceRow ? normalizeStatus(attendanceRow.attendance_status) : "unknown",
+          status: attendanceRow
+            ? normalizeStatus(attendanceRow.attendance_status)
+            : "unknown",
           note: attendanceRow?.attendance_note || "",
           topics: topicsByMeeting.get(meeting.id) || [],
           createdAt: attendanceRow?.created_at || null
@@ -837,6 +1018,7 @@
         .select("*")
         .order("starts_at", { ascending: false })
         .limit(500);
+
       if (agendaError) throw agendaError;
 
       const agendaRows = agendas || [];
@@ -850,17 +1032,23 @@
         .eq("member_id", memberId)
         .in("agenda_id", agendaIds)
         .order("attended_at", { ascending: false });
+
       if (attendanceError) throw attendanceError;
 
       const attendanceMap = new Map();
+
       (attendance || []).forEach(row => {
-        if (!attendanceMap.has(row.agenda_id)) attendanceMap.set(row.agenda_id, row);
+        if (!attendanceMap.has(row.agenda_id)) {
+          attendanceMap.set(row.agenda_id, row);
+        }
       });
 
       return agendaRows.map(agenda => {
         const attendanceRow = attendanceMap.get(agenda.id);
+
         return {
           id: `latest-${agenda.id}`,
+          dbId: agenda.id,
           source: "latest",
           sourceLabel: "Kajian Terbaru",
           title: agenda.title || "Kajian TARBIYAH",
@@ -868,7 +1056,9 @@
           location: agenda.location_name || agenda.location_address || "",
           description: agenda.description || "",
           speaker: agenda.speaker_name || "",
-          status: attendanceRow ? normalizeStatus(attendanceRow.attendance_status) : "unknown",
+          status: attendanceRow
+            ? normalizeStatus(attendanceRow.attendance_status)
+            : "unknown",
           note: attendanceRow?.manual_reason || "",
           topics: [],
           attendanceMethod: attendanceRow?.attendance_method || "",
@@ -879,37 +1069,57 @@
 
     function renderSummary(records) {
       const historical = records.filter(item => item.source === "historical");
+
       const total = historical.length;
-      const present = historical.filter(item => item.status === "hadir").length;
-      const percentage = total ? Math.round((present / total) * 100) : 0;
-      const unknown = historical.filter(item => item.status === "unknown").length;
+      const count = {
+        hadir: historical.filter(item => item.status === "hadir").length,
+        izin: historical.filter(item => item.status === "izin").length,
+        sakit: historical.filter(item => item.status === "sakit").length,
+        alpa: historical.filter(item => item.status === "alpa").length,
+        unknown: historical.filter(item => item.status === "unknown").length
+      };
+
+      const percentage = total
+        ? Math.round((count.hadir / total) * 100)
+        : 0;
 
       $("totalActivities").textContent = total.toLocaleString("id-ID");
-      $("totalPresent").textContent = present.toLocaleString("id-ID");
+      $("totalPresent").textContent = count.hadir.toLocaleString("id-ID");
       $("attendancePercentage").textContent = `${percentage}%`;
+
       $("attendanceProgressBar").style.width = `${percentage}%`;
+
+      $("statHadir").textContent = count.hadir.toLocaleString("id-ID");
+      $("statIzin").textContent = count.izin.toLocaleString("id-ID");
+      $("statSakit").textContent = count.sakit.toLocaleString("id-ID");
+      $("statAlpa").textContent = count.alpa.toLocaleString("id-ID");
+
       $("attendanceProgressText").textContent = total
-        ? `${present} dari ${total} pertemuan historis tercatat hadir. ${unknown} pertemuan belum memiliki catatan kehadiran yang dapat diverifikasi.`
+        ? `${count.hadir} hadir, ${count.izin} izin, ${count.sakit} sakit, ${count.alpa} alpa. ${count.unknown} pertemuan belum memiliki catatan kehadiran.`
         : "Belum ada data pertemuan historis.";
     }
 
     function matchesRecord(record, keyword, filter) {
       const searchable = [
-        record.title, record.location, record.description, record.speaker,
+        record.title,
+        record.location,
+        record.description,
+        record.speaker,
         ...(record.topics || []).map(topic => topic.title)
       ].join(" ").toLowerCase();
-      return searchable.includes(keyword) && (filter === "all" || record.status === filter);
+
+      return searchable.includes(keyword) &&
+        (filter === "all" || record.status === filter);
     }
 
     function createTopicDetails(record) {
       if (!record.topics || !record.topics.length) return null;
-      
+
       const details = document.createElement("details");
       details.className = "attendance-topics";
-      
-      // Memastikan browser tidak melakukan reload saat diklik
-      details.addEventListener("click", (e) => {
-        e.stopPropagation(); // Mencegah bubbling ke elemen induk
+
+      details.addEventListener("click", event => {
+        event.stopPropagation();
       });
 
       const summary = document.createElement("summary");
@@ -921,12 +1131,15 @@
       record.topics.forEach((topic, index) => {
         const row = document.createElement("div");
         row.className = "topic-row";
+
         const name = document.createElement("div");
         name.className = "topic-name";
         name.textContent = `${index + 1}. ${topic.title}`;
+
         const badge = document.createElement("span");
         badge.className = `topic-state ${topic.status}`;
         badge.textContent = STATUS_LABELS[topic.status] || "Belum ada catatan";
+
         row.append(name, badge);
         list.appendChild(row);
       });
@@ -938,25 +1151,39 @@
     function createRecordCard(record) {
       const item = document.createElement("article");
       item.className = "attendance-item";
+
       const top = document.createElement("div");
       top.className = "attendance-item-top";
+
       const date = dateBox(record.date);
+
       const dateElement = document.createElement("div");
       dateElement.className = "attendance-date";
+
       const day = document.createElement("strong");
       day.textContent = date.day;
+
       const month = document.createElement("small");
       month.textContent = date.month;
+
       dateElement.append(day, month);
+
       const info = document.createElement("div");
       info.className = "attendance-info";
+
       const title = document.createElement("h3");
-      title.textContent = record.meetingNumber ? `Pertemuan ${record.meetingNumber} — ${record.title}` : record.title;
+      title.textContent = record.meetingNumber
+        ? `Pertemuan ${record.meetingNumber} — ${record.title}`
+        : record.title;
+
       const details = document.createElement("p");
       const detailParts = [formatDate(record.date)];
+
       if (record.location) detailParts.push(record.location);
       if (record.speaker) detailParts.push(`Pemateri: ${record.speaker}`);
+
       details.textContent = detailParts.join(" · ");
+
       info.append(title, details, createStatusBadge(record.status));
 
       const source = document.createElement("span");
@@ -967,7 +1194,9 @@
       if (record.attendanceMethod) {
         const method = document.createElement("span");
         method.className = "attendance-source";
-        method.textContent = record.attendanceMethod === "qr" ? "Presensi QR" : "Presensi Manual";
+        method.textContent = record.attendanceMethod === "qr"
+          ? "Presensi QR"
+          : "Presensi Manual";
         info.appendChild(method);
       }
 
@@ -983,6 +1212,7 @@
 
       const topicDetails = createTopicDetails(record);
       if (topicDetails) item.appendChild(topicDetails);
+
       return item;
     }
 
@@ -992,25 +1222,36 @@
       const filter = $("attendanceFilter").value;
 
       const filtered = state.records.filter(record => {
-        const sourceMatches = state.source === "all" || record.source === state.source;
+        const sourceMatches =
+          state.source === "all" || record.source === state.source;
+
         return sourceMatches && matchesRecord(record, keyword, filter);
       });
 
       list.replaceChildren();
+
       if (!filtered.length) {
         list.appendChild(createEmpty(
-          state.records.length ? "Tidak ada riwayat yang sesuai dengan pencarian atau filter." : "Belum ada catatan kehadiran untuk akun ini."
+          state.records.length
+            ? "Tidak ada riwayat yang sesuai dengan pencarian atau filter."
+            : "Belum ada catatan kehadiran untuk akun ini."
         ));
         return;
       }
+
       filtered.forEach(record => list.appendChild(createRecordCard(record)));
     }
 
     async function loadAttendance() {
       if (state.loading) return;
+
       const client = getSupabase();
+
       if (!client) {
-        showMessage("Koneksi Supabase tidak ditemukan. Periksa js/supabase-client.js.", true);
+        showMessage(
+          "Koneksi Supabase tidak ditemukan. Periksa js/supabase-client.js.",
+          true
+        );
         return;
       }
 
@@ -1020,12 +1261,19 @@
       clearMessage();
 
       try {
-        const { data: authData, error: authError } = await client.auth.getUser();
+        const { data: authData, error: authError } =
+          await client.auth.getUser();
+
         if (authError) throw authError;
+
         const user = authData?.user;
-        if (!user) throw new Error("Sesi login tidak ditemukan. Silakan login kembali.");
+
+        if (!user) {
+          throw new Error("Sesi login tidak ditemukan. Silakan login kembali.");
+        }
 
         state.user = user;
+
         const member = await getOwnMember(client, user.id);
         state.member = member;
 
@@ -1037,21 +1285,33 @@
         state.records = [...historical, ...latest].sort((a, b) => {
           const dateA = safeDate(a.date);
           const dateB = safeDate(b.date);
+
           if (dateA && dateB) return dateB - dateA;
           if (dateA) return -1;
           if (dateB) return 1;
+
           return (b.meetingNumber || 0) - (a.meetingNumber || 0);
         });
 
         renderSummary(state.records);
         renderRecords();
-        showMessage(`Riwayat berhasil dimuat: ${historical.length} arsip historis dan ${latest.length} kajian terbaru.`);
+
+        showMessage(
+          `Riwayat berhasil dimuat: ${historical.length} arsip historis dan ${latest.length} kajian terbaru.`
+        );
+
       } catch (error) {
         console.error("[TARBIYAH KEHADIRAN]", error);
+
         state.records = [];
         renderSummary([]);
         renderRecords();
-        showMessage(error?.message || "Terjadi kesalahan saat memuat riwayat.", true);
+
+        showMessage(
+          error?.message || "Terjadi kesalahan saat memuat riwayat.",
+          true
+        );
+
       } finally {
         state.loading = false;
         $("refreshAttendance").disabled = false;
@@ -1059,20 +1319,749 @@
       }
     }
 
+    /* =====================================================
+       EXCEL UTILITIES
+    ===================================================== */
+
+    function ensureXLSX() {
+      if (!window.XLSX) {
+        throw new Error(
+          "Library Excel belum berhasil dimuat. Periksa koneksi internet lalu muat ulang halaman."
+        );
+      }
+
+      return window.XLSX;
+    }
+
+    function excelDate(value) {
+      if (!value) return "";
+
+      const date = safeDate(value);
+      if (!date) return "";
+
+      return date.toLocaleDateString("id-ID");
+    }
+
+    function statusText(value) {
+      return STATUS_LABELS[value] || "Belum ada catatan";
+    }
+
+    function makeSheet(XLSX, rows, widths) {
+      const sheet = XLSX.utils.json_to_sheet(rows);
+
+      if (widths) {
+        sheet["!cols"] = widths.map(width => ({ wch: width }));
+      }
+
+      return sheet;
+    }
+
+    function buildExportWorkbook() {
+      const XLSX = ensureXLSX();
+      const workbook = XLSX.utils.book_new();
+
+      const historical = state.records.filter(
+        item => item.source === "historical"
+      );
+
+      const latest = state.records.filter(
+        item => item.source === "latest"
+      );
+
+      const statusCount = {
+        hadir: historical.filter(x => x.status === "hadir").length,
+        izin: historical.filter(x => x.status === "izin").length,
+        sakit: historical.filter(x => x.status === "sakit").length,
+        alpa: historical.filter(x => x.status === "alpa").length,
+        unknown: historical.filter(x => x.status === "unknown").length
+      };
+
+      const total = historical.length;
+      const percentage = total
+        ? Math.round(statusCount.hadir / total * 100)
+        : 0;
+
+      const summaryRows = [
+        { Keterangan: "Nama Anggota", Nilai: state.user?.user_metadata?.full_name || "" },
+        { Keterangan: "Nomor Anggota", Nilai: state.member?.member_number || "" },
+        { Keterangan: "Tanggal Export", Nilai: new Date().toLocaleString("id-ID") },
+        { Keterangan: "Total Pertemuan Historis", Nilai: total },
+        { Keterangan: "Hadir", Nilai: statusCount.hadir },
+        { Keterangan: "Izin", Nilai: statusCount.izin },
+        { Keterangan: "Sakit", Nilai: statusCount.sakit },
+        { Keterangan: "Alpa", Nilai: statusCount.alpa },
+        { Keterangan: "Belum Ada Catatan", Nilai: statusCount.unknown },
+        { Keterangan: "Persentase Hadir", Nilai: `${percentage}%` },
+        { Keterangan: "Jumlah Kajian Terbaru", Nilai: latest.length }
+      ];
+
+      XLSX.utils.book_append_sheet(
+        workbook,
+        makeSheet(XLSX, summaryRows, [32, 35]),
+        "Ringkasan"
+      );
+
+      const historyRows = state.records.map(record => ({
+        "Nomor Pertemuan": record.meetingNumber ?? "",
+        "Judul Kegiatan": record.title || "",
+        "Sumber": record.sourceLabel || "",
+        "Tanggal": excelDate(record.date),
+        "Lokasi": record.location || "",
+        "Status": record.status === "unknown"
+          ? ""
+          : statusText(record.status),
+        "Catatan": record.note || "",
+        "Pemateri": record.speaker || "",
+        "Metode Presensi": record.attendanceMethod || "",
+        "Nomor Anggota": state.member?.member_number || "",
+        "Nama Anggota": state.user?.user_metadata?.full_name || ""
+      }));
+
+      XLSX.utils.book_append_sheet(
+        workbook,
+        makeSheet(
+          XLSX,
+          historyRows,
+          [17, 38, 20, 20, 28, 18, 35, 25, 20, 22, 28]
+        ),
+        "Riwayat Kehadiran"
+      );
+
+      const topicRows = [];
+
+      historical.forEach(record => {
+        (record.topics || []).forEach(topic => {
+          topicRows.push({
+            "Nomor Pertemuan": record.meetingNumber ?? "",
+            "Judul Pertemuan": record.title || "",
+            "Topik": topic.title || "",
+            "Status Topik": topic.status === "unknown"
+              ? ""
+              : statusText(topic.status),
+            "Catatan Topik": topic.note || "",
+            "Nomor Anggota": state.member?.member_number || "",
+            "Nama Anggota": state.user?.user_metadata?.full_name || ""
+          });
+        });
+      });
+
+      XLSX.utils.book_append_sheet(
+        workbook,
+        makeSheet(
+          XLSX,
+          topicRows.length ? topicRows : [{
+            "Nomor Pertemuan": "",
+            "Judul Pertemuan": "",
+            "Topik": "",
+            "Status Topik": "",
+            "Catatan Topik": "",
+            "Nomor Anggota": state.member?.member_number || "",
+            "Nama Anggota": state.user?.user_metadata?.full_name || ""
+          }],
+          [17, 35, 42, 20, 35, 22, 28]
+        ),
+        "Detail Topik"
+      );
+
+      const memberRows = [{
+        "Nomor Anggota": state.member?.member_number || "",
+        "Nama Anggota": state.user?.user_metadata?.full_name || "",
+        "User ID": state.user?.id || "",
+        "Status Keanggotaan": state.member?.membership_status || ""
+      }];
+
+      XLSX.utils.book_append_sheet(
+        workbook,
+        makeSheet(XLSX, memberRows, [24, 32, 38, 24]),
+        "Daftar Anggota"
+      );
+
+      return workbook;
+    }
+
+    function exportExcel() {
+      try {
+        if (!state.member || !state.user) {
+          throw new Error("Data anggota belum tersedia. Muat ulang riwayat terlebih dahulu.");
+        }
+
+        const XLSX = ensureXLSX();
+        const workbook = buildExportWorkbook();
+
+        const date = new Date().toISOString().slice(0, 10);
+        const memberNumber = state.member.member_number || "anggota";
+
+        XLSX.writeFile(
+          workbook,
+          `TARBIYAH_Riwayat_Kehadiran_${memberNumber}_${date}.xlsx`
+        );
+
+        showMessage(
+          "Export Excel berhasil dibuat. Periksa folder Download perangkat Anda.",
+          false,
+          "excelMessage"
+        );
+
+      } catch (error) {
+        console.error("[TARBIYAH EXPORT]", error);
+        showMessage(
+          error.message || "Export Excel gagal.",
+          true,
+          "excelMessage"
+        );
+      }
+    }
+
+    function downloadTemplate() {
+      try {
+        const XLSX = ensureXLSX();
+        const workbook = XLSX.utils.book_new();
+
+        const rows = [
+          {
+            "Nomor Pertemuan": 1,
+            "Nomor Anggota": "ANG-TRB-000003",
+            "Nama Anggota": "Nama Anggota",
+            "Status": "hadir",
+            "Catatan": "Contoh catatan"
+          }
+        ];
+
+        const sheet = XLSX.utils.json_to_sheet(rows);
+        sheet["!cols"] = [
+          { wch: 20 },
+          { wch: 24 },
+          { wch: 30 },
+          { wch: 18 },
+          { wch: 35 }
+        ];
+
+        XLSX.utils.book_append_sheet(
+          workbook,
+          sheet,
+          "Riwayat Kehadiran"
+        );
+
+        const guide = [
+          { Petunjuk: "Isi Nomor Pertemuan sesuai nomor yang tersedia di TARBIYAH." },
+          { Petunjuk: "Isi Nomor Anggota sesuai nomor anggota yang terdaftar." },
+          { Petunjuk: "Status yang diterima: hadir, izin, sakit, atau alpa." },
+          { Petunjuk: "Baris dengan status kosong tidak akan diimpor." },
+          { Petunjuk: "Jangan mengubah nama sheet Riwayat Kehadiran." },
+          { Petunjuk: "Jangan menghapus atau mengganti nama kolom wajib." },
+          { Petunjuk: "Impor hanya memproses tabel historical_meeting_attendance." },
+          { Petunjuk: "Akses tulis tetap mengikuti kebijakan RLS Supabase." }
+        ];
+
+        XLSX.utils.book_append_sheet(
+          workbook,
+          XLSX.utils.json_to_sheet(guide),
+          "Petunjuk"
+        );
+
+        XLSX.writeFile(
+          workbook,
+          "TARBIYAH_Template_Import_Kehadiran.xlsx"
+        );
+
+        showMessage(
+          "Template Excel berhasil dibuat.",
+          false,
+          "excelMessage"
+        );
+
+      } catch (error) {
+        console.error("[TARBIYAH TEMPLATE]", error);
+        showMessage(error.message, true, "excelMessage");
+      }
+    }
+
+    function normalizeHeader(value) {
+      return String(value || "")
+        .trim()
+        .toLowerCase()
+        .replace(/[\s_-]+/g, "");
+    }
+
+    function findColumn(row, candidates) {
+      const keys = Object.keys(row || {});
+      const normalizedCandidates = candidates.map(normalizeHeader);
+
+      return keys.find(key =>
+        normalizedCandidates.includes(normalizeHeader(key))
+      );
+    }
+
+    function getCell(row, candidates) {
+      const key = findColumn(row, candidates);
+      return key ? row[key] : "";
+    }
+
+    function parseMeetingNumber(value) {
+      if (value === null || value === undefined || value === "") {
+        return null;
+      }
+
+      const number = Number(String(value).trim());
+
+      if (!Number.isInteger(number) || number < 1) {
+        return null;
+      }
+
+      return number;
+    }
+
+    function parseImportRows(rows) {
+      if (!Array.isArray(rows) || !rows.length) {
+        throw new Error("Sheet Riwayat Kehadiran tidak memiliki data.");
+      }
+
+      const first = rows[0];
+
+      const required = {
+        meeting: findColumn(first, EXCEL_COLUMNS.meeting),
+        member: findColumn(first, EXCEL_COLUMNS.member),
+        status: findColumn(first, EXCEL_COLUMNS.status)
+      };
+
+      if (!required.meeting || !required.member || !required.status) {
+        throw new Error(
+          "Kolom wajib tidak lengkap. Pastikan tersedia Nomor Pertemuan, Nomor Anggota, dan Status."
+        );
+      }
+
+      const parsed = [];
+      const skipped = [];
+      const seen = new Set();
+
+      rows.forEach((row, index) => {
+        const line = index + 2;
+
+        const rawStatus = getCell(row, EXCEL_COLUMNS.status);
+        const status = normalizeStatus(rawStatus);
+
+        if (!String(rawStatus ?? "").trim()) {
+          skipped.push({
+            line,
+            reason: "Status kosong; baris tidak diimpor."
+          });
+          return;
+        }
+
+        if (status === "unknown") {
+          skipped.push({
+            line,
+            reason: `Status tidak dikenal: ${String(rawStatus)}`
+          });
+          return;
+        }
+
+        const meetingNumber = parseMeetingNumber(
+          getCell(row, EXCEL_COLUMNS.meeting)
+        );
+
+        const memberNumber = String(
+          getCell(row, EXCEL_COLUMNS.member) || ""
+        ).trim();
+
+        const note = String(
+          getCell(row, EXCEL_COLUMNS.note) || ""
+        ).trim();
+
+        if (!meetingNumber || !memberNumber) {
+          skipped.push({
+            line,
+            reason: "Nomor pertemuan atau nomor anggota tidak valid."
+          });
+          return;
+        }
+
+        const key = `${meetingNumber}::${memberNumber}`;
+
+        if (seen.has(key)) {
+          skipped.push({
+            line,
+            reason: "Duplikat nomor pertemuan dan nomor anggota dalam file."
+          });
+          return;
+        }
+
+        seen.add(key);
+
+        parsed.push({
+          line,
+          meetingNumber,
+          memberNumber,
+          name: String(getCell(row, EXCEL_COLUMNS.name) || "").trim(),
+          status,
+          note
+        });
+      });
+
+      return { parsed, skipped };
+    }
+
+    async function readExcelFile(file) {
+      const XLSX = ensureXLSX();
+
+      const buffer = await file.arrayBuffer();
+      const workbook = XLSX.read(buffer, {
+        type: "array",
+        cellDates: true
+      });
+
+      const sheetName = workbook.SheetNames.find(name =>
+        normalizeHeader(name) === normalizeHeader("Riwayat Kehadiran")
+      );
+
+      if (!sheetName) {
+        throw new Error(
+          "Sheet 'Riwayat Kehadiran' tidak ditemukan. Gunakan template TARBIYAH."
+        );
+      }
+
+      const sheet = workbook.Sheets[sheetName];
+
+      const rows = XLSX.utils.sheet_to_json(sheet, {
+        defval: "",
+        raw: false
+      });
+
+      return parseImportRows(rows);
+    }
+
+    async function prepareImport(file) {
+      clearMessage("excelMessage");
+
+      if (!file) return;
+
+      if (!/\.(xlsx|xls)$/i.test(file.name)) {
+        throw new Error("Format file tidak didukung. Gunakan file .xlsx atau .xls.");
+      }
+
+      if (file.size > 10 * 1024 * 1024) {
+        throw new Error("Ukuran file maksimal 10 MB.");
+      }
+
+      const result = await readExcelFile(file);
+
+      state.importRows = result.parsed;
+      state.importFileName = file.name;
+
+      const preview = $("excelPreview");
+      const previewText = $("excelPreviewText");
+
+      preview.classList.add("show");
+
+      previewText.textContent =
+        `File: ${file.name}. ` +
+        `${result.parsed.length} baris siap diperiksa. ` +
+        `${result.skipped.length} baris akan dilewati.`;
+
+      if (result.skipped.length) {
+        const details = document.createElement("p");
+
+        details.textContent = result.skipped
+          .slice(0, 5)
+          .map(item => `Baris ${item.line}: ${item.reason}`)
+          .join(" | ");
+
+        previewText.appendChild(details);
+      }
+
+      $("confirmImport").disabled = result.parsed.length === 0;
+
+      if (!result.parsed.length) {
+        showMessage(
+          "Tidak ada baris valid yang dapat diimpor.",
+          true,
+          "excelMessage"
+        );
+      }
+    }
+
+    async function fetchImportReferences(client) {
+      const { data: meetings, error: meetingError } = await client
+        .from("historical_meetings")
+        .select("id, meeting_number");
+
+      if (meetingError) throw meetingError;
+
+      const { data: members, error: memberError } = await client
+        .from("members")
+        .select("id, member_number");
+
+      if (memberError) throw memberError;
+
+      const { data: existing, error: existingError } = await client
+        .from("historical_meeting_attendance")
+        .select("id, meeting_id, member_id");
+
+      if (existingError) throw existingError;
+
+      return {
+        meetings: meetings || [],
+        members: members || [],
+        existing: existing || []
+      };
+    }
+
+    async function importAttendance() {
+      if (state.importing) return;
+
+      if (!state.importRows.length) {
+        showMessage(
+          "Tidak ada data valid untuk diimpor.",
+          true,
+          "excelMessage"
+        );
+        return;
+      }
+
+      const client = getSupabase();
+
+      if (!client) {
+        showMessage("Koneksi Supabase tidak ditemukan.", true, "excelMessage");
+        return;
+      }
+
+      const confirm = window.confirm(
+        `Anda akan memproses ${state.importRows.length} baris data kehadiran.\n\n` +
+        "Data yang sudah ada akan diperbarui. Data yang belum ada akan ditambahkan.\n\n" +
+        "Lanjutkan?"
+      );
+
+      if (!confirm) return;
+
+      state.importing = true;
+      $("confirmImport").disabled = true;
+      $("confirmImport").textContent = "Memproses...";
+
+      try {
+        const { data: authData, error: authError } =
+          await client.auth.getUser();
+
+        if (authError) throw authError;
+
+        const user = authData?.user;
+
+        if (!user) {
+          throw new Error("Sesi login tidak ditemukan. Silakan login kembali.");
+        }
+
+        const references = await fetchImportReferences(client);
+
+        const meetingMap = new Map(
+          references.meetings.map(item => [
+            Number(item.meeting_number),
+            item
+          ])
+        );
+
+        const memberMap = new Map(
+          references.members
+            .filter(item => item.member_number)
+            .map(item => [
+              String(item.member_number).trim().toUpperCase(),
+              item
+            ])
+        );
+
+        const existingMap = new Map();
+
+        references.existing.forEach(row => {
+          const key = `${row.meeting_id}::${row.member_id}`;
+
+          if (!existingMap.has(key)) {
+            existingMap.set(key, row);
+          }
+        });
+
+        let inserted = 0;
+        let updated = 0;
+        let skipped = 0;
+        const errors = [];
+
+        for (const row of state.importRows) {
+          const meeting = meetingMap.get(row.meetingNumber);
+
+          const member = memberMap.get(
+            row.memberNumber.toUpperCase()
+          );
+
+          if (!meeting) {
+            skipped++;
+            errors.push(
+              `Baris ${row.line}: pertemuan ${row.meetingNumber} tidak ditemukan.`
+            );
+            continue;
+          }
+
+          if (!member) {
+            skipped++;
+            errors.push(
+              `Baris ${row.line}: anggota ${row.memberNumber} tidak ditemukan.`
+            );
+            continue;
+          }
+
+          const key = `${meeting.id}::${member.id}`;
+          const existing = existingMap.get(key);
+
+          const payload = {
+            meeting_id: meeting.id,
+            member_id: member.id,
+            attendance_status: row.status,
+            attendance_note: row.note || null,
+            recorded_by: user.id,
+            updated_at: new Date().toISOString()
+          };
+
+          try {
+            if (existing) {
+              const { error } = await client
+                .from("historical_meeting_attendance")
+                .update({
+                  attendance_status: payload.attendance_status,
+                  attendance_note: payload.attendance_note,
+                  updated_at: payload.updated_at
+                })
+                .eq("id", existing.id);
+
+              if (error) throw error;
+
+              updated++;
+
+            } else {
+              const { data, error } = await client
+                .from("historical_meeting_attendance")
+                .insert(payload)
+                .select("id, meeting_id, member_id")
+                .single();
+
+              if (error) throw error;
+
+              inserted++;
+
+              if (data) {
+                existingMap.set(key, data);
+              }
+            }
+
+          } catch (error) {
+            skipped++;
+            errors.push(
+              `Baris ${row.line}: ${error.message || "Gagal menyimpan data."}`
+            );
+          }
+        }
+
+        const resultMessage =
+          `Import selesai. Ditambahkan: ${inserted}. ` +
+          `Diperbarui: ${updated}. Dilewati/gagal: ${skipped}.`;
+
+        if (errors.length) {
+          console.warn("[TARBIYAH IMPORT DETAIL]", errors);
+          showMessage(
+            resultMessage + " Detail kegagalan dapat dilihat pada console browser.",
+            true,
+            "excelMessage"
+          );
+        } else {
+          showMessage(resultMessage, false, "excelMessage");
+        }
+
+        state.importRows = [];
+        state.importFileName = "";
+        $("excelPreview").classList.remove("show");
+        $("excelFile").value = "";
+
+        await loadAttendance();
+
+      } catch (error) {
+        console.error("[TARBIYAH IMPORT]", error);
+
+        showMessage(
+          error.message ||
+          "Import gagal. Periksa koneksi dan kebijakan akses Supabase.",
+          true,
+          "excelMessage"
+        );
+
+      } finally {
+        state.importing = false;
+        $("confirmImport").disabled = state.importRows.length === 0;
+        $("confirmImport").textContent = "Konfirmasi Import";
+      }
+    }
+
+    function cancelImport() {
+      state.importRows = [];
+      state.importFileName = "";
+
+      $("excelPreview").classList.remove("show");
+      $("excelFile").value = "";
+      $("confirmImport").disabled = true;
+
+      clearMessage("excelMessage");
+    }
+
+    /* =====================================================
+       INITIALIZATION
+    ===================================================== */
+
     function init() {
       $("refreshAttendance").addEventListener("click", loadAttendance);
+
       $("attendanceSearch").addEventListener("input", renderRecords);
       $("attendanceFilter").addEventListener("change", renderRecords);
 
       document.querySelectorAll(".attendance-tab").forEach(button => {
-        button.addEventListener("click", (e) => {
-          e.preventDefault();
-          document.querySelectorAll(".attendance-tab").forEach(tab => tab.classList.remove("active"));
+        button.addEventListener("click", event => {
+          event.preventDefault();
+
+          document.querySelectorAll(".attendance-tab").forEach(tab => {
+            tab.classList.remove("active");
+          });
+
           button.classList.add("active");
           state.source = button.dataset.source || "all";
+
           renderRecords();
         });
       });
+
+      /* Tombol Excel */
+      $("exportExcel").addEventListener("click", exportExcel);
+      $("downloadTemplate").addEventListener("click", downloadTemplate);
+
+      $("chooseImport").addEventListener("click", () => {
+        $("excelFile").click();
+      });
+
+      $("excelFile").addEventListener("change", async event => {
+        const file = event.target.files?.[0];
+
+        if (!file) return;
+
+        try {
+          await prepareImport(file);
+        } catch (error) {
+          console.error("[TARBIYAH FILE EXCEL]", error);
+
+          showMessage(
+            error.message || "File Excel tidak dapat dibaca.",
+            true,
+            "excelMessage"
+          );
+
+          $("excelPreview").classList.remove("show");
+          $("confirmImport").disabled = true;
+        }
+      });
+
+      $("confirmImport").addEventListener("click", importAttendance);
+      $("cancelImport").addEventListener("click", cancelImport);
 
       loadAttendance();
     }
@@ -1080,7 +2069,9 @@
     window.TARBIYAH_ATTENDANCE = {
       refresh: loadAttendance,
       getRecords: () => [...state.records],
-      getMember: () => state.member
+      getMember: () => state.member,
+      exportExcel,
+      downloadTemplate
     };
 
     if (document.readyState === "loading") {
@@ -1088,6 +2079,7 @@
     } else {
       init();
     }
+
   })();
   </script>
 </body>
