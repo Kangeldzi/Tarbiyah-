@@ -32,6 +32,27 @@
 
   <style>
     :root {
+
+/* =====================================================
+   FIX ANDROID CHROME PULL-TO-REFRESH
+   Mencegah browser melakukan refresh saat overscroll
+===================================================== */
+
+html {
+  overscroll-behavior-y: none;
+  overscroll-behavior-x: none;
+}
+
+body {
+  overscroll-behavior-y: none;
+  overscroll-behavior-x: none;
+}
+
+/* Area utama halaman */
+.attendance-page {
+  overscroll-behavior-y: none;
+  touch-action: pan-x pan-y;
+}
       --attendance-green: #10b981;
       --attendance-muted: var(--text-muted, #94a3b8);
       --attendance-card: var(--surface, #172b25);
