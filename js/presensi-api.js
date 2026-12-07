@@ -386,6 +386,93 @@ const ALLOWED_ROLES = [
     return result;
   }
 
+  
+  /* ==========================================================
+     6A. KOREKSI PRESENSI QR / MANUAL
+  ========================================================== */
+
+  async function correctMemberAttendance(payload) {
+    const supabase = getSupabase();
+
+    // Pastikan sesi pengguna tersedia.
+    await getCurrentUser();
+
+    if (!payload || typeof payload !== "object") {
+      throw new Error("Data koreksi presensi tidak lengkap.");
+    }
+
+    const agendaId = cleanText(payload.agenda_id);
+    const memberId = cleanText(payload.member_id);
+    const attendedAt = cleanText(payload.new_attended_at);
+    const reason = cleanText(payload.reason);
+
+    if (!isUUID(agendaId)) {
+      throw new Error("ID agenda tidak valid.");
+    }
+
+    if (!isUUID(memberId)) {
+      throw new Error("ID anggota tidak valid.");
+    }
+
+    if (
+      !attendedAt ||
+      Number.isNaN(Date.parse(attendedAt))
+    ) {
+      throw new Error("Waktu kehadiran baru tidak valid.");
+    }
+
+    if (!reason) {
+      throw new Error("Alasan koreksi wajib diisi.");
+    }
+
+    if (reason.length > 1000) {
+      throw new Error(
+        "Alasan koreksi maksimal 1000 karakter."
+      );
+    }
+
+    const { data, error } = await supabase.rpc(
+      "correct_member_attendance",
+      {
+        p_agenda_id: agendaId,
+        p_member_id: memberId,
+        p_new_attended_at: attendedAt,
+        p_reason: reason
+      }
+    );
+
+    if (error) {
+      throw normalizeError(
+        error,
+        "Koreksi presensi gagal disimpan."
+      );
+    }
+
+    if (!data || typeof data !== "object") {
+      throw new Error(
+        "Respons koreksi presensi tidak dikenali."
+      );
+    }
+
+    if (data.success === false) {
+      throw new Error(
+        data.message || "Koreksi presensi ditolak."
+      );
+    }
+
+    window.dispatchEvent(
+      new CustomEvent("tarbiyah:attendance-updated", {
+        detail: {
+          agendaId,
+          memberId,
+          action: "corrected"
+        }
+      })
+    );
+
+    return data;
+  }
+
   /* ==========================================================
      7. RIWAYAT PRESENSI
   ========================================================== */
@@ -546,7 +633,8 @@ const ALLOWED_ROLES = [
     submitManualAttendance,
 
     getAttendanceHistory,
-    getAttendanceSummary
+    getAttendanceSummary,
+    correctMemberAttendance
   });
 
   window.TARBIYAH_PRESENSI_API = API;
