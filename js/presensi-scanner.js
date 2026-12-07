@@ -1,7 +1,7 @@
 /* =====================================================
    TARBIYAH - QR ATTENDANCE SCANNER
    File: js/presensi-scanner.js
-   Version: 1.0.0
+   Version: 1.1.0
 ===================================================== */
 
 (function () {
@@ -48,17 +48,24 @@
   }
 
   function formatDate(value) {
-    if (!value) return "-";
+  if (!value) return "-";
 
-    const date = new Date(value);
+  const date = new Date(value);
 
-    if (Number.isNaN(date.getTime())) return "-";
+  if (Number.isNaN(date.getTime())) return "-";
 
-    return date.toLocaleString("id-ID", {
-      dateStyle: "medium",
-      timeStyle: "short"
-    });
-  }
+  return new Intl.DateTimeFormat("id-ID", {
+    weekday: "long",
+    day: "2-digit",
+    month: "long",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+    timeZone: "Asia/Jakarta",
+    timeZoneName: "short"
+  }).format(date);
+}
 
   function extractToken(decodedText) {
     const raw = String(decodedText || "").trim();
@@ -349,11 +356,11 @@
   }
 
   async function startScanner() {
-        if (!state.canScan) {
+    if (!state.canScan) {
       setStatus(
-        "Akses scanner hanya tersedia untuk Admin, Super Admin, dan Mentor.",
-        "error"
-      );
+      "Akses scanner hanya untuk Mentor, Admin, dan Super Admin.",
+      "error"
+  );
       return;
     }
 
@@ -364,7 +371,7 @@
 
     if (!isAgendaOpen(state.selectedAgenda)) {
       setStatus(
-        "Waktu pemindaian QR untuk agenda ini belum dibuka atau sudah berakhir.",
+        "Agenda dipilih, tetapi waktu pemindaian QR belum dibuka atau sudah berakhir. Gunakan formulir koreksi manual jika Anda memiliki hak akses.",
         "warning"
       );
       return;
@@ -448,7 +455,7 @@
       }
     } catch (_) {}
 
-    setStatus("QR terbaca. Sedang memverifikasi ke Supabase...");
+    setStatus("QR terbaca. Sedang memverifikasi ke Database...");
 
     try {
       const token = extractToken(decodedText);
@@ -610,7 +617,7 @@
       memberNotice.hidden = false;
 
       memberNotice.textContent =
-        "Tidak dapat memeriksa hak akses Admin. Silakan muat ulang halaman atau periksa koneksi Supabase.";
+        "Tidak dapat memeriksa hak akses Admin. Silakan muat ulang halaman atau periksa koneksi Database.";
     }
   }
 
