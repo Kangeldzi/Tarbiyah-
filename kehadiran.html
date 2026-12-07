@@ -918,71 +918,84 @@
       configureMemberFilter();
     }
 
-    async function loadMentorMembers(client) {
-      const { data: assignments, error } = await client
-        .from("mentor_assignments")
-        .select("member_id")
-        .eq("mentor_user_id", state.user.id)
-        .eq("is_active", true);
+    
+async function loadMentorMembers(client) {
+  const { data: assignments, error } = await client
+    .from("mentor_assignments")
+    .select("member_id")
+    .eq("mentor_user_id", state.user.id)
+    .eq("is_active", true);
 
-console.log("[MENTOR DEBUG] User ID:", state.user.id);
-console.log("[MENTOR DEBUG] Assignment error:", error);
-console.log("[MENTOR DEBUG] Assignment rows:", assignments);
-console.log("[MENTOR DEBUG] Member IDs:", memberIds);
-      
-      if (error) throw error;
+  // DEBUG: Pemeriksaan penugasan Mentor
+  console.log("[MENTOR DEBUG] User ID:", state.user.id);
+  console.log("[MENTOR DEBUG] Assignment error:", error);
+  console.log("[MENTOR DEBUG] Assignment rows:", assignments);
 
-      const memberIds = uniqueIds(
-        (assignments || []).map(item => item.member_id)
-      );
+  if (error) throw error;
 
-      if (!memberIds.length) {
-        state.members = [];
-        state.memberMap = new Map();
-        return;
-      }
+  // Ambil ID anggota dari hasil penugasan
+  const memberIds = uniqueIds(
+    (assignments || []).map(item => item.member_id)
+  );
 
-      const { data: members, error: memberError } = await client
-        .from("members")
-        .select("id, user_id, member_number, membership_status")
-        .in("id", memberIds);
+  console.log("[MENTOR DEBUG] Member IDs:", memberIds);
 
-      if (memberError) throw memberError;
+  if (!memberIds.length) {
+    state.members = [];
+    state.memberMap = new Map();
+    return;
+  }
 
-      const userIds = uniqueIds(
-        (members || []).map(item => item.user_id)
-      );
+  // Ambil data anggota yang ditugaskan
+  const { data: members, error: memberError } = await client
+    .from("members")
+    .select("id, user_id, member_number, membership_status")
+    .in("id", memberIds);
 
-      let profiles = [];
+  console.log("[MENTOR DEBUG] Members error:", memberError);
+  console.log("[MENTOR DEBUG] Members rows:", members);
 
-      if (userIds.length) {
-        const { data, error: profileError } = await client
-          .from("profiles")
-          .select("id, full_name, username")
-          .in("id", userIds);
+  if (memberError) throw memberError;
 
-        if (profileError) throw profileError;
-        profiles = data || [];
-      }
+  const userIds = uniqueIds(
+    (members || []).map(item => item.user_id)
+  );
 
-      const profileMap = new Map(
-        profiles.map(profile => [profile.id, profile])
-      );
+  let profiles = [];
 
-      state.members = (members || []).map(member => {
-        const profile = profileMap.get(member.user_id) || {};
+  if (userIds.length) {
+    const { data, error: profileError } = await client
+      .from("profiles")
+      .select("id, full_name, username")
+      .in("id", userIds);
 
-        return {
-          ...member,
-          full_name: profile.full_name || "",
-          username: profile.username || ""
-        };
-      });
+    console.log("[MENTOR DEBUG] Profiles error:", profileError);
+    console.log("[MENTOR DEBUG] Profiles rows:", data);
 
-      state.memberMap = new Map(
-        state.members.map(member => [member.id, member])
-      );
-    }
+    if (profileError) throw profileError;
+    profiles = data || [];
+  }
+
+  const profileMap = new Map(
+    profiles.map(profile => [profile.id, profile])
+  );
+
+  state.members = (members || []).map(member => {
+    const profile = profileMap.get(member.user_id) || {};
+
+    return {
+      ...member,
+      full_name: profile.full_name || "",
+      username: profile.username || ""
+    };
+  });
+
+  state.memberMap = new Map(
+    state.members.map(member => [member.id, member])
+  );
+
+  console.log("[MENTOR DEBUG] Final members:", state.members);
+}
 
     function configureMemberFilter() {
       const wrapper = $("memberFilterWrapper");
