@@ -925,6 +925,11 @@
         .eq("mentor_user_id", state.user.id)
         .eq("is_active", true);
 
+console.log("[MENTOR DEBUG] User ID:", state.user.id);
+console.log("[MENTOR DEBUG] Assignment error:", error);
+console.log("[MENTOR DEBUG] Assignment rows:", assignments);
+console.log("[MENTOR DEBUG] Member IDs:", memberIds);
+      
       if (error) throw error;
 
       const memberIds = uniqueIds(
