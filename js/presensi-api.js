@@ -1,9 +1,8 @@
-
 /**
  * ============================================================
  * TARBIYAH — PRESENSI API
  * File   : js/presensi-api.js
- * Versi  : 1.0.0
+ * Versi  : 1.1.0
  *
  * Fungsi:
  * - Menghubungkan modul presensi dengan Supabase
@@ -30,17 +29,21 @@
     return;
   }
 
-  const VERSION = "1.0.0";
+  const VERSION = "1.1.0";
 
   const EDGE_FUNCTIONS = {
     verifyQR: "member-qr-verify",
     manualAttendance: "member-attendance-manual"
   };
 
-  const ALLOWED_ROLES = [
-    "admin",
-    "super_admin"
-  ];
+// Mentor dapat mengelola presensi anggota binaannya.
+// Otorisasi final dan pembatasan anggota binaan
+// tetap wajib diperiksa oleh Edge Function Supabase.
+const ALLOWED_ROLES = [
+  "admin",
+  "super_admin",
+  "mentor"
+];
 
   /* ==========================================================
      1. PEMERIKSAAN BACKEND
