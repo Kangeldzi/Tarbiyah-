@@ -317,6 +317,119 @@
       .app-main { padding: 16px; }
       .dakwah-panel { padding: 16px; }
     }
+
+        /* =========================================
+       PERBAIKAN TAMPILAN KARTU RIWAYAT DAKWAH
+       (Dipaksa dengan !important untuk menimpa gaya bawaan JS)
+    ========================================= */
+
+    /* 1. Kotak Utama Kartu Riwayat */
+    .dakwah-list > div, 
+    .dakwah-history-panel .dakwah-card,
+    .dakwah-item {
+      background: var(--bg-secondary) !important;
+      border: 1px solid var(--border-color) !important;
+      border-radius: 16px !important;
+      padding: 20px !important;
+      margin-bottom: 16px !important;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05) !important;
+      transition: transform 0.2s ease, border-color 0.2s ease !important;
+    }
+
+    .dakwah-list > div:hover {
+      border-color: var(--color-primary) !important;
+      transform: translateY(-2px) !important;
+    }
+
+    /* 2. Judul Kegiatan */
+    .dakwah-list h3, 
+    .dakwah-list h4,
+    .dakwah-history-panel h4 {
+      font-family: var(--font-heading) !important;
+      font-size: 1.1rem !important;
+      font-weight: 800 !important;
+      color: var(--text-primary) !important;
+      margin-top: 0 !important;
+      margin-bottom: 12px !important;
+      padding-bottom: 10px !important;
+      border-bottom: 1px dashed var(--border-color) !important;
+      line-height: 1.4 !important;
+    }
+
+    /* 3. Info Tanggal, Waktu, Lokasi, Catatan */
+    .dakwah-list p, 
+    .dakwah-history-panel p {
+      color: var(--text-secondary) !important;
+      font-size: 13px !important;
+      line-height: 1.6 !important;
+      margin-bottom: 8px !important;
+    }
+
+    .dakwah-list p strong {
+      color: var(--text-primary) !important;
+      font-weight: 700 !important;
+    }
+
+    /* 4. Ringkasan Peserta (Diajak: 1 Tertarik: 0...) */
+    .dakwah-list .dakwah-summary-stats,
+    .dakwah-list p:contains("Diajak:") {
+      display: block !important;
+      background: rgba(54, 181, 138, 0.08) !important;
+      color: var(--color-primary) !important;
+      padding: 12px 16px !important;
+      border-radius: 10px !important;
+      font-weight: 700 !important;
+      font-size: 13px !important;
+      margin: 16px 0 !important;
+      border: 1px solid rgba(54, 181, 138, 0.2) !important;
+    }
+
+    /* 5. Daftar Nama (Nikol) */
+    .dakwah-list ul {
+      list-style: none !important;
+      padding: 0 !important;
+      margin: 16px 0 0 0 !important;
+      display: flex !important;
+      flex-direction: column !important;
+      gap: 10px !important;
+    }
+
+    .dakwah-list li {
+      background: var(--bg-primary) !important;
+      padding: 12px 16px !important;
+      border-radius: 10px !important;
+      border: 1px solid var(--border-color) !important;
+      display: flex !important;
+      justify-content: space-between !important;
+      align-items: center !important;
+    }
+
+    /* 6. Dropdown Status Peserta (Diajak) */
+    .dakwah-list select,
+    .dakwah-history-panel select {
+      background-color: rgba(54, 181, 138, 0.1) !important;
+      color: var(--color-primary) !important;
+      border: 1px solid rgba(54, 181, 138, 0.3) !important;
+      border-radius: 8px !important;
+      padding: 6px 12px !important;
+      font-weight: 700 !important;
+      font-size: 12px !important;
+      outline: none !important;
+      cursor: pointer !important;
+      width: auto !important;
+      min-width: 110px !important;
+    }
+
+    .dakwah-list select:focus {
+      border-color: var(--color-primary) !important;
+      box-shadow: 0 0 0 2px rgba(54, 181, 138, 0.2) !important;
+    }
+
+    /* Sembunyikan ikon emoji kalender/jam yang berantakan jika ada */
+    .dakwah-list img, 
+    .dakwah-history-panel img {
+      display: none !important;
+    }
   </style>
 </head>
 
