@@ -1,21 +1,31 @@
-
 /* =========================================================
-   TARBIYAH — PRESENSI IMPORT & EXPORT EXCEL
-   Version: 1.0.0
-   Akses: Admin dan Super Admin
-   Tidak mengubah QR Scanner / Dashboard / API lama
-========================================================= */
+   TARBIYAH — PRESENSI IMPORT EXCEL
+   Version: 1.1.0
+   Akses: Admin dan Super Admin saja
+
+   Fitur:
+   - Template Excel
+   - Import Excel
+   - Validasi dan pratinjau data
+   - Pencegahan duplikat dalam file
+   - Laporan hasil import
+   - Sinkronisasi agenda
+   - Tidak menyediakan Export Presensi
+   - Export/Download Presensi ditangani presensi-download.js
+
+   Tidak mengubah QR Scanner / Dashboard / API lama.
+   ========================================================= */
 
 (function () {
   "use strict";
 
   const CONFIG = {
     functionName: "member-attendance-excel-import",
-    table: "kajian_attendance",
     pageSize: 1000,
     maxRows: 500,
     xlsxUrl:
-      "https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"
+      "https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js",
+    timezone: "Asia/Jakarta"
   };
 
   const state = {
@@ -23,11 +33,17 @@
     busy: false,
     rows: [],
     results: [],
-    xlsxReady: false
+    xlsxPromise: null,
+    accessChecked: false,
+    accessAllowed: false
   };
 
   const $ = (selector, root = document) =>
     root.querySelector(selector);
+
+  /* =========================================================
+     1. SUPABASE DAN AKSES
+     ========================================================= */
 
   function getSupabase() {
     if (
@@ -40,9 +56,81 @@
     return window.tarbiyahSupabase;
   }
 
-  function getApi() {
-    return window.TARBIYAH_PRESENSI_API || null;
+  async function checkImportAccess(force = false) {
+    if (
+      state.accessChecked &&
+      !force
+    ) {
+      return state.accessAllowed;
+    }
+
+    const supabase = getSupabase();
+
+    const {
+      data: userData,
+      error: userError
+    } = await supabase.auth.getUser();
+
+    if (userError) {
+      throw userError;
+    }
+
+    const user = userData?.user;
+
+    if (!user) {
+      state.accessChecked = true;
+      state.accessAllowed = false;
+      return false;
+    }
+
+    const {
+      data: roles,
+      error: roleError
+    } = await supabase
+      .from("user_roles")
+      .select("role_id, roles(name)")
+      .eq("user_id", user.id);
+
+    if (roleError) {
+      throw roleError;
+    }
+
+    const roleNames = (roles || [])
+      .map(item => {
+        const role = item.roles;
+
+        if (Array.isArray(role)) {
+          return role[0]?.name;
+        }
+
+        return role?.name;
+      })
+      .filter(Boolean)
+      .map(name => String(name).trim().toLowerCase());
+
+    // Mentor dan Anggota tidak memiliki hak Import.
+    state.accessAllowed = roleNames.some(role =>
+      ["admin", "super_admin"].includes(role)
+    );
+
+    state.accessChecked = true;
+
+    return state.accessAllowed;
   }
+
+  async function requireImportAccess() {
+    const allowed = await checkImportAccess(true);
+
+    if (!allowed) {
+      throw new Error(
+        "Akses ditolak. Import Excel hanya dapat dilakukan oleh Admin dan Super Admin."
+      );
+    }
+  }
+
+  /* =========================================================
+     2. UTILITAS
+     ========================================================= */
 
   function escapeHTML(value) {
     return String(value ?? "").replace(/[&<>"']/g, char => ({
@@ -56,6 +144,7 @@
 
   function showMessage(message, type = "info") {
     const output = $("#pe-message");
+
     if (!output) return;
 
     output.className = "pe-message " + type;
@@ -65,75 +154,132 @@
 
   function hideMessage() {
     const output = $("#pe-message");
-    if (output) output.hidden = true;
+
+    if (output) {
+      output.hidden = true;
+    }
   }
 
   function setBusy(value) {
-    state.busy = value;
+    state.busy = Boolean(value);
 
     document.querySelectorAll(
-      "[data-pe-action]"
+      "#presensi-import-export [data-pe-action]"
     ).forEach(button => {
-      button.disabled = value;
+      button.disabled = state.busy;
     });
 
     const status = $("#pe-progress");
+
     if (status) {
-      status.hidden = !value;
-      status.textContent = value
+      status.hidden = !state.busy;
+
+      status.textContent = state.busy
         ? "Sedang memproses. Mohon tunggu..."
         : "";
     }
   }
 
-  function loadXLSX() {
-    if (window.XLSX) {
-      state.xlsxReady = true;
-      return Promise.resolve();
+  function formatJakartaDate(value) {
+    if (!value) return "-";
+
+    const date = new Date(value);
+
+    if (Number.isNaN(date.getTime())) {
+      return "-";
     }
 
-    return new Promise((resolve, reject) => {
-      const existing = document.querySelector(
+    return new Intl.DateTimeFormat("id-ID", {
+      timeZone: CONFIG.timezone,
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false
+    }).format(date);
+  }
+
+  /* =========================================================
+     3. LOAD LIBRARY EXCEL
+     ========================================================= */
+
+  function loadXLSX() {
+    if (window.XLSX) {
+      return Promise.resolve(window.XLSX);
+    }
+
+    if (state.xlsxPromise) {
+      return state.xlsxPromise;
+    }
+
+    state.xlsxPromise = new Promise((resolve, reject) => {
+      let script = document.querySelector(
         'script[data-tarbiyah-xlsx]'
       );
 
-      if (existing) {
-        existing.addEventListener("load", () => {
-          state.xlsxReady = true;
-          resolve();
+      if (script) {
+        if (window.XLSX) {
+          resolve(window.XLSX);
+          return;
+        }
+
+        script.addEventListener("load", () => {
+          if (window.XLSX) {
+            resolve(window.XLSX);
+          } else {
+            reject(
+              new Error("Library Excel tidak tersedia.")
+            );
+          }
         }, { once: true });
 
-        existing.addEventListener("error", () => {
-          reject(new Error("Library Excel gagal dimuat."));
+        script.addEventListener("error", () => {
+          reject(
+            new Error("Library Excel gagal dimuat.")
+          );
         }, { once: true });
 
         return;
       }
 
-      const script = document.createElement("script");
+      script = document.createElement("script");
+
       script.src = CONFIG.xlsxUrl;
       script.async = true;
       script.dataset.tarbiyahXlsx = "true";
 
       script.onload = () => {
         if (!window.XLSX) {
-          reject(new Error("Library Excel tidak tersedia."));
+          reject(
+            new Error("Library Excel tidak tersedia.")
+          );
           return;
         }
 
-        state.xlsxReady = true;
-        resolve();
+        resolve(window.XLSX);
       };
 
       script.onerror = () => {
-        reject(new Error(
-          "Library Excel gagal dimuat. Periksa koneksi internet."
-        ));
+        reject(
+          new Error(
+            "Library Excel gagal dimuat. Periksa koneksi internet."
+          )
+        );
       };
 
       document.head.appendChild(script);
+    }).catch(error => {
+      state.xlsxPromise = null;
+      throw error;
     });
+
+    return state.xlsxPromise;
   }
+
+  /* =========================================================
+     4. AGENDA
+     ========================================================= */
 
   function getAgendaSelect() {
     return $("#pe-agenda");
@@ -151,14 +297,18 @@
 
     Array.from(source.options).forEach(option => {
       const copy = document.createElement("option");
+
       copy.value = option.value;
       copy.textContent = option.textContent;
+
       target.appendChild(copy);
     });
 
     if (
       previous &&
-      Array.from(target.options).some(o => o.value === previous)
+      Array.from(target.options).some(
+        option => option.value === previous
+      )
     ) {
       target.value = previous;
     } else {
@@ -169,6 +319,10 @@
   function selectedAgendaId() {
     return getAgendaSelect()?.value || "";
   }
+
+  /* =========================================================
+     5. TAMPILAN
+     ========================================================= */
 
   function renderUI() {
     if (state.initialized) return;
@@ -187,7 +341,7 @@
       historyBody.closest(".section") ||
       historyBody.parentElement;
 
-    if (!historySection || !historySection.parentNode) {
+    if (!historySection?.parentNode) {
       console.warn(
         "[TARBIYAH PRESENSI] Lokasi pemasangan tidak ditemukan."
       );
@@ -195,38 +349,48 @@
     }
 
     const panel = document.createElement("section");
+
     panel.id = "presensi-import-export";
     panel.className = "pe-section";
 
     panel.innerHTML = `
       <div class="pe-card">
+
         <div class="pe-heading">
           <div>
-            <span class="pe-eyebrow">ADMINISTRASI PRESENSI</span>
-            <h2>Import & Export Excel</h2>
+            <span class="pe-eyebrow">
+              ADMINISTRASI PRESENSI
+            </span>
+
+            <h2>Import Excel</h2>
+
             <p>
-              Kelola data kehadiran anggota melalui file Excel.
+              Masukkan data presensi anggota melalui file Excel.
             </p>
           </div>
+
           <span class="pe-icon">📊</span>
         </div>
 
         <div class="pe-field">
-          <label for="pe-agenda">Pilih Agenda</label>
+          <label for="pe-agenda">
+            Pilih Agenda
+          </label>
+
           <select id="pe-agenda">
-            <option value="">Memuat daftar agenda...</option>
+            <option value="">
+              Memuat daftar agenda...
+            </option>
           </select>
         </div>
 
         <div class="pe-actions">
-          <button type="button" data-pe-action="template"
-            class="pe-button pe-secondary">
-            <span>📄</span> Template Excel
-          </button>
-
-          <button type="button" data-pe-action="export"
-            class="pe-button pe-secondary">
-            <span>⬇️</span> Export Excel
+          <button
+            type="button"
+            data-pe-action="template"
+            class="pe-button pe-secondary"
+          >
+            📄 Template Excel
           </button>
         </div>
 
@@ -235,16 +399,22 @@
         <div class="pe-import-heading">
           <div>
             <h3>Import Data Presensi</h3>
+
             <p>
-              Pilih file Excel (.xlsx, .xls) sesuai template.
+              Pilih file Excel (.xlsx atau .xls) sesuai template.
             </p>
           </div>
         </div>
 
         <label class="pe-upload" for="pe-file">
           <span class="pe-upload-icon">📁</span>
+
           <strong>Pilih File Excel</strong>
-          <small>Format .xlsx atau .xls, maksimal 500 baris data</small>
+
+          <small>
+            Format .xlsx atau .xls, maksimal 500 baris data
+          </small>
+
           <input
             id="pe-file"
             type="file"
@@ -252,9 +422,14 @@
           />
         </label>
 
-        <div id="pe-file-name" class="pe-file-name" hidden></div>
+        <div
+          id="pe-file-name"
+          class="pe-file-name"
+          hidden
+        ></div>
 
         <div id="pe-preview" hidden>
+
           <div class="pe-preview-heading">
             <h3>Pratinjau Data</h3>
             <span id="pe-row-count"></span>
@@ -272,6 +447,7 @@
                   <th>Validasi</th>
                 </tr>
               </thead>
+
               <tbody id="pe-preview-body"></tbody>
             </table>
           </div>
@@ -287,22 +463,32 @@
           >
             Import Data Presensi
           </button>
+
         </div>
 
         <div id="pe-progress" hidden></div>
-        <div id="pe-message" class="pe-message" hidden></div>
+
+        <div
+          id="pe-message"
+          class="pe-message"
+          hidden
+        ></div>
 
         <div id="pe-results" hidden>
+
           <h3>Hasil Import</h3>
+
           <div class="pe-result-grid">
             <div>
               <strong id="pe-success-count">0</strong>
               <span>Berhasil</span>
             </div>
+
             <div>
               <strong id="pe-duplicate-count">0</strong>
               <span>Duplikat</span>
             </div>
+
             <div>
               <strong id="pe-failed-count">0</strong>
               <span>Gagal</span>
@@ -320,6 +506,7 @@
                   <th>Keterangan</th>
                 </tr>
               </thead>
+
               <tbody id="pe-results-body"></tbody>
             </table>
           </div>
@@ -331,11 +518,14 @@
           >
             Unduh Laporan Import
           </button>
+
         </div>
+
       </div>
     `;
 
     const style = document.createElement("style");
+
     style.id = "presensi-import-export-style";
 
     style.textContent = `
@@ -618,9 +808,14 @@
     );
 
     state.initialized = true;
+
     syncAgendas();
     bindEvents();
   }
+
+  /* =========================================================
+     6. PEMBACAAN DATA EXCEL
+     ========================================================= */
 
   function normalizeHeader(value) {
     return String(value || "")
@@ -631,7 +826,9 @@
 
   function getCell(row, aliases) {
     for (const alias of aliases) {
-      if (Object.prototype.hasOwnProperty.call(row, alias)) {
+      if (
+        Object.prototype.hasOwnProperty.call(row, alias)
+      ) {
         return row[alias];
       }
     }
@@ -659,65 +856,184 @@
     return aliases[status] || "";
   }
 
-  function parseExcelDate(value) {
-    if (value instanceof Date && !Number.isNaN(value.getTime())) {
-      return value.toISOString();
+  /*
+   * Membentuk timestamp dengan offset WIB (+07:00).
+   * Tanggal Excel tidak dianggap sebagai UTC.
+   */
+
+  function makeJakartaISO(
+    year,
+    month,
+    day,
+    hour = 0,
+    minute = 0,
+    second = 0
+  ) {
+    const values = [
+      year,
+      month,
+      day,
+      hour,
+      minute,
+      second
+    ].map(Number);
+
+    const [
+      y, m, d, h, min, sec
+    ] = values;
+
+    if (
+      !Number.isInteger(y) ||
+      !Number.isInteger(m) ||
+      !Number.isInteger(d) ||
+      !Number.isInteger(h) ||
+      !Number.isInteger(min) ||
+      !Number.isInteger(sec)
+    ) {
+      return "";
     }
 
+    if (
+      m < 1 || m > 12 ||
+      d < 1 || d > 31 ||
+      h < 0 || h > 23 ||
+      min < 0 || min > 59 ||
+      sec < 0 || sec > 59
+    ) {
+      return "";
+    }
+
+    const check = new Date(
+      Date.UTC(y, m - 1, d, h, min, sec)
+    );
+
+    if (
+      check.getUTCFullYear() !== y ||
+      check.getUTCMonth() !== m - 1 ||
+      check.getUTCDate() !== d
+    ) {
+      return "";
+    }
+
+    const pad = number =>
+      String(number).padStart(2, "0");
+
+    return (
+      `${String(y).padStart(4, "0")}-` +
+      `${pad(m)}-${pad(d)}T` +
+      `${pad(h)}:${pad(min)}:${pad(sec)}+07:00`
+    );
+  }
+
+  function parseExcelDate(value) {
+    if (
+      value === null ||
+      value === undefined ||
+      value === ""
+    ) {
+      return "";
+    }
+
+    // Tanggal Excel berbentuk serial number.
     if (typeof value === "number" && window.XLSX) {
       const parsed = window.XLSX.SSF.parse_date_code(value);
 
       if (!parsed) return "";
 
-      const date = new Date(
+      return makeJakartaISO(
         parsed.y,
-        parsed.m - 1,
+        parsed.m,
         parsed.d,
         parsed.H || 0,
         parsed.M || 0,
-        parsed.S || 0
+        Math.floor(parsed.S || 0)
       );
+    }
+
+    // Tanggal yang sudah menjadi objek Date.
+    if (value instanceof Date) {
+      if (Number.isNaN(value.getTime())) {
+        return "";
+      }
+
+      return makeJakartaISO(
+        value.getFullYear(),
+        value.getMonth() + 1,
+        value.getDate(),
+        value.getHours(),
+        value.getMinutes(),
+        value.getSeconds()
+      );
+    }
+
+    const text = String(value).trim();
+
+    if (!text) return "";
+
+    // Format DD/MM/YYYY atau DD-MM-YYYY.
+    const localMatch = text.match(
+      /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/
+    );
+
+    if (localMatch) {
+      const [
+        ,
+        day,
+        month,
+        year,
+        hour = "0",
+        minute = "0",
+        second = "0"
+      ] = localMatch;
+
+      return makeJakartaISO(
+        year,
+        month,
+        day,
+        hour,
+        minute,
+        second
+      );
+    }
+
+    // Format YYYY-MM-DD atau YYYY-MM-DD HH:mm.
+    const isoLocalMatch = text.match(
+      /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?$/
+    );
+
+    if (isoLocalMatch) {
+      const [
+        ,
+        year,
+        month,
+        day,
+        hour = "0",
+        minute = "0",
+        second = "0"
+      ] = isoLocalMatch;
+
+      return makeJakartaISO(
+        year,
+        month,
+        day,
+        hour,
+        minute,
+        second
+      );
+    }
+
+    // ISO dengan zona waktu eksplisit.
+    const hasTimezone = /(?:Z|[+-]\d{2}:\d{2})$/i.test(text);
+
+    if (hasTimezone) {
+      const date = new Date(text);
 
       return Number.isNaN(date.getTime())
         ? ""
         : date.toISOString();
     }
 
-    const text = String(value || "").trim();
-    if (!text) return "";
-
-    // Format tanggal lokal: DD/MM/YYYY HH:mm
-    const match = text.match(
-      /^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})(?:\s+(\d{1,2}):(\d{2}))?$/
-    );
-
-    if (match) {
-      const [, day, month, year, hour = "0", minute = "0"] = match;
-
-      const date = new Date(
-        Number(year),
-        Number(month) - 1,
-        Number(day),
-        Number(hour),
-        Number(minute)
-      );
-
-      if (
-        date.getFullYear() !== Number(year) ||
-        date.getMonth() !== Number(month) - 1 ||
-        date.getDate() !== Number(day)
-      ) {
-        return "";
-      }
-
-      return date.toISOString();
-    }
-
-    const date = new Date(text);
-
-    return Number.isNaN(date.getTime())
-      ? ""
-      : date.toISOString();
+    return "";
   }
 
   function parseRows(sheet) {
@@ -730,12 +1046,15 @@
     );
 
     if (!rawRows.length) {
-      throw new Error("File Excel tidak memiliki data.");
+      throw new Error(
+        "File Excel tidak memiliki data."
+      );
     }
 
     if (rawRows.length > CONFIG.maxRows) {
       throw new Error(
-        "Maksimal " + CONFIG.maxRows + " baris dalam satu import."
+        "Maksimal " + CONFIG.maxRows +
+        " baris dalam satu import."
       );
     }
 
@@ -765,7 +1084,10 @@
       ).trim();
 
       const status = normalizeStatus(
-        getCell(row, ["status", "attendance_status"])
+        getCell(row, [
+          "status",
+          "attendance_status"
+        ])
       );
 
       const rawTime = getCell(row, [
@@ -776,7 +1098,11 @@
       ]);
 
       const reason = String(
-        getCell(row, ["alasan", "reason", "keterangan"]) || ""
+        getCell(row, [
+          "alasan",
+          "reason",
+          "keterangan"
+        ]) || ""
       ).trim();
 
       const attendedAt =
@@ -798,7 +1124,9 @@
         status === "hadir" &&
         !attendedAt
       ) {
-        errors.push("Waktu HADIR wajib diisi");
+        errors.push(
+          "Waktu HADIR wajib diisi atau format tanggal tidak valid"
+        );
       }
 
       if (
@@ -810,8 +1138,13 @@
 
       const duplicateKey = memberNumber.toLowerCase();
 
-      if (memberNumber && seen.has(duplicateKey)) {
-        errors.push("Nomor anggota duplikat dalam file");
+      if (
+        memberNumber &&
+        seen.has(duplicateKey)
+      ) {
+        errors.push(
+          "Nomor anggota duplikat dalam file"
+        );
       }
 
       if (memberNumber) {
@@ -829,6 +1162,10 @@
       };
     });
   }
+
+  /* =========================================================
+     7. PRATINJAU
+     ========================================================= */
 
   function renderPreview() {
     const preview = $("#pe-preview");
@@ -848,41 +1185,87 @@
     state.rows.forEach(row => {
       const isValid = row.errors.length === 0;
 
-      if (isValid) valid++;
-      else invalid++;
+      if (isValid) {
+        valid++;
+      } else {
+        invalid++;
+      }
 
       const tr = document.createElement("tr");
 
       tr.innerHTML = `
         <td>${row.rowNumber}</td>
-        <td>${escapeHTML(row.member_number)}</td>
-        <td>${escapeHTML(row.full_name)}</td>
-        <td>${escapeHTML(row.status.toUpperCase())}</td>
-        <td>${escapeHTML(
-          row.attended_at
-            ? new Date(row.attended_at).toLocaleString("id-ID")
-            : "-"
-        )}</td>
+
+        <td>
+          ${escapeHTML(row.member_number)}
+        </td>
+
+        <td>
+          ${escapeHTML(row.full_name)}
+        </td>
+
+        <td>
+          ${escapeHTML(row.status.toUpperCase())}
+        </td>
+
+        <td>
+          ${escapeHTML(
+            row.attended_at
+              ? formatJakartaDate(row.attended_at)
+              : "-"
+          )}
+        </td>
+
         <td class="${isValid ? "pe-valid" : "pe-invalid"}">
-          ${isValid ? "Valid" : escapeHTML(row.errors.join(", "))}
+          ${
+            isValid
+              ? "Valid"
+              : escapeHTML(row.errors.join(", "))
+          }
         </td>
       `;
 
       body.appendChild(tr);
     });
 
-    count.textContent =
-      state.rows.length + " baris";
+    if (count) {
+      count.textContent =
+        state.rows.length + " baris";
+    }
 
-    summary.textContent =
-      "Valid: " + valid +
-      " | Perlu diperbaiki: " + invalid;
+    if (summary) {
+      summary.textContent =
+        "Valid: " + valid +
+        " | Perlu diperbaiki: " + invalid;
+    }
 
-    importButton.disabled = invalid > 0 || valid === 0;
+    if (importButton) {
+      importButton.disabled =
+        invalid > 0 || valid === 0;
+    }
   }
+
+  /* =========================================================
+     8. MEMBACA FILE
+     ========================================================= */
 
   async function handleFile(file) {
     hideMessage();
+
+    state.rows = [];
+    state.results = [];
+
+    const preview = $("#pe-preview");
+    const results = $("#pe-results");
+    const fileName = $("#pe-file-name");
+
+    if (preview) preview.hidden = true;
+    if (results) results.hidden = true;
+
+    if (fileName) {
+      fileName.hidden = true;
+      fileName.textContent = "";
+    }
 
     if (!file) return;
 
@@ -903,23 +1286,27 @@
         buffer,
         {
           type: "array",
-          cellDates: true
+          cellDates: false
         }
       );
 
-      const sheet = workbook.Sheets[workbook.SheetNames[0]];
+      const firstSheetName = workbook.SheetNames[0];
+
+      const sheet = workbook.Sheets[firstSheetName];
 
       if (!sheet) {
-        throw new Error("Worksheet Excel tidak ditemukan.");
+        throw new Error(
+          "Worksheet Excel tidak ditemukan."
+        );
       }
 
       state.rows = parseRows(sheet);
 
-      $("#pe-file-name").hidden = false;
-      $("#pe-file-name").textContent =
-        "File dipilih: " + file.name;
-
-      $("#pe-results").hidden = true;
+      if (fileName) {
+        fileName.hidden = false;
+        fileName.textContent =
+          "File dipilih: " + file.name;
+      }
 
       renderPreview();
 
@@ -927,9 +1314,13 @@
         "File berhasil dibaca. Periksa pratinjau sebelum melakukan import.",
         "success"
       );
+
     } catch (error) {
       state.rows = [];
-      $("#pe-preview").hidden = true;
+
+      if (preview) {
+        preview.hidden = true;
+      }
 
       showMessage(
         error.message || "File Excel gagal dibaca.",
@@ -937,6 +1328,10 @@
       );
     }
   }
+
+  /* =========================================================
+     9. TEMPLATE EXCEL
+     ========================================================= */
 
   function downloadWorkbook(workbook, filename) {
     window.XLSX.writeFile(workbook, filename);
@@ -954,28 +1349,28 @@
         "alasan"
       ],
       [
-        "TRB-0001",
+        "ANG-TRB-000001",
         "Contoh Nama Anggota",
         "hadir",
         "2026-12-06 08:15",
         ""
       ],
       [
-        "TRB-0002",
+        "ANG-TRB-000002",
         "Contoh Nama Anggota",
         "izin",
         "",
         "Ada keperluan keluarga"
       ],
       [
-        "TRB-0003",
+        "ANG-TRB-000003",
         "Contoh Nama Anggota",
         "sakit",
         "",
         "Sedang sakit"
       ],
       [
-        "TRB-0004",
+        "ANG-TRB-000004",
         "Contoh Nama Anggota",
         "alpa",
         "",
@@ -986,7 +1381,7 @@
     const sheet = window.XLSX.utils.aoa_to_sheet(rows);
 
     sheet["!cols"] = [
-      { wch: 20 },
+      { wch: 22 },
       { wch: 28 },
       { wch: 14 },
       { wch: 22 },
@@ -1006,18 +1401,22 @@
       [""],
       ["1. Jangan mengubah nama kolom pada sheet Data Presensi."],
       ["2. Nomor anggota wajib sesuai dengan database TARBIYAH."],
-      ["3. Nama anggota digunakan untuk pemeriksaan tambahan."],
-      ["4. Status hanya: hadir, izin, sakit, atau alpa."],
-      ["5. Waktu wajib diisi untuk status hadir."],
-      ["6. Waktu izin, sakit, dan alpa diabaikan."],
-      ["7. Alasan wajib diisi untuk izin dan sakit."],
-      ["8. Alpa boleh tanpa alasan."],
-      ["9. Satu anggota hanya boleh tercatat sekali pada satu agenda."],
-      ["10. Pilih agenda pada halaman Presensi sebelum import."],
-      ["11. Contoh data di sheet pertama harus diganti dengan data sebenarnya."]
+      ["3. Gunakan format nomor anggota ANG-TRB-000001."],
+      ["4. Nama anggota digunakan untuk pemeriksaan tambahan oleh backend."],
+      ["5. Status hanya: hadir, izin, sakit, atau alpa."],
+      ["6. Waktu wajib diisi untuk status hadir."],
+      ["7. Format waktu: YYYY-MM-DD HH:mm atau DD/MM/YYYY HH:mm."],
+      ["8. Waktu pada file diperlakukan sebagai waktu WIB."],
+      ["9. Waktu izin, sakit, dan alpa diabaikan."],
+      ["10. Alasan wajib diisi untuk izin dan sakit."],
+      ["11. Alpa boleh tanpa alasan."],
+      ["12. Satu anggota hanya boleh tercatat sekali pada satu agenda."],
+      ["13. Pilih agenda pada halaman Presensi sebelum import."],
+      ["14. Ganti seluruh data contoh dengan data sebenarnya."],
+      ["15. Data presensi yang sudah tercatat tidak boleh ditimpa."]
     ]);
 
-    guide["!cols"] = [{ wch: 95 }];
+    guide["!cols"] = [{ wch: 105 }];
 
     window.XLSX.utils.book_append_sheet(
       workbook,
@@ -1031,18 +1430,28 @@
     );
   }
 
+  /* =========================================================
+     10. PROSES IMPORT
+     ========================================================= */
+
   async function importRows() {
     if (state.busy) return;
 
     const agendaId = selectedAgendaId();
 
     if (!agendaId) {
-      showMessage("Silakan pilih agenda terlebih dahulu.", "error");
+      showMessage(
+        "Silakan pilih agenda terlebih dahulu.",
+        "error"
+      );
       return;
     }
 
     if (!state.rows.length) {
-      showMessage("Belum ada data Excel yang dibaca.", "error");
+      showMessage(
+        "Belum ada data Excel yang dibaca.",
+        "error"
+      );
       return;
     }
 
@@ -1057,7 +1466,7 @@
     const confirmed = window.confirm(
       "Import " + state.rows.length +
       " baris ke agenda yang dipilih?\n\n" +
-      "Data yang sudah tercatat tidak akan ditimpa."
+      "Data yang sudah tercatat tidak boleh ditimpa."
     );
 
     if (!confirmed) return;
@@ -1066,13 +1475,8 @@
       setBusy(true);
       hideMessage();
 
-      const api = getApi();
-
-      if (!api || !(await api.isAttendanceAdmin())) {
-        throw new Error(
-          "Akses ditolak. Hanya Admin dan Super Admin yang dapat melakukan import."
-        );
-      }
+      // Validasi ulang role sebelum menjalankan Import.
+      await requireImportAccess();
 
       const supabase = getSupabase();
 
@@ -1084,7 +1488,10 @@
         reason: row.reason
       }));
 
-      const { data, error } = await supabase.functions.invoke(
+      const {
+        data,
+        error
+      } = await supabase.functions.invoke(
         CONFIG.functionName,
         {
           body: {
@@ -1102,7 +1509,8 @@
 
       if (!data || data.success !== true) {
         throw new Error(
-          data?.message || "Backend menolak proses import."
+          data?.message ||
+          "Backend menolak proses import."
         );
       }
 
@@ -1117,23 +1525,37 @@
         "success"
       );
 
-      // Perbarui dashboard dan riwayat yang sudah ada.
+      // Memperbarui dashboard dan riwayat presensi.
       window.dispatchEvent(
         new CustomEvent("tarbiyah:attendance-updated")
       );
 
     } catch (error) {
+      console.error(
+        "[TARBIYAH PRESENSI] Import:",
+        error
+      );
+
       showMessage(
         error.message || "Import gagal diproses.",
         "error"
       );
+
     } finally {
       setBusy(false);
     }
   }
 
+  /* =========================================================
+     11. HASIL IMPORT
+     ========================================================= */
+
   function renderResults(data) {
-    $("#pe-results").hidden = false;
+    const results = $("#pe-results");
+
+    if (results) {
+      results.hidden = false;
+    }
 
     $("#pe-success-count").textContent =
       data.success_count ?? 0;
@@ -1145,42 +1567,65 @@
       data.failed_count ?? 0;
 
     const body = $("#pe-results-body");
+
+    if (!body) return;
+
     body.innerHTML = "";
 
     state.results.forEach(result => {
       const tr = document.createElement("tr");
 
-      const resultLabel =
-        result.code === "duplicate_attendance"
-          ? "Duplikat"
-          : result.success
-            ? "Berhasil"
-            : "Gagal";
+      const isDuplicate =
+        result.code === "duplicate_attendance";
 
-      const resultClass =
-        result.code === "duplicate_attendance"
-          ? "pe-duplicate"
-          : result.success
-            ? "pe-valid"
-            : "pe-invalid";
+      const resultLabel = isDuplicate
+        ? "Duplikat"
+        : result.success
+          ? "Berhasil"
+          : "Gagal";
+
+      const resultClass = isDuplicate
+        ? "pe-duplicate"
+        : result.success
+          ? "pe-valid"
+          : "pe-invalid";
 
       tr.innerHTML = `
-        <td>${escapeHTML(result.row)}</td>
-        <td>${escapeHTML(result.member_number || "-")}</td>
-        <td>${escapeHTML((result.status || "").toUpperCase())}</td>
-        <td class="${resultClass}">${resultLabel}</td>
-        <td>${escapeHTML(result.message || "")}</td>
+        <td>${escapeHTML(result.row ?? "-")}</td>
+
+        <td>
+          ${escapeHTML(result.member_number || "-")}
+        </td>
+
+        <td>
+          ${escapeHTML((result.status || "").toUpperCase())}
+        </td>
+
+        <td class="${resultClass}">
+          ${resultLabel}
+        </td>
+
+        <td>
+          ${escapeHTML(result.message || "")}
+        </td>
       `;
 
       body.appendChild(tr);
     });
   }
 
+  /* =========================================================
+     12. UNDUH LAPORAN HASIL IMPORT
+     ========================================================= */
+
   async function downloadImportReport() {
     await loadXLSX();
 
     if (!state.results.length) {
-      showMessage("Belum ada laporan import.", "error");
+      showMessage(
+        "Belum ada laporan import.",
+        "error"
+      );
       return;
     }
 
@@ -1207,6 +1652,16 @@
     });
 
     const sheet = window.XLSX.utils.aoa_to_sheet(rows);
+
+    sheet["!cols"] = [
+      { wch: 12 },
+      { wch: 22 },
+      { wch: 14 },
+      { wch: 18 },
+      { wch: 28 },
+      { wch: 45 }
+    ];
+
     const workbook = window.XLSX.utils.book_new();
 
     window.XLSX.utils.book_append_sheet(
@@ -1221,175 +1676,9 @@
     );
   }
 
-  async function downloadExport() {
-    if (state.busy) return;
-
-    const agendaId = selectedAgendaId();
-
-    if (!agendaId) {
-      showMessage("Silakan pilih agenda terlebih dahulu.", "error");
-      return;
-    }
-
-    try {
-      setBusy(true);
-      hideMessage();
-
-      await loadXLSX();
-
-      const api = getApi();
-
-      if (!api || !(await api.isAttendanceAdmin())) {
-        throw new Error(
-          "Hanya Admin dan Super Admin yang dapat melakukan export."
-        );
-      }
-
-      const supabase = getSupabase();
-
-      // Ambil seluruh data presensi agenda secara bertahap.
-      let attendance = [];
-      let from = 0;
-
-      while (true) {
-        const { data, error } = await supabase
-          .from(CONFIG.table)
-          .select(`
-            id,
-            agenda_id,
-            member_id,
-            attended_at,
-            created_at,
-            attendance_method,
-            manual_reason,
-            attendance_status
-          `)
-          .eq("agenda_id", agendaId)
-          .order("attended_at", { ascending: true })
-          .range(from, from + CONFIG.pageSize - 1);
-
-        if (error) throw error;
-
-        attendance = attendance.concat(data || []);
-
-        if (!data || data.length < CONFIG.pageSize) break;
-
-        from += CONFIG.pageSize;
-      }
-
-      const memberIds = [
-        ...new Set(attendance.map(item => item.member_id))
-      ];
-
-      const members = [];
-
-      for (let i = 0; i < memberIds.length; i += 100) {
-        const batch = memberIds.slice(i, i + 100);
-
-        if (!batch.length) continue;
-
-        const { data, error } = await supabase
-          .from("members")
-          .select("id,user_id,member_number")
-          .in("id", batch);
-
-        if (error) throw error;
-
-        members.push(...(data || []));
-      }
-
-      const userIds = [
-        ...new Set(members.map(item => item.user_id))
-      ];
-
-      const profiles = [];
-
-      for (let i = 0; i < userIds.length; i += 100) {
-        const batch = userIds.slice(i, i + 100);
-
-        if (!batch.length) continue;
-
-        const { data, error } = await supabase
-          .from("profiles")
-          .select("id,full_name,phone")
-          .in("id", batch);
-
-        if (error) throw error;
-
-        profiles.push(...(data || []));
-      }
-
-      const memberMap = new Map(
-        members.map(item => [item.id, item])
-      );
-
-      const profileMap = new Map(
-        profiles.map(item => [item.id, item])
-      );
-
-      const rows = attendance.map((item, index) => {
-        const member = memberMap.get(item.member_id) || {};
-        const profile = profileMap.get(member.user_id) || {};
-
-        return {
-          no: index + 1,
-          nomor_anggota: member.member_number || "",
-          nama_anggota: profile.full_name || "",
-          telepon: profile.phone || "",
-          status: item.attendance_status || "hadir",
-          waktu: item.attended_at
-            ? new Date(item.attended_at).toLocaleString("id-ID")
-            : "",
-          metode: item.attendance_method || "",
-          alasan: item.manual_reason || "",
-          attendance_id: item.id
-        };
-      });
-
-      const sheet = window.XLSX.utils.json_to_sheet(rows);
-
-      sheet["!cols"] = [
-        { wch: 7 },
-        { wch: 18 },
-        { wch: 28 },
-        { wch: 18 },
-        { wch: 12 },
-        { wch: 23 },
-        { wch: 14 },
-        { wch: 35 },
-        { wch: 38 }
-      ];
-
-      const workbook = window.XLSX.utils.book_new();
-
-      window.XLSX.utils.book_append_sheet(
-        workbook,
-        sheet,
-        "Riwayat Presensi"
-      );
-
-      downloadWorkbook(
-        workbook,
-        "Export_Presensi_TARBIYAH_" +
-          new Date().toISOString().slice(0, 10) +
-          ".xlsx"
-      );
-
-      showMessage(
-        "Export berhasil. " + rows.length +
-        " catatan presensi telah disiapkan.",
-        "success"
-      );
-
-    } catch (error) {
-      showMessage(
-        error.message || "Export gagal diproses.",
-        "error"
-      );
-    } finally {
-      setBusy(false);
-    }
-  }
+  /* =========================================================
+     13. EVENT
+     ========================================================= */
 
   function bindEvents() {
     const fileInput = $("#pe-file");
@@ -1401,19 +1690,21 @@
     $("#presensi-import-export")?.addEventListener(
       "click",
       event => {
-        const button = event.target.closest("[data-pe-action]");
+        const button = event.target.closest(
+          "[data-pe-action]"
+        );
+
         if (!button || button.disabled) return;
 
         const action = button.dataset.peAction;
 
         if (action === "template") {
-          downloadTemplate().catch(error =>
-            showMessage(error.message, "error")
-          );
-        }
-
-        if (action === "export") {
-          downloadExport();
+          downloadTemplate().catch(error => {
+            showMessage(
+              error.message || "Template gagal dibuat.",
+              "error"
+            );
+          });
         }
 
         if (action === "import") {
@@ -1421,9 +1712,12 @@
         }
 
         if (action === "result-export") {
-          downloadImportReport().catch(error =>
-            showMessage(error.message, "error")
-          );
+          downloadImportReport().catch(error => {
+            showMessage(
+              error.message || "Laporan gagal diunduh.",
+              "error"
+            );
+          });
         }
       }
     );
@@ -1434,41 +1728,49 @@
     );
   }
 
+  /* =========================================================
+     14. INITIALIZATION
+     ========================================================= */
+
   async function initialize() {
     if (state.initialized) return;
 
     try {
-      const api = getApi();
+      const allowed = await checkImportAccess();
 
-      if (!api) {
-        console.warn(
-          "[TARBIYAH PRESENSI] API belum tersedia."
+      if (!allowed) {
+        console.info(
+          "[TARBIYAH PRESENSI] Pengguna tidak memiliki hak Import."
         );
         return;
       }
 
-      const allowed = await api.isAttendanceAdmin();
-
-      if (!allowed) {
-        return;
-      }
-
       renderUI();
+
     } catch (error) {
       console.error(
-        "[TARBIYAH PRESENSI] Import/Export initialization failed:",
+        "[TARBIYAH PRESENSI] Initialization failed:",
         error
       );
     }
   }
 
+  /* =========================================================
+     15. API PUBLIK
+     ========================================================= */
+
   window.TARBIYAH_PRESENSI_IMPORT_EXPORT = {
     initialize,
-    syncAgendas
+    syncAgendas,
+    checkImportAccess
   };
 
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", initialize);
+    document.addEventListener(
+      "DOMContentLoaded",
+      initialize,
+      { once: true }
+    );
   } else {
     initialize();
   }
