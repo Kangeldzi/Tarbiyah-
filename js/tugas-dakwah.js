@@ -1120,8 +1120,7 @@
   /* =======================================================
      UPDATE PARTICIPANT STATUS
      ======================================================= */
-
-  function bindTaskStatusEvents() {
+function bindTaskStatusEvents() {
   const controls = document.querySelectorAll(
     '#dakwahList [data-action="update-status"]'
   );
@@ -1145,6 +1144,11 @@
   });
 }
 
+
+/* =======================================================
+   DELETE PARTICIPANT
+   ======================================================= */
+
 async function handleDeleteParticipant(event) {
   const button = event.currentTarget;
 
@@ -1152,10 +1156,7 @@ async function handleDeleteParticipant(event) {
   const participantName = button.dataset.participantName;
 
   if (!participantId) {
-    showAlert(
-      "ID peserta tidak ditemukan.",
-      "error"
-    );
+    showAlert("ID peserta tidak ditemukan.", "error");
     return;
   }
 
@@ -1197,10 +1198,7 @@ async function handleDeleteParticipant(event) {
     await loadTasks();
 
   } catch (error) {
-    logError(
-      "Gagal menghapus peserta dakwah",
-      error
-    );
+    logError("Gagal menghapus peserta dakwah", error);
 
     showAlert(
       "Penghapusan gagal: " + getErrorMessage(error),
