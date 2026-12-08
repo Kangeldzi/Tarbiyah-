@@ -9,9 +9,7 @@
    - Menghitung jumlah peserta berdasarkan status
    - Menampilkan daftar tugas sesuai RLS
    - Mengubah status peserta melalui RPC
-   - Filter dan pencarian tugas
-
-   Catatan keamanan:
+   - Filter dan pencarian tug
    - Tidak melakukan INSERT/UPDATE langsung ke tabel.
    - Penyimpanan dilakukan melalui RPC yang telah dibuat.
    - Akses baca mengikuti kebijakan RLS Supabase.
@@ -605,13 +603,12 @@
        */
 
       const rpcParticipants = formData.participants.map(
-        function (name) {
-          return {
-            invited_name: name
-          };
-        }
-      );
-
+  function (name) {
+    return {
+      name: name
+    };
+  }
+);
       const {
         data,
         error
