@@ -1,18 +1,19 @@
+
 /* =========================================================
    TARBIYAH — TUGAS DAKWAH
    File    : js/tugas-dakwah.js
-   Version : 1.0.0
+   Version : 1.0.1
 
    Fitur:
    - Membuat tugas dakwah
    - Menambahkan peserta internal maupun eksternal
    - Menghitung jumlah peserta berdasarkan status
-   - Menampilkan daftar tugas sesuai RLS
+   - Menampilkan daftar tugas sesuai RLS Supabase
    - Mengubah status peserta melalui RPC
-   - Filter dan pencarian tug
-   - Tidak melakukan INSERT/UPDATE langsung ke tabel.
-   - Penyimpanan dilakukan melalui RPC yang telah dibuat.
-   - Akses baca mengikuti kebijakan RLS Supabase.
+   - Menghapus peserta melalui RPC
+   - Filter dan pencarian tugas
+   - Tidak melakukan INSERT/UPDATE/DELETE langsung ke tabel
+   - Penyimpanan dilakukan melalui RPC
    ========================================================= */
 
 (function () {
@@ -24,21 +25,16 @@
 
   const CONFIG = {
     moduleName: "TUGAS DAKWAH",
-
     table: "dakwah_tasks",
-
     participantRelation: "dakwah_task_participants",
 
     createRpc: "create_dakwah_task",
-
     updateStatusRpc: "update_dakwah_participant_status",
+    deleteParticipantRpc: "delete_dakwah_task_participant",
 
     timezoneOffset: "+07:00",
-
     maxParticipants: 100,
-
     minNameLength: 2,
-
     maxNameLength: 150
   };
 
@@ -111,7 +107,6 @@
     alertElement.textContent = message;
 
     alertElement.classList.add("show", type);
-
     alertElement.setAttribute("role", "alert");
   }
 
@@ -130,7 +125,6 @@
     if (!loadingElement) return;
 
     loadingElement.textContent = message;
-
     loadingElement.classList.toggle("show", Boolean(show));
   }
 
@@ -138,7 +132,10 @@
     if (!button) return;
 
     if (loading) {
-      button.dataset.originalText = button.textContent;
+      if (button.dataset.originalText === undefined) {
+        button.dataset.originalText = button.textContent;
+      }
+
       button.disabled = true;
 
       if (loadingText) {
@@ -260,7 +257,7 @@
       logError("Gagal membaca role pengguna", error);
 
       throw new Error(
-        "Tidak dapat memverifikasi hak akses akun. Silakan periksa konfigurasi user_roles."
+        "Tidak dapat memverifikasi hak akses akun. Periksa konfigurasi user_roles."
       );
     }
 
@@ -415,7 +412,6 @@
     }
 
     const row = document.createElement("div");
-
     row.className = "dakwah-participant-row";
 
     const input = document.createElement("input");
@@ -446,7 +442,6 @@
       }
 
       row.remove();
-
       updateParticipantCount();
     });
 
@@ -531,8 +526,14 @@
   function validateTaskForm() {
     const date = getElement("activityDate")?.value;
     const time = getElement("activityTime")?.value;
-    const location = getElement("activityLocation")?.value.trim();
-    const notes = getElement("activityNotes")?.value.trim() || "";
+
+    const location = (
+      getElement("activityLocation")?.value || ""
+    ).trim();
+
+    const notes = (
+      getElement("activityNotes")?.value || ""
+    ).trim();
 
     if (!date) {
       throw new Error("Tanggal kegiatan wajib diisi.");
@@ -589,26 +590,21 @@
       );
 
       /*
-       * RPC sesuai fungsi SQL Tahap 1:
+       * SQL create_dakwah_task membaca:
+       * v_item->>'name'
        *
-       * create_dakwah_task(
-       *   p_activity_at timestamptz,
-       *   p_location text,
-       *   p_notes text,
-       *   p_participants jsonb
-       * )
-       *
-       * Bentuk peserta:
-       * [{ invited_name: "Nama Peserta" }]
+       * Karena itu format JSON harus:
+       * [{ name: "Nama Peserta" }]
        */
 
       const rpcParticipants = formData.participants.map(
-  function (name) {
-    return {
-      name: name
-    };
-  }
-);
+        function (name) {
+          return {
+            name: name
+          };
+        }
+      );
+
       const {
         data,
         error
@@ -639,7 +635,6 @@
       }
 
       resetParticipantInputs();
-
       updateActivityDay();
 
       showAlert(
@@ -680,7 +675,6 @@
     container.innerHTML = "";
 
     createParticipantRow();
-
     updateParticipantCount();
   }
 
@@ -693,7 +687,10 @@
 
     isLoading = true;
 
-    setLoading(true, "Memuat daftar tugas dakwah...");
+    setLoading(
+      true,
+      "Memuat daftar tugas dakwah..."
+    );
 
     const listElement = getElement("dakwahList");
 
@@ -704,8 +701,7 @@
     try {
       /*
        * SELECT hanya membaca data.
-       * Supabase RLS menentukan tugas yang dapat terlihat
-       * oleh Anggota, Mentor, Admin, dan Super Admin.
+       * Supabase RLS menentukan data yang boleh terlihat.
        */
 
       const {
@@ -740,7 +736,6 @@
       tasks = Array.isArray(data) ? data : [];
 
       renderTasks();
-
       updateStatistics();
 
     } catch (error) {
@@ -749,15 +744,16 @@
       tasks = [];
 
       renderTasks();
+      updateStatistics();
 
       showAlert(
-        "Gagal memuat daftar tugas: " + getErrorMessage(error),
+        "Gagal memuat daftar tugas: " +
+        getErrorMessage(error),
         "error"
       );
 
     } finally {
       isLoading = false;
-
       setLoading(false);
     }
   }
@@ -852,6 +848,7 @@
         task.location,
         task.notes,
         formatDate(task.activity_at),
+
         ...participants.map(function (participant) {
           return participant.invited_name;
         })
@@ -890,7 +887,15 @@
       listElement.innerHTML = `
         <div class="dakwah-empty">
           <span class="dakwah-empty-icon">📋</span>
-          <h3>${hasTasks ? "Tidak ada hasil yang cocok" : "Belum ada tugas dakwah"}</h3>
+
+          <h3>
+            ${
+              hasTasks
+                ? "Tidak ada hasil yang cocok"
+                : "Belum ada tugas dakwah"
+            }
+          </h3>
+
           <p>
             ${
               hasTasks
@@ -922,7 +927,6 @@
 
     participants.forEach(function (participant) {
       const status = getParticipantStatus(participant);
-
       counts[status]++;
     });
 
@@ -1001,11 +1005,14 @@
 
           <div class="dakwah-participant-list">
 
-            ${participantHTML || `
-              <p class="dakwah-task-notes">
-                Belum ada peserta.
-              </p>
-            `}
+            ${
+              participantHTML ||
+              `
+                <p class="dakwah-task-notes">
+                  Belum ada peserta.
+                </p>
+              `
+            }
 
           </div>
 
@@ -1015,90 +1022,87 @@
     `;
   }
 
+  /* =======================================================
+     RENDER PARTICIPANT
+     ======================================================= */
+
   function renderParticipant(participant, task, canManage) {
-  const status = getParticipantStatus(participant);
-  const statusInfo = STATUS[status];
+    const status = getParticipantStatus(participant);
+    const statusInfo = STATUS[status];
 
-  const participantId = escapeHTML(participant.id);
+    const participantId = escapeHTML(participant.id);
 
-  const name = escapeHTML(
-    participant.invited_name || "Tanpa nama"
-  );
+    const name = escapeHTML(
+      participant.invited_name || "Tanpa nama"
+    );
 
-  if (canManage) {
-    return `
-      <div
-        class="dakwah-participant-item"
-        data-participant-id="${participantId}"
-      >
+    /*
+     * Pengelola tugas:
+     * - Dapat mengubah status peserta
+     * - Dapat menghapus peserta
+     */
 
-        <span class="dakwah-participant-name">
-          ${name}
-        </span>
-
-        <select
-          class="dakwah-status-control"
-          data-action="update-status"
+    if (canManage) {
+      return `
+        <div
+          class="dakwah-participant-item"
           data-participant-id="${participantId}"
-          aria-label="Ubah status ${name}"
         >
 
-          <option
-            value="invited"
-            ${status === "invited" ? "selected" : ""}
+          <span class="dakwah-participant-name">
+            ${name}
+          </span>
+
+          <select
+            class="dakwah-status-control"
+            data-action="update-status"
+            data-participant-id="${participantId}"
+            aria-label="Ubah status ${name}"
           >
-            Diajak
-          </option>
 
-          <option
-            value="interested"
-            ${status === "interested" ? "selected" : ""}
+            <option
+              value="invited"
+              ${status === "invited" ? "selected" : ""}
+            >
+              Diajak
+            </option>
+
+            <option
+              value="interested"
+              ${status === "interested" ? "selected" : ""}
+            >
+              Tertarik
+            </option>
+
+            <option
+              value="joined"
+              ${status === "joined" ? "selected" : ""}
+            >
+              Bergabung
+            </option>
+
+          </select>
+
+          <button
+            type="button"
+            class="dakwah-delete-participant"
+            data-action="delete-participant"
+            data-participant-id="${participantId}"
+            data-participant-name="${name}"
+            aria-label="Hapus ${name}"
           >
-            Tertarik
-          </option>
+            Hapus
+          </button>
 
-          <option
-            value="joined"
-            ${status === "joined" ? "selected" : ""}
-          >
-            Bergabung
-          </option>
+        </div>
+      `;
+    }
 
-        </select>
+    /*
+     * Tampilan peserta biasa:
+     * Hanya dapat melihat nama dan status.
+     */
 
-        <button
-          type="button"
-          class="dakwah-delete-participant"
-          data-action="delete-participant"
-          data-participant-id="${participantId}"
-          data-participant-name="${name}"
-          aria-label="Hapus ${name}"
-        >
-          Hapus
-        </button>
-
-      </div>
-    `;
-  }
-
-  return `
-    <div
-      class="dakwah-participant-item"
-      data-participant-id="${participantId}"
-    >
-
-      <span class="dakwah-participant-name">
-        ${name}
-      </span>
-
-      <span class="dakwah-participant-status ${statusInfo.className}">
-        ${statusInfo.label}
-      </span>
-
-    </div>
-  `;
-}
-   
     return `
       <div
         class="dakwah-participant-item"
@@ -1118,110 +1122,116 @@
   }
 
   /* =======================================================
+     BIND STATUS AND DELETE EVENTS
+     ======================================================= */
+
+  function bindTaskStatusEvents() {
+    const controls = document.querySelectorAll(
+      '#dakwahList [data-action="update-status"]'
+    );
+
+    controls.forEach(function (control) {
+      control.addEventListener(
+        "change",
+        handleParticipantStatusChange
+      );
+    });
+
+    const deleteButtons = document.querySelectorAll(
+      '#dakwahList [data-action="delete-participant"]'
+    );
+
+    deleteButtons.forEach(function (button) {
+      button.addEventListener(
+        "click",
+        handleDeleteParticipant
+      );
+    });
+  }
+
+  /* =======================================================
+     DELETE PARTICIPANT
+     ======================================================= */
+
+  async function handleDeleteParticipant(event) {
+    const button = event.currentTarget;
+
+    const participantId = button.dataset.participantId;
+    const participantName = button.dataset.participantName;
+
+    if (!participantId) {
+      showAlert(
+        "ID peserta tidak ditemukan.",
+        "error"
+      );
+
+      return;
+    }
+
+    const confirmed = window.confirm(
+      `Apakah Anda yakin ingin menghapus "${participantName}" dari daftar peserta dakwah?\n\nData peserta akan dihapus permanen, tetapi laporan kegiatan tetap dipertahankan.`
+    );
+
+    if (!confirmed) return;
+
+    button.disabled = true;
+    button.textContent = "Menghapus...";
+
+    try {
+      const {
+        data,
+        error
+      } = await supabase.rpc(
+        CONFIG.deleteParticipantRpc,
+        {
+          p_participant_id: participantId
+        }
+      );
+
+      if (error) {
+        throw error;
+      }
+
+      if (data?.success === false) {
+        throw new Error(
+          data.message || "Peserta gagal dihapus."
+        );
+      }
+
+      showAlert(
+        "Peserta berhasil dihapus dari daftar dakwah.",
+        "success"
+      );
+
+      await loadTasks();
+
+    } catch (error) {
+      logError(
+        "Gagal menghapus peserta dakwah",
+        error
+      );
+
+      showAlert(
+        "Penghapusan gagal: " + getErrorMessage(error),
+        "error"
+      );
+
+      button.disabled = false;
+      button.textContent = "Hapus";
+    }
+  }
+
+  /* =======================================================
      UPDATE PARTICIPANT STATUS
      ======================================================= */
-function bindTaskStatusEvents() {
-  const controls = document.querySelectorAll(
-    '#dakwahList [data-action="update-status"]'
-  );
-
-  controls.forEach(function (control) {
-    control.addEventListener(
-      "change",
-      handleParticipantStatusChange
-    );
-  });
-
-  const deleteButtons = document.querySelectorAll(
-    '#dakwahList [data-action="delete-participant"]'
-  );
-
-  deleteButtons.forEach(function (button) {
-    button.addEventListener(
-      "click",
-      handleDeleteParticipant
-    );
-  });
-}
-
-
-/* =======================================================
-   DELETE PARTICIPANT
-   ======================================================= */
-
-async function handleDeleteParticipant(event) {
-  const button = event.currentTarget;
-
-  const participantId = button.dataset.participantId;
-  const participantName = button.dataset.participantName;
-
-  if (!participantId) {
-    showAlert("ID peserta tidak ditemukan.", "error");
-    return;
-  }
-
-  const confirmed = window.confirm(
-    `Apakah Anda yakin ingin menghapus "${participantName}" dari daftar peserta dakwah?\n\nData peserta akan dihapus permanen, tetapi laporan kegiatan tetap dipertahankan.`
-  );
-
-  if (!confirmed) return;
-
-  button.disabled = true;
-  button.textContent = "Menghapus...";
-
-  try {
-    const {
-      data,
-      error
-    } = await supabase.rpc(
-      "delete_dakwah_task_participant",
-      {
-        p_participant_id: participantId
-      }
-    );
-
-    if (error) {
-      throw error;
-    }
-
-    if (data?.success === false) {
-      throw new Error(
-        data.message || "Peserta gagal dihapus."
-      );
-    }
-
-    showAlert(
-      "Peserta berhasil dihapus dari daftar dakwah.",
-      "success"
-    );
-
-    await loadTasks();
-
-  } catch (error) {
-    logError("Gagal menghapus peserta dakwah", error);
-
-    showAlert(
-      "Penghapusan gagal: " + getErrorMessage(error),
-      "error"
-    );
-
-    button.disabled = false;
-    button.textContent = "Hapus";
-  }
-}
 
   async function handleParticipantStatusChange(event) {
     const control = event.currentTarget;
 
     const participantId = control.dataset.participantId;
-
     const newStatus = control.value;
 
-    const previousStatus = control.dataset.previousStatus ||
-      getStatusFromRenderedControl(control);
-
     const taskCard = control.closest(".dakwah-task-card");
-
     const taskId = taskCard?.dataset.taskId;
 
     const task = tasks.find(function (item) {
@@ -1235,7 +1245,6 @@ async function handleDeleteParticipant(event) {
       );
 
       renderTasks();
-
       return;
     }
 
@@ -1246,7 +1255,6 @@ async function handleDeleteParticipant(event) {
       );
 
       renderTasks();
-
       return;
     }
 
@@ -1254,8 +1262,7 @@ async function handleDeleteParticipant(event) {
 
     try {
       /*
-       * RPC sesuai fungsi SQL Tahap 1:
-       *
+       * RPC:
        * update_dakwah_participant_status(
        *   p_participant_id uuid,
        *   p_status text,
@@ -1296,7 +1303,10 @@ async function handleDeleteParticipant(event) {
       await loadTasks();
 
     } catch (error) {
-      logError("Gagal memperbarui status peserta", error);
+      logError(
+        "Gagal memperbarui status peserta",
+        error
+      );
 
       showAlert(
         "Status tidak berhasil diperbarui: " +
@@ -1311,26 +1321,8 @@ async function handleDeleteParticipant(event) {
     }
   }
 
-  function getStatusFromRenderedControl(control) {
-    const participantId = control.dataset.participantId;
-
-    for (const task of tasks) {
-      const participant = getTaskParticipants(task).find(
-        function (item) {
-          return item.id === participantId;
-        }
-      );
-
-      if (participant) {
-        return getParticipantStatus(participant);
-      }
-    }
-
-    return "invited";
-  }
-
   /* =======================================================
-     EVENT LISTENERS
+     EVENT LISTENERS — FORM
      ======================================================= */
 
   function bindFormEvents() {
@@ -1348,7 +1340,6 @@ async function handleDeleteParticipant(event) {
     if (addButton) {
       addButton.addEventListener("click", function () {
         hideAlert();
-
         createParticipantRow();
       });
     }
@@ -1399,6 +1390,10 @@ async function handleDeleteParticipant(event) {
     }
   }
 
+  /* =======================================================
+     EVENT LISTENERS — HISTORY
+     ======================================================= */
+
   function bindHistoryEvents() {
     const searchInput = getElement("searchDakwah");
 
@@ -1427,7 +1422,6 @@ async function handleDeleteParticipant(event) {
         "click",
         async function () {
           hideAlert();
-
           await loadTasks();
         }
       );
@@ -1443,7 +1437,6 @@ async function handleDeleteParticipant(event) {
       await initializeSession();
 
       bindFormEvents();
-
       bindHistoryEvents();
 
       updateActivityDay();
@@ -1465,7 +1458,10 @@ async function handleDeleteParticipant(event) {
       );
 
     } catch (error) {
-      logError("Inisialisasi modul gagal", error);
+      logError(
+        "Inisialisasi modul gagal",
+        error
+      );
 
       setLoading(false);
 
