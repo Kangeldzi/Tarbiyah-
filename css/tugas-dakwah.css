@@ -969,3 +969,26 @@ body.dark .dakwah-page .dakwah-stat-card {
     transition-duration: 0.01ms !important;
   }
 }
+
+.dakwah-delete-participant {
+  border: 1px solid #dc3545;
+  background: transparent;
+  color: #dc3545;
+  padding: 7px 12px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  flex-shrink: 0;
+}
+
+.dakwah-delete-participant:hover {
+  background: #dc3545;
+  color: #ffffff;
+}
+
+.dakwah-delete-participant:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
