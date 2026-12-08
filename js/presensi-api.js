@@ -499,6 +499,7 @@ const ALLOWED_ROLES = [
         scanned_by,
         attended_at,
         created_at,
+        attendance_status,
         attendance_method,
         manual_reason
       `)
