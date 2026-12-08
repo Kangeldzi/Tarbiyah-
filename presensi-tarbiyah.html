@@ -538,6 +538,19 @@
     </main>
   </div>
 
+  <!-- ERUDA MOBILE CONSOLE -->
+<script src="https://cdn.jsdelivr.net/npm/eruda"></script>
+<script>
+  window.addEventListener("load", function () {
+    if (window.eruda) {
+      window.eruda.init();
+      console.info("[TARBIYAH] Eruda Console aktif.");
+    } else {
+      console.error("[TARBIYAH] Eruda gagal dimuat.");
+    }
+  });
+</script>
+  
   <!-- SUPABASE & SCRIPTS -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="./js/config.js"></script>
