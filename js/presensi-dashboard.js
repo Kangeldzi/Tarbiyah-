@@ -400,6 +400,80 @@
     },
 
     // -----------------------------------------------------
+// 10A. RENDER RIWAYAT KEHADIRAN ASLI
+// -----------------------------------------------------
+
+renderAttendanceHistory(records) {
+  const tbody = this.getElement(
+    "[data-attendance-history]"
+  );
+
+  if (!tbody) {
+    console.warn(
+      "[TARBIYAH PRESENSI] Elemen tabel riwayat tidak ditemukan."
+    );
+    return;
+  }
+
+  tbody.replaceChildren();
+
+  if (!Array.isArray(records) || records.length === 0) {
+    const tr = document.createElement("tr");
+    const td = document.createElement("td");
+
+    td.colSpan = 3;
+
+    const empty = document.createElement("div");
+    empty.className = "attendance-empty";
+    empty.textContent =
+      "Belum ada catatan presensi yang dapat ditampilkan.";
+
+    td.appendChild(empty);
+    tr.appendChild(td);
+    tbody.appendChild(tr);
+
+    return;
+  }
+
+  records.forEach(record => {
+    const tr = document.createElement("tr");
+
+    // Tanggal kehadiran
+    const dateCell = document.createElement("td");
+    dateCell.textContent = record.attended_at
+      ? this.formatDate(record.attended_at)
+      : "Tanggal belum tersedia";
+
+    // Nama agenda
+    const agendaCell = document.createElement("td");
+    agendaCell.textContent =
+      record.agenda?.title || "Agenda tidak tersedia";
+
+    // Status presensi
+    const statusCell = document.createElement("td");
+
+    const rawStatus = String(
+      record.attendance_status || ""
+    ).trim();
+
+    const status = rawStatus
+      ? rawStatus.charAt(0).toUpperCase() +
+        rawStatus.slice(1)
+      : "Status belum tersedia";
+
+    statusCell.textContent = status;
+
+    tr.append(
+      dateCell,
+      agendaCell,
+      statusCell
+    );
+
+    tbody.appendChild(tr);
+  });
+},
+     
+    // -----------------------------------------------------
     // 11. REFRESH DASHBOARD
     // -----------------------------------------------------
 
@@ -409,17 +483,32 @@
       this.isLoading = true;
 
       try {
-        const [
-          total,
-          monthly,
-          rate,
-          agendas
-        ] = await Promise.all([
-          this.getTotalAttendance(),
-          this.getMonthlyAttendance(),
-          this.getAttendanceRate(),
-          this.getUpcomingAgendas()
-        ]);
+        const API = window.TARBIYAH_PRESENSI_API;
+
+if (
+  !API ||
+  typeof API.getAttendanceHistory !== "function"
+) {
+  throw new Error(
+    "API riwayat presensi belum tersedia."
+  );
+}
+
+const [
+  total,
+  monthly,
+  rate,
+  agendas,
+  attendanceHistory
+] = await Promise.all([
+  this.getTotalAttendance(),
+  this.getMonthlyAttendance(),
+  this.getAttendanceRate(),
+  this.getUpcomingAgendas(),
+  API.getAttendanceHistory({
+    limit: 500
+  })
+]);
 
         this.setText(
           "[data-attendance-total]",
@@ -439,7 +528,7 @@
         );
 
         this.renderAgendas(agendas);
-
+        this.renderAttendanceHistory(attendanceHistory);
         this.lastUpdated = new Date();
 
         console.info(
