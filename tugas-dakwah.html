@@ -25,8 +25,6 @@
   <link rel="stylesheet" href="./css/module.css">
   <link rel="stylesheet" href="./css/module-shell.css">
   <link rel="stylesheet" href="./css/page-navigation.css">
-
-  <!-- CSS Khusus Dakwah -->
   <link rel="stylesheet" href="./css/tugas-dakwah.css">
 
   <style>
@@ -58,7 +56,6 @@
       gap: 10px;
     }
 
-    /* KUNCI LOGO AGAR TIDAK PECAH */
     .brand-logo-wrap {
       display: inline-flex;
       align-items: center;
@@ -101,7 +98,6 @@
       gap: 10px;
     }
 
-    /* TOMBOL IKON (TOGGLE TEMA TERKUNCI) */
     .icon-button {
       display: inline-flex;
       align-items: center;
@@ -123,9 +119,6 @@
       background: var(--bg-tertiary);
     }
 
-    /* =========================================
-       LAYOUT UTAMA
-    ========================================= */
     .app-main {
       flex: 1;
       width: 100%;
@@ -134,9 +127,195 @@
       padding: 24px;
     }
 
-    /* Jarak aman untuk tombol back */
     .page-header-nav {
       margin-bottom: 30px;
+    }
+
+    /* =========================================
+       PERBAIKAN TAMPILAN STATISTIK (GRID 2x2)
+    ========================================= */
+    .dakwah-stat-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr); /* Memaksa 2 Kolom */
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+
+    .dakwah-stat-card {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      padding: 20px;
+      background: var(--bg-secondary);
+      border: 1px solid var(--border-color);
+      border-radius: 16px;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
+      transition: transform 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .dakwah-stat-card:hover {
+      transform: translateY(-3px);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.1);
+      border-color: var(--color-primary);
+    }
+
+    .dakwah-stat-icon {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 50px;
+      height: 50px;
+      background: rgba(54, 181, 138, 0.15);
+      color: var(--color-primary);
+      border-radius: 12px;
+      font-size: 24px;
+      flex-shrink: 0;
+    }
+
+    .dakwah-stat-card small {
+      display: block;
+      color: var(--text-secondary);
+      font-size: 12px;
+      font-weight: 600;
+      margin-bottom: 4px;
+    }
+
+    .dakwah-stat-card strong {
+      display: block;
+      color: var(--text-primary);
+      font-size: 24px;
+      font-family: var(--font-heading);
+      font-weight: 800;
+      line-height: 1;
+    }
+
+    /* =========================================
+       PERBAIKAN TOMBOL AKSI & FORM
+    ========================================= */
+    .dakwah-panel {
+      background: var(--bg-secondary);
+      border: 1px solid var(--border-color);
+      border-radius: 18px;
+      padding: 24px;
+      margin-bottom: 24px;
+    }
+
+    .dakwah-button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 10px 18px;
+      border-radius: 10px;
+      font-size: 13px;
+      font-weight: 700;
+      font-family: inherit;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      border: 1px solid transparent;
+      text-decoration: none;
+      line-height: 1.2;
+    }
+
+    .dakwah-button-primary {
+      background: #047857;
+      color: #ffffff;
+      box-shadow: 0 4px 12px rgba(4, 120, 87, 0.2);
+    }
+
+    .dakwah-button-primary:hover {
+      background: #059669;
+      transform: translateY(-1px);
+    }
+
+    .dakwah-button-secondary {
+      background: var(--bg-tertiary);
+      color: var(--text-primary);
+      border-color: var(--border-color);
+    }
+
+    .dakwah-button-secondary:hover {
+      background: var(--bg-secondary);
+      border-color: var(--color-primary);
+      color: var(--color-primary);
+    }
+
+    .dakwah-remove-participant {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 34px;
+      height: 34px;
+      border-radius: 8px;
+      background: rgba(239, 68, 68, 0.1);
+      color: #ef4444;
+      border: 1px solid rgba(239, 68, 68, 0.2);
+      font-size: 18px;
+      font-weight: 800;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      align-self: flex-start;
+      margin-top: 26px; /* Menyejajarkan dengan input */
+    }
+
+    .dakwah-remove-participant:hover {
+      background: rgba(239, 68, 68, 0.2);
+      color: #dc2626;
+    }
+    
+    .dakwah-participant-row {
+      display: flex;
+      gap: 12px;
+      align-items: flex-start;
+      margin-bottom: 12px;
+    }
+    .dakwah-participant-row .dakwah-field {
+      flex: 1;
+      margin-bottom: 0;
+    }
+
+    .dakwah-form-actions {
+      display: flex;
+      gap: 12px;
+      margin-top: 24px;
+      flex-wrap: wrap;
+    }
+
+    /* Form Controls Dasar */
+    .dakwah-field { margin-bottom: 16px; }
+    .dakwah-field label { display: block; margin-bottom: 8px; font-size: 13px; font-weight: 600; color: var(--text-primary); }
+    .dakwah-field input, .dakwah-field select, .dakwah-field textarea {
+      width: 100%;
+      padding: 12px 14px;
+      border: 1px solid var(--border-color);
+      border-radius: 10px;
+      background: var(--bg-primary);
+      color: var(--text-primary);
+      font-family: inherit;
+      font-size: 14px;
+      outline: none;
+    }
+    .dakwah-field input:focus, .dakwah-field textarea:focus {
+      border-color: var(--color-primary);
+      box-shadow: 0 0 0 3px rgba(54, 181, 138, 0.15);
+    }
+    .dakwah-form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    .dakwah-field-full { grid-column: 1 / -1; }
+    .dakwah-participant-section { margin-top: 24px; padding-top: 24px; border-top: 1px solid var(--border-color); }
+    .dakwah-participant-heading { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 16px; }
+    .dakwah-participant-heading h3 { margin: 0 0 4px 0; font-size: 16px; }
+    .dakwah-participant-heading p { margin: 0; font-size: 12px; color: var(--text-secondary); }
+    .dakwah-count-badge { background: var(--bg-tertiary); padding: 4px 10px; border-radius: 20px; font-size: 12px; font-weight: 600; border: 1px solid var(--border-color); }
+    .dakwah-form-hint { font-size: 12px; color: var(--text-secondary); margin-top: 8px; }
+
+    /* Responsif untuk layar sangat kecil */
+    @media (max-width: 480px) {
+      .dakwah-stat-grid {
+        grid-template-columns: 1fr; /* Jadi 1 kolom jika layar terlalu sempit */
+      }
+      .dakwah-form-grid { grid-template-columns: 1fr; }
+      .dakwah-field-full { grid-column: auto; }
+      .app-main { padding: 16px; }
+      .dakwah-panel { padding: 16px; }
     }
   </style>
 </head>
@@ -190,7 +369,7 @@
       </div>
 
       <!-- 2. HERO SECTION -->
-      <section class="dakwah-hero">
+      <section class="dakwah-hero" style="margin-bottom: 24px;">
         <div class="dakwah-hero-content">
           <span class="dakwah-eyebrow">🌿 AMAL KEBAIKAN & UKHUWAH</span>
           <h2>Tugas Dakwah</h2>
@@ -200,13 +379,12 @@
             dan dokumentasikan perjalanan dakwah.
           </p>
         </div>
-        <div class="dakwah-hero-icon" aria-hidden="true">🤝</div>
       </section>
 
       <!-- NOTIFIKASI -->
       <div id="dakwahAlert" class="dakwah-alert" role="status" aria-live="polite" hidden></div>
 
-      <!-- 3. RINGKASAN STATISTIK -->
+      <!-- 3. KARTU STATISTIK DINAMIS (GRID 2x2) -->
       <section class="dakwah-stat-grid">
         <article class="dakwah-stat-card">
           <span class="dakwah-stat-icon">📋</span>
@@ -240,7 +418,7 @@
 
       <!-- 4. FORM KEGIATAN -->
       <section class="dakwah-panel" id="dakwahFormPanel">
-        <div class="dakwah-section-heading">
+        <div class="dakwah-section-heading" style="margin-bottom: 20px;">
           <div>
             <span class="dakwah-section-kicker">LAPORAN KEGIATAN</span>
             <h3>Catat Kegiatan Dakwah</h3>
@@ -262,7 +440,7 @@
 
             <div class="dakwah-field">
               <label for="activityDay">Hari</label>
-              <input type="text" id="activityDay" name="activityDay" placeholder="Otomatis berdasarkan tanggal" readonly>
+              <input type="text" id="activityDay" name="activityDay" placeholder="Otomatis berdasarkan tanggal" readonly style="opacity: 0.7;">
             </div>
 
             <div class="dakwah-field dakwah-field-full">
@@ -296,7 +474,7 @@
               </div>
             </div>
 
-            <button type="button" id="addParticipant" class="dakwah-button dakwah-button-secondary">
+            <button type="button" id="addParticipant" class="dakwah-button dakwah-button-secondary" style="margin-top: 10px;">
               + Tambah Nama
             </button>
 
@@ -318,7 +496,7 @@
 
       <!-- 5. RIWAYAT KEGIATAN -->
       <section class="dakwah-panel dakwah-history-panel">
-        <div class="dakwah-section-heading">
+        <div class="dakwah-section-heading" style="margin-bottom: 20px; display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 10px;">
           <div>
             <span class="dakwah-section-kicker">ARSIP KEGIATAN</span>
             <h3>Riwayat Tugas Dakwah</h3>
@@ -329,9 +507,9 @@
           </button>
         </div>
 
-        <div class="dakwah-filter-bar">
-          <input type="search" id="searchDakwah" placeholder="Cari lokasi atau nama..." aria-label="Cari laporan dakwah">
-          <select id="filterDakwahStatus" aria-label="Filter status peserta">
+        <div class="dakwah-filter-bar" style="display: flex; gap: 10px; margin-bottom: 20px; flex-wrap: wrap;">
+          <input type="search" id="searchDakwah" placeholder="Cari lokasi atau nama..." aria-label="Cari laporan dakwah" style="flex: 1; min-width: 200px; padding: 12px 14px; border: 1px solid var(--border-color); border-radius: 10px; background: var(--bg-primary); color: var(--text-primary);">
+          <select id="filterDakwahStatus" aria-label="Filter status peserta" style="min-width: 150px; padding: 12px 14px; border: 1px solid var(--border-color); border-radius: 10px; background: var(--bg-primary); color: var(--text-primary);">
             <option value="">Semua Status</option>
             <option value="invited">Diajak</option>
             <option value="interested">Tertarik</option>
@@ -353,7 +531,7 @@
       </section>
 
       <!-- 6. FOOTER -->
-      <footer class="dakwah-footer">
+      <footer class="dakwah-footer" style="margin-top: 30px; padding-top: 20px; border-top: 1px solid var(--border-color); text-align: center; color: var(--text-secondary); font-size: 12px;">
         <p>Belajar, Bertumbuh, dan Berukhuwah.</p>
         <small>© <span data-dashboard-year>2026</span> TARBIYAH TAUHID — Pembelajaran Muslim</small>
       </footer>
