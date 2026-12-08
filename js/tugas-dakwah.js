@@ -1016,61 +1016,89 @@
   }
 
   function renderParticipant(participant, task, canManage) {
-    const status = getParticipantStatus(participant);
+  const status = getParticipantStatus(participant);
+  const statusInfo = STATUS[status];
 
-    const statusInfo = STATUS[status];
+  const participantId = escapeHTML(participant.id);
 
-    const participantId = escapeHTML(participant.id);
+  const name = escapeHTML(
+    participant.invited_name || "Tanpa nama"
+  );
 
-    const name = escapeHTML(
-      participant.invited_name || "Tanpa nama"
-    );
+  if (canManage) {
+    return `
+      <div
+        class="dakwah-participant-item"
+        data-participant-id="${participantId}"
+      >
 
-    if (canManage) {
-      return `
-        <div
-          class="dakwah-participant-item"
+        <span class="dakwah-participant-name">
+          ${name}
+        </span>
+
+        <select
+          class="dakwah-status-control"
+          data-action="update-status"
           data-participant-id="${participantId}"
+          aria-label="Ubah status ${name}"
         >
 
-          <span class="dakwah-participant-name">
-            ${name}
-          </span>
-
-          <select
-            class="dakwah-status-control"
-            data-action="update-status"
-            data-participant-id="${participantId}"
-            aria-label="Ubah status ${name}"
+          <option
+            value="invited"
+            ${status === "invited" ? "selected" : ""}
           >
+            Diajak
+          </option>
 
-            <option
-              value="invited"
-              ${status === "invited" ? "selected" : ""}
-            >
-              Diajak
-            </option>
+          <option
+            value="interested"
+            ${status === "interested" ? "selected" : ""}
+          >
+            Tertarik
+          </option>
 
-            <option
-              value="interested"
-              ${status === "interested" ? "selected" : ""}
-            >
-              Tertarik
-            </option>
+          <option
+            value="joined"
+            ${status === "joined" ? "selected" : ""}
+          >
+            Bergabung
+          </option>
 
-            <option
-              value="joined"
-              ${status === "joined" ? "selected" : ""}
-            >
-              Bergabung
-            </option>
+        </select>
 
-          </select>
+        <button
+          type="button"
+          class="dakwah-delete-participant"
+          data-action="delete-participant"
+          data-participant-id="${participantId}"
+          data-participant-name="${name}"
+          aria-label="Hapus ${name}"
+        >
+          Hapus
+        </button>
 
-        </div>
-      `;
-    }
+      </div>
+    `;
+  }
 
+  return `
+    <div
+      class="dakwah-participant-item"
+      data-participant-id="${participantId}"
+    >
+
+      <span class="dakwah-participant-name">
+        ${name}
+      </span>
+
+      <span class="dakwah-participant-status ${statusInfo.className}">
+        ${statusInfo.label}
+      </span>
+
+    </div>
+  `;
+}
+   
     return `
       <div
         class="dakwah-participant-item"
@@ -1094,17 +1122,95 @@
      ======================================================= */
 
   function bindTaskStatusEvents() {
-    const controls = document.querySelectorAll(
-      '#dakwahList [data-action="update-status"]'
+  const controls = document.querySelectorAll(
+    '#dakwahList [data-action="update-status"]'
+  );
+
+  controls.forEach(function (control) {
+    control.addEventListener(
+      "change",
+      handleParticipantStatusChange
+    );
+  });
+
+  const deleteButtons = document.querySelectorAll(
+    '#dakwahList [data-action="delete-participant"]'
+  );
+
+  deleteButtons.forEach(function (button) {
+    button.addEventListener(
+      "click",
+      handleDeleteParticipant
+    );
+  });
+}
+
+async function handleDeleteParticipant(event) {
+  const button = event.currentTarget;
+
+  const participantId = button.dataset.participantId;
+  const participantName = button.dataset.participantName;
+
+  if (!participantId) {
+    showAlert(
+      "ID peserta tidak ditemukan.",
+      "error"
+    );
+    return;
+  }
+
+  const confirmed = window.confirm(
+    `Apakah Anda yakin ingin menghapus "${participantName}" dari daftar peserta dakwah?\n\nData peserta akan dihapus permanen, tetapi laporan kegiatan tetap dipertahankan.`
+  );
+
+  if (!confirmed) return;
+
+  button.disabled = true;
+  button.textContent = "Menghapus...";
+
+  try {
+    const {
+      data,
+      error
+    } = await supabase.rpc(
+      "delete_dakwah_task_participant",
+      {
+        p_participant_id: participantId
+      }
     );
 
-    controls.forEach(function (control) {
-      control.addEventListener(
-        "change",
-        handleParticipantStatusChange
+    if (error) {
+      throw error;
+    }
+
+    if (data?.success === false) {
+      throw new Error(
+        data.message || "Peserta gagal dihapus."
       );
-    });
+    }
+
+    showAlert(
+      "Peserta berhasil dihapus dari daftar dakwah.",
+      "success"
+    );
+
+    await loadTasks();
+
+  } catch (error) {
+    logError(
+      "Gagal menghapus peserta dakwah",
+      error
+    );
+
+    showAlert(
+      "Penghapusan gagal: " + getErrorMessage(error),
+      "error"
+    );
+
+    button.disabled = false;
+    button.textContent = "Hapus";
   }
+}
 
   async function handleParticipantStatusChange(event) {
     const control = event.currentTarget;
