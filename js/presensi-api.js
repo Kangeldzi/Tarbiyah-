@@ -537,110 +537,185 @@
      7. RIWAYAT PRESENSI
   ========================================================== */
 
-  async function getAttendanceHistory(options) {
-    const supabase = getSupabase();
+async function getAttendanceHistory(options) {
+  const supabase = getSupabase();
 
-    await getCurrentUser();
+  await getCurrentUser();
 
-    const settings = options || {};
+  const settings = options || {};
 
-    const limit = Math.min(
-      Math.max(Number(settings.limit) || 100, 1),
-      500
+  const limit = Math.min(
+    Math.max(Number(settings.limit) || 100, 1),
+    500
+  );
+
+  let query = supabase
+    .from("kajian_attendance")
+    .select(`
+      id,
+      agenda_id,
+      member_id,
+      token_id,
+      scanned_by,
+      attended_at,
+      created_at,
+      attendance_method,
+      manual_reason,
+      attendance_status
+    `)
+    .order("attended_at", {
+      ascending: false
+    })
+    .limit(limit);
+
+  if (settings.memberId) {
+    if (!isUUID(settings.memberId)) {
+      throw new Error(
+        "ID anggota untuk riwayat tidak valid."
+      );
+    }
+
+    query = query.eq(
+      "member_id",
+      settings.memberId
     );
+  }
 
-    let query = supabase
-      .from("kajian_attendance")
+  const { data, error } = await query;
+
+  if (error) {
+    throw normalizeError(
+      error,
+      "Gagal mengambil riwayat presensi."
+    );
+  }
+
+  const records = data || [];
+
+  if (records.length === 0) {
+    return [];
+  }
+
+  // Kumpulkan ID unik untuk query lanjutan.
+  const agendaIds = [
+    ...new Set(records.map(item => item.agenda_id).filter(Boolean))
+  ];
+
+  const memberIds = [
+    ...new Set(records.map(item => item.member_id).filter(Boolean))
+  ];
+
+  // Ambil informasi agenda.
+  const { data: agendas, error: agendaError } =
+    await supabase
+      .from("kajian_agenda")
       .select(`
         id,
-        agenda_id,
-        member_id,
-        token_id,
-        scanned_by,
-        attended_at,
-        created_at,
-        attendance_method,
-        manual_reason
+        title,
+        starts_at,
+        ends_at,
+        location_name
       `)
-      .order("attended_at", {
-        ascending: false
-      })
-      .limit(limit);
+      .in("id", agendaIds);
 
-    if (settings.memberId) {
-      if (!isUUID(settings.memberId)) {
-        throw new Error(
-          "ID anggota untuk riwayat tidak valid."
-        );
-      }
+  if (agendaError) {
+    throw normalizeError(
+      agendaError,
+      "Gagal membaca informasi agenda presensi."
+    );
+  }
 
-      query = query.eq(
-        "member_id",
-        settings.memberId
-      );
-    }
+  // Ambil identitas anggota.
+  const { data: members, error: memberError } =
+    await supabase
+      .from("members")
+      .select(`
+        id,
+        member_number,
+        user_id,
+        membership_status
+      `)
+      .in("id", memberIds);
 
-    const { data, error } = await query;
+  if (memberError) {
+    throw normalizeError(
+      memberError,
+      "Gagal membaca informasi anggota presensi."
+    );
+  }
 
-    if (error) {
-      throw normalizeError(
-        error,
-        "Gagal mengambil riwayat presensi."
-      );
-    }
+  const memberRows = members || [];
 
-    const records = data || [];
+  // Ambil profil berdasarkan members.user_id -> profiles.id.
+  const userIds = [
+    ...new Set(
+      memberRows
+        .map(item => item.user_id)
+        .filter(Boolean)
+    )
+  ];
 
-    if (records.length === 0) {
-      return [];
-    }
+  let profiles = [];
 
-    const agendaIds = [
-      ...new Set(
-        records
-          .map(item => item.agenda_id)
-          .filter(Boolean)
-      )
-    ];
-
-    if (agendaIds.length === 0) {
-      return records.map(record => ({
-        ...record,
-        agenda: null
-      }));
-    }
-
-    const { data: agendas, error: agendaError } =
+  if (userIds.length > 0) {
+    const { data: profileData, error: profileError } =
       await supabase
-        .from("kajian_agenda")
+        .from("profiles")
         .select(`
           id,
-          title,
-          starts_at,
-          ends_at,
-          location_name
+          full_name,
+          username
         `)
-        .in("id", agendaIds);
+        .in("id", userIds);
 
-    if (agendaError) {
+    if (profileError) {
       throw normalizeError(
-        agendaError,
-        "Gagal membaca informasi agenda presensi."
+        profileError,
+        "Gagal membaca profil anggota presensi."
       );
     }
 
-    const agendaMap = new Map(
-      (agendas || []).map(item => [
-        item.id,
-        item
-      ])
-    );
-
-    return records.map(record => ({
-      ...record,
-      agenda: agendaMap.get(record.agenda_id) || null
-    }));
+    profiles = profileData || [];
   }
+
+  // Buat peta agar penggabungan data lebih efisien.
+  const agendaMap = new Map(
+    (agendas || []).map(item => [
+      item.id,
+      item
+    ])
+  );
+
+  const profileMap = new Map(
+    profiles.map(item => [
+      item.id,
+      item
+    ])
+  );
+
+  const memberMap = new Map(
+    memberRows.map(item => {
+      const profile = profileMap.get(item.user_id) || null;
+
+      return [
+        item.id,
+        {
+          ...item,
+          profile,
+          full_name: profile?.full_name || null,
+          username: profile?.username || null
+        }
+      ];
+    })
+  );
+
+  // Kembalikan data lengkap tanpa mengubah data database.
+  return records.map(record => ({
+    ...record,
+    agenda: agendaMap.get(record.agenda_id) || null,
+    member: memberMap.get(record.member_id) || null
+  }));
+}
 
   /* ==========================================================
      8. RINGKASAN PRESENSI
