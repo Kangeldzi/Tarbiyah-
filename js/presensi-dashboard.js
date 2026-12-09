@@ -1,4 +1,3 @@
-
 /* =========================================================
    TARBIYAH — PRESENSI DASHBOARD
    Version : 1.0.0
@@ -494,21 +493,34 @@ if (
   );
 }
 
+
 const [
-  total,
-  monthly,
   rate,
   agendas,
-  attendanceHistory
+  history
 ] = await Promise.all([
-  this.getTotalAttendance(),
-  this.getMonthlyAttendance(),
   this.getAttendanceRate(),
   this.getUpcomingAgendas(),
-  API.getAttendanceHistory({
-    limit: 500
-  })
+  this.loadAttendanceHistory()
 ]);
+
+const now = new Date();
+
+const monthly = history.filter(record => {
+  const date = new Date(
+    record.attended_at || record.created_at
+  );
+
+  return (
+    date.getMonth() === now.getMonth() &&
+    date.getFullYear() === now.getFullYear()
+  );
+}).length;
+
+const total = history.length;
+
+this.renderAttendanceHistory(history);
+
 
         this.setText(
           "[data-attendance-total]",
