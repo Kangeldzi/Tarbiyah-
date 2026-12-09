@@ -1,8 +1,9 @@
+
 /**
  * ============================================================
  * TARBIYAH — PRESENSI API
  * File   : js/presensi-api.js
- * Versi  : 1.1.0
+ * Versi  : 1.2.0
  *
  * Fungsi:
  * - Menghubungkan modul presensi dengan Supabase
@@ -10,40 +11,43 @@
  * - Memeriksa role pengguna
  * - Verifikasi QR anggota
  * - Presensi manual oleh Admin / Super Admin
- * - Membaca riwayat presensi
+ * - Koreksi presensi QR / Manual
+ * - Membaca riwayat dan ringkasan presensi
  *
  * Keamanan:
  * - Tidak menyimpan token QR ke localStorage.
  * - Tidak mencatat token QR ke console.
- * - Verifikasi dan otorisasi akhir dilakukan backend.
+ * - Otorisasi akhir dilakukan backend.
  * - Mengikuti kebijakan RLS Supabase.
+ * - Mentor bukan Admin.
  * ============================================================
  */
 
 (function (window) {
   "use strict";
 
-  // Hindari inisialisasi ganda.
   if (window.TARBIYAH_PRESENSI_API) {
     console.info("[TARBIYAH PRESENSI] API sudah aktif.");
     return;
   }
 
-  const VERSION = "1.1.0";
+  const VERSION = "1.2.0";
 
   const EDGE_FUNCTIONS = {
     verifyQR: "member-qr-verify",
     manualAttendance: "member-attendance-manual"
   };
 
-// Mentor dapat mengelola presensi anggota binaannya.
-// Otorisasi final dan pembatasan anggota binaan
-// tetap wajib diperiksa oleh Edge Function Supabase.
-const ALLOWED_ROLES = [
-  "admin",
-  "super_admin",
-  "mentor"
-];
+  const ADMIN_ROLES = [
+    "admin",
+    "super_admin"
+  ];
+
+  const QR_SCANNER_ROLES = [
+    "admin",
+    "super_admin",
+    "mentor"
+  ];
 
   /* ==========================================================
      1. PEMERIKSAAN BACKEND
@@ -51,7 +55,7 @@ const ALLOWED_ROLES = [
 
   function getSupabase() {
     if (
-      !window.TARBIYAH_BACKEND_READY ||
+      window.TARBIYAH_BACKEND_READY !== true ||
       !window.tarbiyahSupabase
     ) {
       throw new Error(
@@ -73,7 +77,7 @@ const ALLOWED_ROLES = [
 
     const result = await auth.getSession();
 
-    if (!result.configured || !result.session?.user) {
+    if (!result?.configured || !result.session?.user) {
       throw new Error(
         "Sesi pengguna tidak ditemukan. Silakan masuk kembali."
       );
@@ -91,19 +95,22 @@ const ALLOWED_ROLES = [
       return new Error(fallback || "Terjadi kesalahan.");
     }
 
-    const message =
-      error.message ||
-      error.msg ||
-      error.error_description ||
-      fallback ||
-      "Terjadi kesalahan.";
-
-    return new Error(String(message));
+    return new Error(
+      String(
+        error.message ||
+        error.msg ||
+        error.error_description ||
+        fallback ||
+        "Terjadi kesalahan."
+      )
+    );
   }
 
   function isUUID(value) {
-    return typeof value === "string" &&
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+    return (
+      typeof value === "string" &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)
+    );
   }
 
   function cleanText(value) {
@@ -113,8 +120,6 @@ const ALLOWED_ROLES = [
   }
 
   function unwrapFunctionData(data) {
-    // Mendukung respons Edge Function langsung
-    // maupun respons yang dibungkus dalam properti data.
     if (
       data &&
       typeof data === "object" &&
@@ -127,6 +132,14 @@ const ALLOWED_ROLES = [
     }
 
     return data;
+  }
+
+  function dispatchAttendanceUpdated(detail) {
+    window.dispatchEvent(
+      new CustomEvent("tarbiyah:attendance-updated", {
+        detail: detail || {}
+      })
+    );
   }
 
   /* ==========================================================
@@ -160,29 +173,28 @@ const ALLOWED_ROLES = [
         return roleData?.name;
       })
       .filter(Boolean)
-      .map(role => String(role).toLowerCase());
+      .map(role => String(role).trim().toLowerCase());
 
     return [...new Set(roles)];
   }
 
-    async function isAttendanceAdmin() {
+  // Hanya Admin dan Super Admin.
+  // Mentor tidak pernah dianggap sebagai Admin.
+  async function isAttendanceAdmin() {
     const roles = await getCurrentRoles();
 
     return roles.some(role =>
-      ALLOWED_ROLES.includes(role)
+      ADMIN_ROLES.includes(role)
     );
   }
 
-  // Hak akses scanner QR terpisah dari hak akses Admin.
+  // Hak scanner terpisah dari hak administrasi.
+  // Mentor dapat memakai scanner sesuai penugasan.
   async function canUseQRScanner() {
     const roles = await getCurrentRoles();
 
     return roles.some(role =>
-      [
-        "admin",
-        "super_admin",
-        "mentor"
-      ].includes(role)
+      QR_SCANNER_ROLES.includes(role)
     );
   }
 
@@ -192,7 +204,6 @@ const ALLOWED_ROLES = [
 
   async function getAgendas(options) {
     const supabase = getSupabase();
-
     const settings = options || {};
 
     const includeCompleted =
@@ -212,38 +223,19 @@ const ALLOWED_ROLES = [
         latitude,
         longitude,
         status
-      `)
-      .eq("status", "published")
+      `);
+
+    if (includeCompleted) {
+      query = query
+        .in("status", ["published", "completed"]);
+    } else {
+      query = query.eq("status", "published");
+    }
+
+    const { data, error } = await query
       .order("starts_at", {
         ascending: false
       });
-
-    if (includeCompleted) {
-      query = supabase
-        .from("kajian_agenda")
-        .select(`
-          id,
-          title,
-          description,
-          speaker_name,
-          starts_at,
-          ends_at,
-          location_name,
-          location_address,
-          latitude,
-          longitude,
-          status
-        `)
-        .in("status", [
-          "published",
-          "completed"
-        ])
-        .order("starts_at", {
-          ascending: false
-        });
-    }
-
-    const { data, error } = await query;
 
     if (error) {
       throw normalizeError(
@@ -308,6 +300,7 @@ const ALLOWED_ROLES = [
 
   /* ==========================================================
      6. PRESENSI MANUAL
+     Hanya Admin / Super Admin sesuai backend saat ini.
   ========================================================== */
 
   async function submitManualAttendance(payload) {
@@ -327,21 +320,18 @@ const ALLOWED_ROLES = [
     const reason = cleanText(payload.manual_reason);
 
     if (!isUUID(agendaId)) {
-      throw new Error(
-        "Agenda kajian tidak valid."
-      );
+      throw new Error("Agenda kajian tidak valid.");
     }
 
     if (!isUUID(memberId)) {
-      throw new Error(
-        "Anggota yang dipilih tidak valid."
-      );
+      throw new Error("Anggota yang dipilih tidak valid.");
     }
 
-    if (!attendedAt || Number.isNaN(Date.parse(attendedAt))) {
-      throw new Error(
-        "Waktu kehadiran tidak valid."
-      );
+    if (
+      !attendedAt ||
+      Number.isNaN(Date.parse(attendedAt))
+    ) {
+      throw new Error("Waktu kehadiran tidak valid.");
     }
 
     if (!reason) {
@@ -386,19 +376,20 @@ const ALLOWED_ROLES = [
     return result;
   }
 
-  
   /* ==========================================================
      6A. KOREKSI PRESENSI QR / MANUAL
+     Menggunakan RPC yang sudah tersedia.
   ========================================================== */
 
   async function correctMemberAttendance(payload) {
     const supabase = getSupabase();
 
-    // Pastikan sesi pengguna tersedia.
     await getCurrentUser();
 
     if (!payload || typeof payload !== "object") {
-      throw new Error("Data koreksi presensi tidak lengkap.");
+      throw new Error(
+        "Data koreksi presensi tidak lengkap."
+      );
     }
 
     const agendaId = cleanText(payload.agenda_id);
@@ -418,11 +409,15 @@ const ALLOWED_ROLES = [
       !attendedAt ||
       Number.isNaN(Date.parse(attendedAt))
     ) {
-      throw new Error("Waktu kehadiran baru tidak valid.");
+      throw new Error(
+        "Waktu kehadiran baru tidak valid."
+      );
     }
 
     if (!reason) {
-      throw new Error("Alasan koreksi wajib diisi.");
+      throw new Error(
+        "Alasan koreksi wajib diisi."
+      );
     }
 
     if (reason.length > 1000) {
@@ -460,15 +455,11 @@ const ALLOWED_ROLES = [
       );
     }
 
-    window.dispatchEvent(
-      new CustomEvent("tarbiyah:attendance-updated", {
-        detail: {
-          agendaId,
-          memberId,
-          action: "corrected"
-        }
-      })
-    );
+    dispatchAttendanceUpdated({
+      agendaId,
+      memberId,
+      action: "corrected"
+    });
 
     return data;
   }
@@ -499,7 +490,6 @@ const ALLOWED_ROLES = [
         scanned_by,
         attended_at,
         created_at,
-        attendance_status,
         attendance_method,
         manual_reason
       `)
@@ -536,12 +526,20 @@ const ALLOWED_ROLES = [
       return [];
     }
 
-    // Ambil informasi agenda secara terpisah.
-    // Tidak mengasumsikan struktur relasi JOIN tertentu.
-
     const agendaIds = [
-      ...new Set(records.map(item => item.agenda_id))
+      ...new Set(
+        records
+          .map(item => item.agenda_id)
+          .filter(Boolean)
+      )
     ];
+
+    if (agendaIds.length === 0) {
+      return records.map(record => ({
+        ...record,
+        agenda: null
+      }));
+    }
 
     const { data: agendas, error: agendaError } =
       await supabase
@@ -594,6 +592,7 @@ const ALLOWED_ROLES = [
       const date = new Date(record.attended_at);
 
       return (
+        !Number.isNaN(date.getTime()) &&
         date.getMonth() === currentMonth &&
         date.getFullYear() === currentYear
       );
@@ -625,6 +624,7 @@ const ALLOWED_ROLES = [
 
     getCurrentUser,
     getCurrentRoles,
+
     isAttendanceAdmin,
     canUseQRScanner,
 
@@ -632,10 +632,10 @@ const ALLOWED_ROLES = [
 
     verifyMemberQR,
     submitManualAttendance,
+    correctMemberAttendance,
 
     getAttendanceHistory,
-    getAttendanceSummary,
-    correctMemberAttendance
+    getAttendanceSummary
   });
 
   window.TARBIYAH_PRESENSI_API = API;
