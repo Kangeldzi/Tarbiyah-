@@ -158,39 +158,31 @@
       ];
     },
      
-getAttendanceTimestamp(record) {
-  if (!record) return null;
+    getAttendanceTimestamp(record) {
+      if (!record) return null;
 
-  // Arsip historis tidak boleh menggunakan created_at
-  // sebagai tanggal kehadiran.
-  if (
-    record.history_type === "pertemuan" ||
-    record.history_type === "topik"
-  ) {
-    return (
-      record.attended_at ||
-      record.meeting_date ||
-      null
-    );
-  }
+      // Arsip historis tidak boleh menggunakan created_at
+      // sebagai tanggal kehadiran.
+      if (
+        record.history_type === "pertemuan" ||
+        record.history_type === "topik"
+      ) {
+        return (
+          record.attended_at ||
+          record.meeting_date ||
+          null
+        );
+      }
 
-  return (
-    record.attended_at ||
-    record.created_at ||
-    null
-  );
-},
-
-  // Presensi QR dan Manual menggunakan
-  // waktu kehadiran yang tercatat.
-  return (
-    record.attended_at ||
-    record.created_at ||
-    null
-  );
-},
-
-
+      // Presensi QR dan Manual menggunakan
+      // waktu kehadiran yang tercatat.
+      return (
+        record.attended_at ||
+        record.created_at ||
+        null
+      );
+    },
+     
     normalizeRole(role) {
       return String(
         typeof role === "string"
@@ -1855,9 +1847,9 @@ document.addEventListener("keydown", event => {
   ) {
     this.closeAttendanceModal();
   }
-});
-
-
+ });  
+},
+     
     // -----------------------------------------------------
     // 23. AGENDA BERLANGSUNG DAN KEGIATAN MENDATANG
     // -----------------------------------------------------
