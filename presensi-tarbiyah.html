@@ -345,7 +345,190 @@
       .attendance-stat span { font-size: 10px; }
       .attendance-stat strong { font-size: 18px; }
     }
+
     
+/* =========================================
+   MODAL RIWAYAT PRESENSI TARBIYAH
+========================================= */
+.attendance-modal[hidden] {
+  display: none !important;
+}
+
+.attendance-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, .68);
+  backdrop-filter: blur(7px);
+}
+
+.attendance-modal__panel {
+  width: min(100%, 520px);
+  max-height: min(88vh, 760px);
+  overflow-y: auto;
+  padding: 22px;
+  border: 1px solid var(--border-color);
+  border-radius: 20px;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  box-shadow: 0 24px 80px rgba(0, 0, 0, .35);
+}
+
+.attendance-modal__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.attendance-modal__header h3 {
+  margin: 0;
+  font-size: 18px;
+  color: var(--text-primary);
+}
+
+.attendance-modal__close {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  cursor: pointer;
+  font-size: 20px;
+}
+
+.attendance-modal__body {
+  display: grid;
+  gap: 14px;
+}
+
+.attendance-modal__field {
+  display: grid;
+  gap: 6px;
+}
+
+.attendance-modal__field label {
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.attendance-modal__field input,
+.attendance-modal__field textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 12px;
+  border: 1px solid var(--border-color);
+  border-radius: 11px;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font: inherit;
+  outline: none;
+}
+
+.attendance-modal__field textarea {
+  min-height: 100px;
+  resize: vertical;
+}
+
+.attendance-modal__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 9px;
+  margin-top: 8px;
+}
+
+.attendance-modal__button {
+  min-height: 42px;
+  padding: 10px 16px;
+  border: 1px solid var(--border-color);
+  border-radius: 11px;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.attendance-modal__button--primary {
+  border-color: #059669;
+  background: #059669;
+  color: #fff;
+}
+
+.attendance-modal__button--danger {
+  border-color: #dc2626;
+  background: #dc2626;
+  color: #fff;
+}
+
+.attendance-modal__button:disabled {
+  opacity: .55;
+  cursor: not-allowed;
+}
+
+.attendance-history-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 9px;
+}
+
+.attendance-history-actions button {
+  min-height: 32px;
+  padding: 6px 10px;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.attendance-history-actions button:disabled {
+  opacity: .5;
+  cursor: not-allowed;
+}
+
+.attendance-modal__notice {
+  padding: 12px;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  background: var(--bg-primary);
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+@media (max-width: 480px) {
+  .attendance-modal {
+    padding: 10px;
+  }
+
+  .attendance-modal__panel {
+    padding: 17px;
+    border-radius: 16px;
+  }
+
+  .attendance-modal__actions {
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+
+  .attendance-modal__button {
+    width: 100%;
+  }
+}
+
 </style>
 </head>
 
@@ -529,6 +712,95 @@
           </table>
         </div>
       </section>
+
+      
+<!-- MODAL RIWAYAT PRESENSI -->
+<div
+  class="attendance-modal"
+  id="attendance-history-modal"
+  data-attendance-modal
+  role="presentation"
+  hidden
+>
+  <section
+    class="attendance-modal__panel"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="attendance-modal-title"
+  >
+    <header class="attendance-modal__header">
+      <h3 id="attendance-modal-title">
+        Detail Riwayat Kehadiran
+      </h3>
+
+      <button
+        type="button"
+        class="attendance-modal__close"
+        data-modal-close
+        aria-label="Tutup modal"
+      >×</button>
+    </header>
+
+    <form
+      class="attendance-modal__body"
+      data-attendance-modal-form
+    >
+      <div data-attendance-modal-content></div>
+
+      <div
+        class="attendance-modal__field"
+        data-modal-datetime-wrap
+        hidden
+      >
+        <label for="attendance-modal-datetime">
+          Tanggal dan Waktu Kehadiran
+        </label>
+        <input
+          type="datetime-local"
+          id="attendance-modal-datetime"
+          name="attended_at"
+        >
+      </div>
+
+      <div
+        class="attendance-modal__field"
+        data-modal-reason-wrap
+        hidden
+      >
+        <label for="attendance-modal-reason">
+          Alasan / Keterangan
+        </label>
+        <textarea
+          id="attendance-modal-reason"
+          name="reason"
+          maxlength="1000"
+          placeholder="Tuliskan alasan secara jelas..."
+        ></textarea>
+      </div>
+
+      <div
+        class="attendance-modal__notice"
+        data-attendance-modal-notice
+        hidden
+      ></div>
+
+      <div class="attendance-modal__actions">
+        <button
+          type="button"
+          class="attendance-modal__button"
+          data-modal-close
+        >Tutup</button>
+
+        <button
+          type="submit"
+          class="attendance-modal__button attendance-modal__button--primary"
+          data-modal-submit
+          hidden
+        >Simpan</button>
+      </div>
+    </form>
+  </section>
+</div>
 
       <!-- FOOTER -->
       <footer class="app-footer" style="padding: 24px 0 12px; margin-top: 30px; border-top: 1px solid var(--border-color); color: var(--text-secondary); text-align: center; font-size: .78rem;">
