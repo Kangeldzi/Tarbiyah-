@@ -1,11 +1,20 @@
+
 /* =========================================================
    TARBIYAH — PRESENSI DASHBOARD
-   Version : 1.0.0
-   Purpose : Statistik presensi dan jadwal kegiatan
+   Version : 1.1.0
+   Purpose : Statistik, riwayat presensi, dan jadwal kegiatan
+
    Database:
    - members
+   - mentor_assignments
    - kajian_agenda
    - kajian_attendance
+
+   Role:
+   - super_admin : seluruh riwayat
+   - admin       : seluruh riwayat
+   - mentor      : riwayat anggota binaan aktif
+   - anggota     : riwayat milik sendiri
    ========================================================= */
 
 (function () {
@@ -14,9 +23,11 @@
   const Dashboard = {
     isLoading: false,
     lastUpdated: null,
+    lastAttendanceHistory: [],
+    eventsBound: false,
 
     // -----------------------------------------------------
-    // 1. SUPABASE CLIENT
+    // 1. SUPABASE CLIENT DAN API
     // -----------------------------------------------------
 
     getClient() {
@@ -30,6 +41,22 @@
       }
 
       return window.tarbiyahSupabase;
+    },
+
+    getAPI() {
+      const api = window.TARBIYAH_PRESENSI_API;
+
+      if (
+        !api ||
+        typeof api.getCurrentUser !== "function" ||
+        typeof api.getCurrentRoles !== "function"
+      ) {
+        throw new Error(
+          "API presensi belum tersedia atau belum lengkap."
+        );
+      }
+
+      return api;
     },
 
     // -----------------------------------------------------
@@ -53,7 +80,9 @@
     },
 
     formatDate(value) {
-      if (!value) return "Tanggal belum tersedia";
+      if (!value) {
+        return "Tanggal belum tersedia";
+      }
 
       const date = new Date(value);
 
@@ -67,7 +96,8 @@
         month: "long",
         year: "numeric",
         hour: "2-digit",
-        minute: "2-digit"
+        minute: "2-digit",
+        timeZone: "Asia/Jakarta"
       }).format(date);
     },
 
@@ -81,12 +111,14 @@
       return result;
     },
 
-    // Mengambil seluruh ID dengan pagination.
-    // Tidak bergantung pada batas 500 catatan.
+    // -----------------------------------------------------
+    // 3. PAGINATION ID
+    // -----------------------------------------------------
 
     async getAllIds(table, column, filters = []) {
       const client = this.getClient();
       const pageSize = 1000;
+
       let offset = 0;
       let results = [];
 
@@ -94,10 +126,12 @@
         let query = client
           .from(table)
           .select(column)
-          .order(column, { ascending: true })
+          .order(column, {
+            ascending: true
+          })
           .range(offset, offset + pageSize - 1);
 
-        filters.forEach((filter) => {
+        filters.forEach(filter => {
           query = query[filter.method](
             filter.column,
             filter.value
@@ -111,7 +145,7 @@
         const rows = data || [];
 
         results = results.concat(
-          rows.map((item) => item[column])
+          rows.map(item => item[column])
         );
 
         if (rows.length < pageSize) break;
@@ -123,7 +157,7 @@
     },
 
     // -----------------------------------------------------
-    // 3. TOTAL SELURUH PRESENSI
+    // 4. TOTAL SELURUH PRESENSI
     // -----------------------------------------------------
 
     async getTotalAttendance() {
@@ -142,7 +176,7 @@
     },
 
     // -----------------------------------------------------
-    // 4. PRESENSI BULAN BERJALAN
+    // 5. PRESENSI BULAN BERJALAN
     // -----------------------------------------------------
 
     async getMonthlyAttendance() {
@@ -183,7 +217,7 @@
     },
 
     // -----------------------------------------------------
-    // 5. ANGGOTA AKTIF
+    // 6. ANGGOTA AKTIF
     // -----------------------------------------------------
 
     async getActiveMemberIds() {
@@ -201,7 +235,7 @@
     },
 
     // -----------------------------------------------------
-    // 6. AGENDA SELESAI
+    // 7. AGENDA SELESAI
     // -----------------------------------------------------
 
     async getCompletedAgendaIds() {
@@ -219,7 +253,7 @@
     },
 
     // -----------------------------------------------------
-    // 7. HITUNG KEHADIRAN PADA AGENDA SELESAI
+    // 8. HITUNG KEHADIRAN AGENDA SELESAI
     // -----------------------------------------------------
 
     async getCompletedAttendanceCount(
@@ -265,7 +299,7 @@
     },
 
     // -----------------------------------------------------
-    // 8. PERSENTASE KEHADIRAN
+    // 9. PERSENTASE KEHADIRAN
     // -----------------------------------------------------
 
     async getAttendanceRate() {
@@ -303,9 +337,419 @@
       );
     },
 
-    
     // -----------------------------------------------------
-    // 9. AGENDA BERLANGSUNG DAN KEGIATAN MENDATANG
+    // 10. MENENTUKAN CAKUPAN RIWAYAT BERDASARKAN ROLE
+    // -----------------------------------------------------
+
+    async getAttendanceScope() {
+      const api = this.getAPI();
+
+      const [
+        user,
+        roles
+      ] = await Promise.all([
+        api.getCurrentUser(),
+        api.getCurrentRoles()
+      ]);
+
+      if (!user || !user.id) {
+        throw new Error(
+          "Identitas pengguna tidak ditemukan."
+        );
+      }
+
+      const normalizedRoles = Array.isArray(roles)
+        ? roles.map(role =>
+            String(role).toLowerCase()
+          )
+        : [];
+
+      // Admin dan Super Admin dapat melihat semua.
+      if (
+        normalizedRoles.includes("super_admin") ||
+        normalizedRoles.includes("admin")
+      ) {
+        return {
+          type: "all",
+          memberIds: null
+        };
+      }
+
+      const client = this.getClient();
+
+      // Mentor hanya melihat anggota binaan aktif.
+      if (normalizedRoles.includes("mentor")) {
+        const { data, error } = await client
+          .from("mentor_assignments")
+          .select("member_id")
+          .eq("mentor_user_id", user.id)
+          .eq("is_active", true);
+
+        if (error) throw error;
+
+        const memberIds = [
+          ...new Set(
+            (data || [])
+              .map(item => item.member_id)
+              .filter(Boolean)
+          )
+        ];
+
+        return {
+          type: "mentor",
+          memberIds
+        };
+      }
+
+      // Anggota hanya melihat data miliknya sendiri.
+      const { data: member, error: memberError } =
+        await client
+          .from("members")
+          .select("id")
+          .eq("user_id", user.id)
+          .maybeSingle();
+
+      if (memberError) throw memberError;
+
+      if (!member) {
+        return {
+          type: "member",
+          memberIds: []
+        };
+      }
+
+      return {
+        type: "member",
+        memberIds: [member.id]
+      };
+    },
+
+    // -----------------------------------------------------
+    // 11. MENGAMBIL DATA PRESENSI DENGAN PAGINATION
+    // -----------------------------------------------------
+
+    async getAttendanceRows(memberIds) {
+      const client = this.getClient();
+      const pageSize = 1000;
+
+      let results = [];
+
+      // null berarti Admin/Super Admin.
+      // Array berisi ID anggota berarti dibatasi berdasarkan anggota.
+      const groups = memberIds === null
+        ? [null]
+        : this.chunkArray(memberIds, 200);
+
+      for (const memberGroup of groups) {
+        if (
+          Array.isArray(memberGroup) &&
+          memberGroup.length === 0
+        ) {
+          continue;
+        }
+
+        let offset = 0;
+
+        while (true) {
+          let query = client
+            .from("kajian_attendance")
+            .select(`
+              id,
+              agenda_id,
+              member_id,
+              token_id,
+              scanned_by,
+              attended_at,
+              created_at,
+              attendance_method,
+              manual_reason
+            `)
+            .order("attended_at", {
+              ascending: false
+            })
+            .range(offset, offset + pageSize - 1);
+
+          if (memberGroup !== null) {
+            query = query.in(
+              "member_id",
+              memberGroup
+            );
+          }
+
+          const { data, error } = await query;
+
+          if (error) throw error;
+
+          const rows = data || [];
+
+          results = results.concat(rows);
+
+          if (rows.length < pageSize) {
+            break;
+          }
+
+          offset += pageSize;
+        }
+      }
+
+      // Urutkan seluruh hasil setelah penggabungan.
+      results.sort((a, b) => {
+        const dateA = new Date(
+          a.attended_at || a.created_at || 0
+        ).getTime();
+
+        const dateB = new Date(
+          b.attended_at || b.created_at || 0
+        ).getTime();
+
+        return dateB - dateA;
+      });
+
+      return results;
+    },
+
+    // -----------------------------------------------------
+    // 12. MELENGKAPI INFORMASI AGENDA
+    // -----------------------------------------------------
+
+    async enrichAttendanceRows(records) {
+      if (!records.length) return [];
+
+      const client = this.getClient();
+
+      const agendaIds = [
+        ...new Set(
+          records
+            .map(record => record.agenda_id)
+            .filter(Boolean)
+        )
+      ];
+
+      if (!agendaIds.length) {
+        return records.map(record => ({
+          ...record,
+          agenda: null
+        }));
+      }
+
+      const agendaMap = new Map();
+      const agendaChunks = this.chunkArray(
+        agendaIds,
+        200
+      );
+
+      for (const group of agendaChunks) {
+        const { data, error } = await client
+          .from("kajian_agenda")
+          .select(`
+            id,
+            title,
+            starts_at,
+            ends_at,
+            location_name
+          `)
+          .in("id", group);
+
+        if (error) throw error;
+
+        (data || []).forEach(agenda => {
+          agendaMap.set(agenda.id, agenda);
+        });
+      }
+
+      return records.map(record => ({
+        ...record,
+        agenda: agendaMap.get(record.agenda_id) || null
+      }));
+    },
+
+    // -----------------------------------------------------
+    // 13. MEMUAT RIWAYAT PRESENSI SESUAI ROLE
+    // -----------------------------------------------------
+
+    async loadAttendanceHistory() {
+      const scope = await this.getAttendanceScope();
+
+      if (
+        scope.type !== "all" &&
+        (!scope.memberIds || !scope.memberIds.length)
+      ) {
+        this.lastAttendanceHistory = [];
+        return [];
+      }
+
+      const records = await this.getAttendanceRows(
+        scope.memberIds
+      );
+
+      const enrichedRecords =
+        await this.enrichAttendanceRows(records);
+
+      this.lastAttendanceHistory = enrichedRecords;
+
+      return enrichedRecords;
+    },
+
+    // -----------------------------------------------------
+    // 14. RENDER RIWAYAT KEHADIRAN
+    // -----------------------------------------------------
+
+    renderAttendanceHistory(records) {
+      const tbody = this.getElement(
+        "[data-attendance-history]"
+      );
+
+      if (!tbody) {
+        console.warn(
+          "[TARBIYAH PRESENSI] Elemen tabel riwayat tidak ditemukan."
+        );
+        return;
+      }
+
+      tbody.replaceChildren();
+
+      if (!Array.isArray(records) || !records.length) {
+        const tr = document.createElement("tr");
+        const td = document.createElement("td");
+
+        td.colSpan = 3;
+
+        const empty = document.createElement("div");
+        empty.className = "attendance-empty";
+        empty.textContent =
+          "Belum ada catatan presensi yang dapat ditampilkan.";
+
+        td.appendChild(empty);
+        tr.appendChild(td);
+        tbody.appendChild(tr);
+
+        return;
+      }
+
+      records.forEach(record => {
+        const tr = document.createElement("tr");
+
+        const dateCell = document.createElement("td");
+        dateCell.textContent = this.formatDate(
+          record.attended_at || record.created_at
+        );
+
+        const agendaCell = document.createElement("td");
+        agendaCell.textContent =
+          record.agenda?.title ||
+          "Agenda tidak tersedia";
+
+        const statusCell = document.createElement("td");
+
+        const method = String(
+          record.attendance_method || ""
+        ).toLowerCase();
+
+        if (method === "qr") {
+          statusCell.textContent = "Hadir — QR";
+        } else if (method === "manual") {
+          statusCell.textContent = "Hadir — Manual";
+        } else {
+          statusCell.textContent = "Hadir";
+        }
+
+        tr.append(
+          dateCell,
+          agendaCell,
+          statusCell
+        );
+
+        tbody.appendChild(tr);
+      });
+    },
+
+    // -----------------------------------------------------
+    // 15. FILTER DAN PENCARIAN RIWAYAT
+    // -----------------------------------------------------
+
+    filterAttendanceHistory() {
+      const searchInput = this.getElement(
+        "[data-attendance-history-search]"
+      );
+
+      const filterInput = this.getElement(
+        "[data-attendance-history-filter]"
+      );
+
+      const keyword = searchInput
+        ? searchInput.value.trim().toLowerCase()
+        : "";
+
+      const methodFilter = filterInput
+        ? filterInput.value.trim().toLowerCase()
+        : "";
+
+      let records = this.lastAttendanceHistory || [];
+
+      if (keyword) {
+        records = records.filter(record => {
+          const title = record.agenda?.title || "";
+
+          const date = this.formatDate(
+            record.attended_at || record.created_at
+          );
+
+          const method =
+            record.attendance_method || "";
+
+          return (
+            title.toLowerCase().includes(keyword) ||
+            date.toLowerCase().includes(keyword) ||
+            method.toLowerCase().includes(keyword)
+          );
+        });
+      }
+
+      if (
+        methodFilter &&
+        methodFilter !== "all" &&
+        methodFilter !== "semua"
+      ) {
+        records = records.filter(record =>
+          String(
+            record.attendance_method || ""
+          ).toLowerCase() === methodFilter
+        );
+      }
+
+      this.renderAttendanceHistory(records);
+    },
+
+    bindHistoryEvents() {
+      if (this.eventsBound) return;
+
+      const searchInput = this.getElement(
+        "[data-attendance-history-search]"
+      );
+
+      const filterInput = this.getElement(
+        "[data-attendance-history-filter]"
+      );
+
+      if (searchInput) {
+        searchInput.addEventListener(
+          "input",
+          () => this.filterAttendanceHistory()
+        );
+      }
+
+      if (filterInput) {
+        filterInput.addEventListener(
+          "change",
+          () => this.filterAttendanceHistory()
+        );
+      }
+
+      this.eventsBound = true;
+    },
+
+    // -----------------------------------------------------
+    // 16. AGENDA BERLANGSUNG DAN KEGIATAN MENDATANG
     // -----------------------------------------------------
 
     async getUpcomingAgendas() {
@@ -337,9 +781,8 @@
       return data || [];
     },
 
-
     // -----------------------------------------------------
-    // 10. RENDER JADWAL KEGIATAN
+    // 17. RENDER JADWAL KEGIATAN
     // -----------------------------------------------------
 
     renderAgendas(agendas) {
@@ -351,18 +794,18 @@
 
       container.replaceChildren();
 
-      if (!agendas.length) {
+      if (!Array.isArray(agendas) || !agendas.length) {
         const empty = document.createElement("div");
 
         empty.className = "attendance-empty";
         empty.textContent =
-        "Belum ada agenda yang sedang berlangsung atau akan datang.";
+          "Belum ada agenda yang sedang berlangsung atau akan datang.";
 
         container.appendChild(empty);
         return;
       }
 
-      agendas.forEach((agenda) => {
+      agendas.forEach(agenda => {
         const card = document.createElement("article");
 
         card.className = "attendance-event-item";
@@ -399,81 +842,7 @@
     },
 
     // -----------------------------------------------------
-// 10A. RENDER RIWAYAT KEHADIRAN ASLI
-// -----------------------------------------------------
-
-renderAttendanceHistory(records) {
-  const tbody = this.getElement(
-    "[data-attendance-history]"
-  );
-
-  if (!tbody) {
-    console.warn(
-      "[TARBIYAH PRESENSI] Elemen tabel riwayat tidak ditemukan."
-    );
-    return;
-  }
-
-  tbody.replaceChildren();
-
-  if (!Array.isArray(records) || records.length === 0) {
-    const tr = document.createElement("tr");
-    const td = document.createElement("td");
-
-    td.colSpan = 3;
-
-    const empty = document.createElement("div");
-    empty.className = "attendance-empty";
-    empty.textContent =
-      "Belum ada catatan presensi yang dapat ditampilkan.";
-
-    td.appendChild(empty);
-    tr.appendChild(td);
-    tbody.appendChild(tr);
-
-    return;
-  }
-
-  records.forEach(record => {
-    const tr = document.createElement("tr");
-
-    // Tanggal kehadiran
-    const dateCell = document.createElement("td");
-    dateCell.textContent = record.attended_at
-      ? this.formatDate(record.attended_at)
-      : "Tanggal belum tersedia";
-
-    // Nama agenda
-    const agendaCell = document.createElement("td");
-    agendaCell.textContent =
-      record.agenda?.title || "Agenda tidak tersedia";
-
-    // Status presensi
-    const statusCell = document.createElement("td");
-
-    const rawStatus = String(
-      record.attendance_status || ""
-    ).trim();
-
-    const status = rawStatus
-      ? rawStatus.charAt(0).toUpperCase() +
-        rawStatus.slice(1)
-      : "Status belum tersedia";
-
-    statusCell.textContent = status;
-
-    tr.append(
-      dateCell,
-      agendaCell,
-      statusCell
-    );
-
-    tbody.appendChild(tr);
-  });
-},
-     
-    // -----------------------------------------------------
-    // 11. REFRESH DASHBOARD
+    // 18. REFRESH DASHBOARD
     // -----------------------------------------------------
 
     async refresh() {
@@ -482,45 +851,37 @@ renderAttendanceHistory(records) {
       this.isLoading = true;
 
       try {
-        const API = window.TARBIYAH_PRESENSI_API;
+        this.getAPI();
 
-if (
-  !API ||
-  typeof API.getAttendanceHistory !== "function"
-) {
-  throw new Error(
-    "API riwayat presensi belum tersedia."
-  );
-}
+        const [
+          rate,
+          agendas,
+          history
+        ] = await Promise.all([
+          this.getAttendanceRate(),
+          this.getUpcomingAgendas(),
+          this.loadAttendanceHistory()
+        ]);
 
+        const attendanceRecords = Array.isArray(history)
+          ? history
+          : [];
 
-const [
-  rate,
-  agendas,
-  history
-] = await Promise.all([
-  this.getAttendanceRate(),
-  this.getUpcomingAgendas(),
-  this.loadAttendanceHistory()
-]);
+        const now = new Date();
 
-const now = new Date();
+        const monthly = attendanceRecords.filter(record => {
+          const date = new Date(
+            record.attended_at || record.created_at
+          );
 
-const monthly = history.filter(record => {
-  const date = new Date(
-    record.attended_at || record.created_at
-  );
+          return (
+            !Number.isNaN(date.getTime()) &&
+            date.getMonth() === now.getMonth() &&
+            date.getFullYear() === now.getFullYear()
+          );
+        }).length;
 
-  return (
-    date.getMonth() === now.getMonth() &&
-    date.getFullYear() === now.getFullYear()
-  );
-}).length;
-
-const total = history.length;
-
-this.renderAttendanceHistory(history);
-
+        const total = attendanceRecords.length;
 
         this.setText(
           "[data-attendance-total]",
@@ -540,7 +901,8 @@ this.renderAttendanceHistory(history);
         );
 
         this.renderAgendas(agendas);
-        this.renderAttendanceHistory(attendanceHistory);
+        this.renderAttendanceHistory(attendanceRecords);
+
         this.lastUpdated = new Date();
 
         console.info(
@@ -568,9 +930,37 @@ this.renderAttendanceHistory(history);
         );
 
         this.setText(
-          "[data-attendance-events]",
-          "Data dashboard belum dapat dimuat. Periksa koneksi dan izin database."
+          "[data-attendance-total]",
+          "—"
         );
+
+        this.setText(
+          "[data-attendance-month]",
+          "—"
+        );
+
+        this.setText(
+          "[data-attendance-rate]",
+          "—"
+        );
+
+        const tbody = this.getElement(
+          "[data-attendance-history]"
+        );
+
+        if (tbody) {
+          tbody.replaceChildren();
+
+          const tr = document.createElement("tr");
+          const td = document.createElement("td");
+
+          td.colSpan = 3;
+          td.textContent =
+            "Riwayat presensi gagal dimuat. Periksa koneksi dan izin akses.";
+
+          tr.appendChild(td);
+          tbody.appendChild(tr);
+        }
 
         return {
           success: false,
@@ -583,10 +973,12 @@ this.renderAttendanceHistory(history);
     },
 
     // -----------------------------------------------------
-    // 12. INITIALIZE
+    // 19. INITIALIZE
     // -----------------------------------------------------
 
     initialize() {
+      this.bindHistoryEvents();
+
       this.refresh();
 
       // Perbarui saat halaman kembali dibuka.
@@ -599,8 +991,8 @@ this.renderAttendanceHistory(history);
         }
       );
 
-      // Bisa dipanggil oleh modul lain setelah
-      // presensi berhasil dicatat.
+      // Perbarui setelah presensi berhasil dicatat
+      // atau setelah koreksi presensi dilakukan.
       window.addEventListener(
         "tarbiyah:attendance-updated",
         () => this.refresh()
@@ -611,6 +1003,10 @@ this.renderAttendanceHistory(history);
       );
     }
   };
+
+  // -------------------------------------------------------
+  // 20. PUBLIC OBJECT
+  // -------------------------------------------------------
 
   window.TARBIYAH_PRESENSI_DASHBOARD = Dashboard;
 
