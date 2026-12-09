@@ -464,6 +464,75 @@
     return data;
   }
 
+  
+  /* ==========================================================
+     6B. PEMBATALAN PRESENSI — LOGICAL DELETE
+     Data tidak dihapus secara fisik.
+     ========================================================== */
+
+  async function cancelMemberAttendance(payload) {
+    const supabase = getSupabase();
+
+    await getCurrentUser();
+
+    if (!payload || typeof payload !== "object") {
+      throw new Error("Data pembatalan presensi tidak lengkap.");
+    }
+
+    const attendanceId = cleanText(payload.attendance_id);
+    const reason = cleanText(payload.reason);
+
+    if (!isUUID(attendanceId)) {
+      throw new Error("ID catatan presensi tidak valid.");
+    }
+
+    if (!reason) {
+      throw new Error("Alasan pembatalan wajib diisi.");
+    }
+
+    if (reason.length > 1000) {
+      throw new Error("Alasan pembatalan maksimal 1000 karakter.");
+    }
+
+    const { data, error } = await supabase.rpc(
+      "cancel_member_attendance",
+      {
+        p_attendance_id: attendanceId,
+        p_reason: reason
+      }
+    );
+
+    if (error) {
+      throw normalizeError(
+        error,
+        "Pembatalan presensi gagal disimpan."
+      );
+    }
+
+    if (!data || typeof data !== "object") {
+      throw new Error(
+        "Respons pembatalan presensi tidak dikenali."
+      );
+    }
+
+    if (data.success === false) {
+      throw new Error(
+        data.message || "Pembatalan presensi ditolak."
+      );
+    }
+
+    window.dispatchEvent(
+      new CustomEvent("tarbiyah:attendance-updated", {
+        detail: {
+          attendanceId,
+          action: "cancelled"
+        }
+      })
+    );
+
+    return data;
+  }
+
   /* ==========================================================
      7. RIWAYAT PRESENSI
   ========================================================== */
@@ -633,9 +702,9 @@
     verifyMemberQR,
     submitManualAttendance,
     correctMemberAttendance,
-
     getAttendanceHistory,
-    getAttendanceSummary
+    getAttendanceSummary,
+    cancelMemberAttendance
   });
 
   window.TARBIYAH_PRESENSI_API = API;
