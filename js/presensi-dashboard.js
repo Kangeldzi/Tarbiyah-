@@ -158,14 +158,34 @@
       ];
     },
 
-    getAttendanceTimestamp(record) {
-      return (
-        record.attended_at ||
-        record.meeting_date ||
-        record.created_at ||
-        null
-      );
-    },
+    
+getAttendanceTimestamp(record) {
+  if (!record) {
+    return null;
+  }
+
+  // Riwayat historis tidak boleh menggunakan
+  // created_at sebagai tanggal kehadiran.
+  if (
+    record.history_type === "pertemuan" ||
+    record.history_type === "topik"
+  ) {
+    return (
+      record.attended_at ||
+      record.meeting_date ||
+      null
+    );
+  }
+
+  // Presensi QR dan Manual menggunakan
+  // waktu kehadiran yang tercatat.
+  return (
+    record.attended_at ||
+    record.created_at ||
+    null
+  );
+},
+
 
     normalizeRole(role) {
       return String(
