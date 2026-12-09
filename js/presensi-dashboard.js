@@ -1,8 +1,9 @@
 
 /* =========================================================
    TARBIYAH — PRESENSI DASHBOARD
-   Version : 1.2.0
-   Purpose : Statistik, riwayat presensi, dan jadwal kegiatan
+   Version : 1.2.1
+   Purpose : Statistik, riwayat presensi, jadwal kegiatan,
+             koreksi dan pembatalan presensi.
 
    DATABASE:
    - members
@@ -15,33 +16,29 @@
    - historical_topic_attendance
 
    ROLE:
-   - super_admin : seluruh riwayat
-   - admin       : seluruh riwayat
-   - mentor      : riwayat anggota binaan aktif
+   - super_admin : seluruh riwayat dan pengelolaan
+   - admin       : seluruh riwayat dan pengelolaan
+   - mentor      : anggota binaan aktif
    - anggota     : riwayat milik sendiri
 
-   RIWAYAT:
-   - Presensi QR
-   - Presensi Manual
-   - Presensi Pertemuan Historis
-   - Presensi Topik Historis
-
    SAFETY:
-   - Tidak melakukan INSERT
-   - Tidak melakukan UPDATE
-   - Tidak melakukan DELETE
-   - Tidak mengubah struktur database
+   - Tidak menghapus data secara fisik.
+   - Tidak melakukan INSERT/UPDATE langsung.
+   - Koreksi dan pembatalan melalui API/RPC resmi.
+   - Tidak mengubah struktur database.
    ========================================================= */
 
 (function () {
   "use strict";
 
   const Dashboard = {
-
+    version: "1.2.1",
     isLoading: false,
     lastUpdated: null,
     lastAttendanceHistory: [],
     eventsBound: false,
+    currentScope: null,
+    currentRoles: [],
 
     // -----------------------------------------------------
     // 1. SUPABASE CLIENT DAN API
@@ -118,6 +115,29 @@
       }).format(date);
     },
 
+    formatDateTimeLocal(value) {
+      const date = value ? new Date(value) : new Date();
+
+      if (Number.isNaN(date.getTime())) {
+        return "";
+      }
+
+      const pad = number =>
+        String(number).padStart(2, "0");
+
+      return (
+        date.getFullYear() +
+        "-" +
+        pad(date.getMonth() + 1) +
+        "-" +
+        pad(date.getDate()) +
+        "T" +
+        pad(date.getHours()) +
+        ":" +
+        pad(date.getMinutes())
+      );
+    },
+
     chunkArray(array, size) {
       const result = [];
 
@@ -144,6 +164,41 @@
         record.meeting_date ||
         record.created_at ||
         null
+      );
+    },
+
+    normalizeRole(role) {
+      return String(
+        typeof role === "string"
+          ? role
+          : role?.role || role?.name || ""
+      ).toLowerCase();
+    },
+
+    hasManagementRole() {
+      return (
+        this.currentRoles.includes("super_admin") ||
+        this.currentRoles.includes("admin")
+      );
+    },
+
+    canManageAttendance() {
+      return (
+        this.hasManagementRole() ||
+        this.currentRoles.includes("mentor")
+      );
+    },
+
+    isLatestAttendance(record) {
+      return (
+        record &&
+        record.history_type === "terbaru" &&
+        record.id &&
+        record.agenda_id &&
+        record.member_id &&
+        ["qr", "manual"].includes(
+          String(record.attendance_method || "").toLowerCase()
+        )
       );
     },
 
@@ -380,10 +435,7 @@
     async getAttendanceScope() {
       const api = this.getAPI();
 
-      const [
-        user,
-        roles
-      ] = await Promise.all([
+      const [user, roles] = await Promise.all([
         api.getCurrentUser(),
         api.getCurrentRoles()
       ]);
@@ -394,31 +446,24 @@
         );
       }
 
-      const normalizedRoles = Array.isArray(roles)
-        ? roles.map(role =>
-            String(
-              typeof role === "string"
-                ? role
-                : role?.role || role?.name || ""
-            ).toLowerCase()
-          )
+      this.currentRoles = Array.isArray(roles)
+        ? roles.map(role => this.normalizeRole(role))
         : [];
 
       // Admin dan Super Admin dapat melihat semua.
-      if (
-        normalizedRoles.includes("super_admin") ||
-        normalizedRoles.includes("admin")
-      ) {
-        return {
+      if (this.hasManagementRole()) {
+        this.currentScope = {
           type: "all",
           memberIds: null
         };
+
+        return this.currentScope;
       }
 
       const client = this.getClient();
 
       // Mentor hanya melihat anggota binaan aktif.
-      if (normalizedRoles.includes("mentor")) {
+      if (this.currentRoles.includes("mentor")) {
         const { data, error } = await client
           .from("mentor_assignments")
           .select("member_id")
@@ -435,10 +480,12 @@
           )
         ];
 
-        return {
+        this.currentScope = {
           type: "mentor",
           memberIds
         };
+
+        return this.currentScope;
       }
 
       // Anggota hanya melihat data miliknya sendiri.
@@ -451,17 +498,12 @@
 
       if (memberError) throw memberError;
 
-      if (!member) {
-        return {
-          type: "member",
-          memberIds: []
-        };
-      }
-
-      return {
+      this.currentScope = {
         type: "member",
-        memberIds: [member.id]
+        memberIds: member ? [member.id] : []
       };
+
+      return this.currentScope;
     },
 
     // -----------------------------------------------------
@@ -570,10 +612,7 @@
         if (error) throw error;
 
         (data || []).forEach(meeting => {
-          meetingMap.set(
-            meeting.id,
-            meeting
-          );
+          meetingMap.set(meeting.id, meeting);
         });
       }
 
@@ -613,10 +652,7 @@
         if (error) throw error;
 
         (data || []).forEach(topic => {
-          topicMap.set(
-            topic.id,
-            topic
-          );
+          topicMap.set(topic.id, topic);
         });
       }
 
@@ -628,8 +664,6 @@
     // -----------------------------------------------------
 
     async getAttendanceRows(memberIds) {
-      const client = this.getClient();
-
       // A. Presensi terbaru: QR dan Manual.
       const latestRows = await this.fetchAttendanceTable(
         "kajian_attendance",
@@ -680,7 +714,6 @@
         memberIds
       );
 
-      // Ambil seluruh ID pertemuan yang diperlukan.
       const meetingIds = [
         ...new Set(
           meetingRows
@@ -689,7 +722,6 @@
         )
       ];
 
-      // Ambil seluruh ID topik yang diperlukan.
       const topicIds = [
         ...new Set(
           topicRows
@@ -698,16 +730,11 @@
         )
       ];
 
-      // Baca detail pertemuan dan topik.
-      const [
-        meetingMap,
-        topicMap
-      ] = await Promise.all([
+      const [meetingMap, topicMap] = await Promise.all([
         this.getHistoricalMeetings(meetingIds),
         this.getHistoricalTopics(topicIds)
       ]);
 
-      // Pertemuan induk juga diperlukan oleh data topik.
       const topicMeetingIds = [
         ...new Set(
           [...topicMap.values()]
@@ -731,47 +758,27 @@
         });
       }
 
-      // ---------------------------------------------------
       // Normalisasi presensi pertemuan.
-      // ---------------------------------------------------
-
       const normalizedMeetings = meetingRows.map(row => {
-        const meeting = meetingMap.get(
-          row.meeting_id
-        );
+        const meeting = meetingMap.get(row.meeting_id);
 
         return {
           ...row,
-
-          // ID unik untuk membedakan sumber data.
           id: "historical-meeting-" + row.id,
-
           original_id: row.id,
-
           history_type: "pertemuan",
-
           attendance_method: "historis",
-
           attended_at:
-            meeting?.meeting_date ||
-            row.created_at,
-
+            meeting?.meeting_date || row.created_at,
           meeting_date:
             meeting?.meeting_date || null,
-
           agenda: meeting
             ? {
                 id: meeting.id,
-
                 title:
                   meeting.title ||
-                  (
-                    "Pertemuan " +
-                    meeting.meeting_number
-                  ),
-
+                  ("Pertemuan " + meeting.meeting_number),
                 starts_at: meeting.meeting_date,
-
                 location_name:
                   meeting.location_name || null
               }
@@ -784,14 +791,9 @@
         };
       });
 
-      // ---------------------------------------------------
       // Normalisasi presensi topik.
-      // ---------------------------------------------------
-
       const normalizedTopics = topicRows.map(row => {
-        const topic = topicMap.get(
-          row.topic_id
-        );
+        const topic = topicMap.get(row.topic_id);
 
         const meeting = topic
           ? meetingMap.get(topic.meeting_id)
@@ -799,50 +801,29 @@
 
         return {
           ...row,
-
           id: "historical-topic-" + row.id,
-
           original_id: row.id,
-
           history_type: "topik",
-
           attendance_method: "historis",
-
           attended_at:
-            meeting?.meeting_date ||
-            row.created_at,
-
+            meeting?.meeting_date || row.created_at,
           meeting_date:
             meeting?.meeting_date || null,
-
           agenda: {
             id: topic?.id || row.topic_id,
-
-            title:
-              topic?.title ||
-              "Topik historis",
-
-            starts_at:
-              meeting?.meeting_date || null,
-
+            title: topic?.title || "Topik historis",
+            starts_at: meeting?.meeting_date || null,
             location_name:
               meeting?.location_name || null
           }
         };
       });
 
-      // ---------------------------------------------------
       // Normalisasi presensi terbaru.
-      // ---------------------------------------------------
-
       const normalizedLatest = latestRows.map(row => ({
         ...row,
         history_type: "terbaru"
       }));
-
-      // ---------------------------------------------------
-      // Gabungkan ketiga sumber.
-      // ---------------------------------------------------
 
       const results = [
         ...normalizedLatest,
@@ -850,7 +831,6 @@
         ...normalizedTopics
       ];
 
-      // Urutkan berdasarkan waktu terbaru.
       results.sort((a, b) => {
         const dateA = new Date(
           this.getAttendanceTimestamp(a) || 0
@@ -877,8 +857,6 @@
 
       const client = this.getClient();
 
-      // Hanya agenda terbaru yang perlu dibaca dari
-      // tabel kajian_agenda.
       const agendaIds = [
         ...new Set(
           records
@@ -892,10 +870,7 @@
 
       const agendaMap = new Map();
 
-      const groups = this.chunkArray(
-        agendaIds,
-        200
-      );
+      const groups = this.chunkArray(agendaIds, 200);
 
       for (const group of groups) {
         const { data, error } = await client
@@ -912,10 +887,7 @@
         if (error) throw error;
 
         (data || []).forEach(agenda => {
-          agendaMap.set(
-            agenda.id,
-            agenda
-          );
+          agendaMap.set(agenda.id, agenda);
         });
       }
 
@@ -926,10 +898,7 @@
 
         return {
           ...record,
-
-          agenda:
-            agendaMap.get(record.agenda_id) ||
-            null
+          agenda: agendaMap.get(record.agenda_id) || null
         };
       });
     },
@@ -941,7 +910,6 @@
     async loadAttendanceHistory() {
       const scope = await this.getAttendanceScope();
 
-      // Anggota atau Mentor tanpa anggota dalam cakupan.
       if (
         scope.type !== "all" &&
         (
@@ -950,16 +918,13 @@
         )
       ) {
         this.lastAttendanceHistory = [];
-
         return [];
       }
 
-      // Mengambil semua sumber presensi sesuai cakupan.
       const records = await this.getAttendanceRows(
         scope.memberIds
       );
 
-      // Melengkapi agenda terbaru.
       const enrichedRecords =
         await this.enrichAttendanceRows(records);
 
@@ -981,15 +946,16 @@
         .replace(/[_-]+/g, " ")
         .trim();
 
-  const statusLabels = {
-  hadir: "Hadir",
-  izin: "Izin",
-  sakit: "Sakit",
-  alfa: "Alfa",
-  alpha: "Alfa",
-  "tidak hadir": "Tidak Hadir",
-  terlambat: "Terlambat"
-  };
+      const statusLabels = {
+        hadir: "Hadir",
+        izin: "Izin",
+        sakit: "Sakit",
+        alfa: "Alfa",
+        alpha: "Alfa",
+        "tidak hadir": "Tidak Hadir",
+        terlambat: "Terlambat",
+        dibatalkan: "Dibatalkan"
+      };
 
       const label =
         statusLabels[normalizedStatus] ||
@@ -1021,7 +987,161 @@
     },
 
     // -----------------------------------------------------
-    // 18. RENDER RIWAYAT KEHADIRAN
+    // 18. AKSI KOREKSI PRESENSI
+    // -----------------------------------------------------
+
+    async correctAttendance(record) {
+      const api = this.getAPI();
+
+      if (typeof api.correctMemberAttendance !== "function") {
+        throw new Error(
+          "Fungsi koreksi presensi tidak tersedia pada API."
+        );
+      }
+
+      if (!this.isLatestAttendance(record)) {
+        throw new Error(
+          "Data ini bukan presensi QR/Manual yang dapat dikoreksi."
+        );
+      }
+
+      const currentDate = this.formatDateTimeLocal(
+        record.attended_at
+      );
+
+      const newDate = window.prompt(
+        "Masukkan tanggal dan waktu presensi baru.\n" +
+        "Format: YYYY-MM-DDTHH:mm\n" +
+        "Waktu mengikuti perangkat yang digunakan.",
+        currentDate
+      );
+
+      if (newDate === null) return;
+
+      const parsedDate = new Date(newDate);
+
+      if (
+        !newDate.trim() ||
+        Number.isNaN(parsedDate.getTime())
+      ) {
+        throw new Error(
+          "Tanggal atau waktu koreksi tidak valid."
+        );
+      }
+
+      const reason = window.prompt(
+        "Masukkan alasan koreksi presensi:"
+      );
+
+      if (reason === null) return;
+
+      if (!reason.trim()) {
+        throw new Error(
+          "Alasan koreksi wajib diisi."
+        );
+      }
+
+      if (reason.trim().length > 1000) {
+        throw new Error(
+          "Alasan koreksi maksimal 1000 karakter."
+        );
+      }
+
+      const confirmed = window.confirm(
+        "Yakin ingin mengoreksi waktu presensi ini?\n\n" +
+        "Waktu lama: " + this.formatDate(record.attended_at) +
+        "\nWaktu baru: " + this.formatDate(parsedDate.toISOString())
+      );
+
+      if (!confirmed) return;
+
+      const result = await api.correctMemberAttendance({
+        agenda_id: record.agenda_id,
+        member_id: record.member_id,
+        new_attended_at: parsedDate.toISOString(),
+        reason: reason.trim()
+      });
+
+      console.info(
+        "[TARBIYAH PRESENSI] Koreksi presensi berhasil diproses.",
+        result
+      );
+
+      window.alert(
+        "Permintaan koreksi presensi berhasil diproses."
+      );
+
+      await this.refresh();
+
+      return result;
+    },
+
+    // -----------------------------------------------------
+    // 19. AKSI PEMBATALAN PRESENSI
+    // -----------------------------------------------------
+
+    async cancelAttendance(record) {
+      const api = this.getAPI();
+
+      if (typeof api.cancelMemberAttendance !== "function") {
+        throw new Error(
+          "Fungsi pembatalan presensi tidak tersedia pada API."
+        );
+      }
+
+      if (!this.isLatestAttendance(record)) {
+        throw new Error(
+          "Data ini bukan presensi QR/Manual yang dapat dibatalkan."
+        );
+      }
+
+      const reason = window.prompt(
+        "Masukkan alasan pembatalan presensi:"
+      );
+
+      if (reason === null) return;
+
+      if (!reason.trim()) {
+        throw new Error(
+          "Alasan pembatalan wajib diisi."
+        );
+      }
+
+      if (reason.trim().length > 1000) {
+        throw new Error(
+          "Alasan pembatalan maksimal 1000 karakter."
+        );
+      }
+
+      const confirmed = window.confirm(
+        "Yakin ingin membatalkan catatan presensi ini?\n\n" +
+        "Data tidak dihapus secara fisik. Pembatalan akan diproses " +
+        "melalui mekanisme audit backend."
+      );
+
+      if (!confirmed) return;
+
+      const result = await api.cancelMemberAttendance({
+        attendance_id: record.id,
+        reason: reason.trim()
+      });
+
+      console.info(
+        "[TARBIYAH PRESENSI] Pembatalan presensi berhasil diproses.",
+        result
+      );
+
+      window.alert(
+        "Permintaan pembatalan presensi berhasil diproses."
+      );
+
+      await this.refresh();
+
+      return result;
+    },
+
+    // -----------------------------------------------------
+    // 20. RENDER RIWAYAT KEHADIRAN
     // -----------------------------------------------------
 
     renderAttendanceHistory(records) {
@@ -1051,14 +1171,11 @@
         const empty = document.createElement("div");
 
         empty.className = "attendance-empty";
-
         empty.textContent =
           "Belum ada catatan presensi yang dapat ditampilkan.";
 
         td.appendChild(empty);
-
         tr.appendChild(td);
-
         tbody.appendChild(tr);
 
         return;
@@ -1084,8 +1201,60 @@
         // Kolom status.
         const statusCell = document.createElement("td");
 
-        statusCell.textContent =
+        const statusLabel = document.createElement("div");
+
+        statusLabel.textContent =
           this.getAttendanceStatusLabel(record);
+
+        statusCell.appendChild(statusLabel);
+
+        // Tombol pengelolaan hanya untuk presensi terbaru.
+        // Hak akses final tetap diverifikasi oleh backend.
+        if (
+          this.canManageAttendance() &&
+          this.isLatestAttendance(record)
+        ) {
+          const actionContainer =
+            document.createElement("div");
+
+          actionContainer.className =
+            "attendance-history-actions";
+
+          const correctButton =
+            document.createElement("button");
+
+          correctButton.type = "button";
+          correctButton.textContent = "Koreksi";
+          correctButton.className =
+            "attendance-correct-btn";
+
+          correctButton.dataset.attendanceAction =
+            "correct";
+
+          correctButton.dataset.attendanceId =
+            String(record.id);
+
+          const cancelButton =
+            document.createElement("button");
+
+          cancelButton.type = "button";
+          cancelButton.textContent = "Batalkan";
+          cancelButton.className =
+            "attendance-cancel-btn";
+
+          cancelButton.dataset.attendanceAction =
+            "cancel";
+
+          cancelButton.dataset.attendanceId =
+            String(record.id);
+
+          actionContainer.append(
+            correctButton,
+            cancelButton
+          );
+
+          statusCell.appendChild(actionContainer);
+        }
 
         tr.append(
           dateCell,
@@ -1098,7 +1267,7 @@
     },
 
     // -----------------------------------------------------
-    // 19. FILTER DAN PENCARIAN RIWAYAT
+    // 21. FILTER DAN PENCARIAN RIWAYAT
     // -----------------------------------------------------
 
     filterAttendanceHistory() {
@@ -1114,7 +1283,7 @@
         ? searchInput.value.trim().toLowerCase()
         : "";
 
-      const methodFilter = filterInput
+      const statusFilter = filterInput
         ? filterInput.value.trim().toLowerCase()
         : "";
 
@@ -1123,7 +1292,7 @@
       ];
 
       // Pencarian berdasarkan judul, tanggal,
-      // metode, tipe riwayat, dan catatan.
+      // metode, tipe riwayat, catatan, dan status.
       if (keyword) {
         records = records.filter(record => {
           const title =
@@ -1140,27 +1309,34 @@
             record.history_type || "";
 
           const note =
-            record.attendance_note || "";
+            record.attendance_note ||
+            record.manual_reason ||
+            "";
 
           const status =
             record.attendance_status || "";
 
-          return (
-            title.toLowerCase().includes(keyword) ||
-            date.toLowerCase().includes(keyword) ||
-            method.toLowerCase().includes(keyword) ||
-            type.toLowerCase().includes(keyword) ||
-            note.toLowerCase().includes(keyword) ||
-            status.toLowerCase().includes(keyword)
-          );
+          const searchable = [
+            title,
+            date,
+            method,
+            type,
+            note,
+            status,
+            record.member?.full_name || "",
+            record.member?.username || "",
+            record.member?.member_number || ""
+          ].join(" ").toLowerCase();
+
+          return searchable.includes(keyword);
         });
       }
 
-      // Filter metode dan jenis presensi.
+      // Filter historis.
       if (
-        methodFilter &&
-        methodFilter !== "all" &&
-        methodFilter !== "semua"
+        statusFilter &&
+        statusFilter !== "all" &&
+        statusFilter !== "semua"
       ) {
         records = records.filter(record => {
           const method = String(
@@ -1171,22 +1347,69 @@
             record.history_type || ""
           ).toLowerCase();
 
-          if (methodFilter === "historis") {
+          const status = String(
+            record.attendance_status || ""
+          )
+            .toLowerCase()
+            .replace(/[_-]+/g, " ")
+            .trim();
+
+          if (statusFilter === "historis") {
             return (
               type === "pertemuan" ||
               type === "topik"
             );
           }
 
-          if (methodFilter === "pertemuan") {
+          if (statusFilter === "pertemuan") {
             return type === "pertemuan";
           }
 
-          if (methodFilter === "topik") {
+          if (statusFilter === "topik") {
             return type === "topik";
           }
 
-          return method === methodFilter;
+          // Filter status kehadiran.
+          const normalizedFilter = statusFilter
+            .replace(/[_-]+/g, " ")
+            .trim();
+
+          const statusAliases = {
+            alpha: "alfa",
+            "tidak hadir": "tidak hadir"
+          };
+
+          const targetStatus =
+            statusAliases[normalizedFilter] ||
+            normalizedFilter;
+
+          const actualStatus =
+            statusAliases[status] || status;
+
+          if (
+            [
+              "hadir",
+              "izin",
+              "sakit",
+              "alfa",
+              "alpha",
+              "tidak hadir",
+              "terlambat",
+              "dibatalkan"
+            ].includes(normalizedFilter)
+          ) {
+            return actualStatus === targetStatus;
+          }
+
+          // Filter metode presensi.
+          if (
+            normalizedFilter === "qr" ||
+            normalizedFilter === "manual"
+          ) {
+            return method === normalizedFilter;
+          }
+
+          return method === normalizedFilter;
         });
       }
 
@@ -1194,7 +1417,7 @@
     },
 
     // -----------------------------------------------------
-    // 20. EVENT FILTER RIWAYAT
+    // 22. EVENT FILTER DAN AKSI RIWAYAT
     // -----------------------------------------------------
 
     bindHistoryEvents() {
@@ -1208,6 +1431,10 @@
 
       const filterInput = this.getElement(
         "[data-attendance-history-filter]"
+      );
+
+      const tbody = this.getElement(
+        "[data-attendance-history]"
       );
 
       if (searchInput) {
@@ -1224,11 +1451,68 @@
         );
       }
 
+      // Delegasi event tombol koreksi dan pembatalan.
+      if (tbody) {
+        tbody.addEventListener("click", async event => {
+          const button = event.target.closest(
+            "[data-attendance-action]"
+          );
+
+          if (!button || !tbody.contains(button)) {
+            return;
+          }
+
+          const action = button.dataset.attendanceAction;
+          const attendanceId =
+            button.dataset.attendanceId;
+
+          const record = this.lastAttendanceHistory.find(
+            item => String(item.id) === String(attendanceId)
+          );
+
+          if (!record) {
+            window.alert(
+              "Data presensi tidak ditemukan. Silakan muat ulang."
+            );
+            return;
+          }
+
+          if (!this.canManageAttendance()) {
+            window.alert(
+              "Kamu tidak memiliki akses untuk mengelola presensi."
+            );
+            return;
+          }
+
+          button.disabled = true;
+
+          try {
+            if (action === "correct") {
+              await this.correctAttendance(record);
+            } else if (action === "cancel") {
+              await this.cancelAttendance(record);
+            }
+          } catch (error) {
+            console.error(
+              "[TARBIYAH PRESENSI] Aksi riwayat gagal:",
+              error
+            );
+
+            window.alert(
+              error?.message ||
+              "Aksi presensi gagal diproses."
+            );
+          } finally {
+            button.disabled = false;
+          }
+        });
+      }
+
       this.eventsBound = true;
     },
 
     // -----------------------------------------------------
-    // 21. AGENDA BERLANGSUNG DAN KEGIATAN MENDATANG
+    // 23. AGENDA BERLANGSUNG DAN KEGIATAN MENDATANG
     // -----------------------------------------------------
 
     async getUpcomingAgendas() {
@@ -1261,7 +1545,7 @@
     },
 
     // -----------------------------------------------------
-    // 22. RENDER JADWAL KEGIATAN
+    // 24. RENDER JADWAL KEGIATAN
     // -----------------------------------------------------
 
     renderAgendas(agendas) {
@@ -1332,7 +1616,7 @@
     },
 
     // -----------------------------------------------------
-    // 23. REFRESH DASHBOARD
+    // 25. REFRESH DASHBOARD
     // -----------------------------------------------------
 
     async refresh() {
@@ -1359,8 +1643,6 @@
           ? history
           : [];
 
-        // Statistik menggunakan seluruh sumber
-        // riwayat yang berhasil dibaca.
         const now = new Date();
 
         const monthly = attendanceRecords.filter(record => {
@@ -1409,6 +1691,7 @@
         console.info(
           "[TARBIYAH PRESENSI] Dashboard berhasil diperbarui.",
           {
+            version: this.version,
             total,
             monthly,
             rate,
@@ -1435,15 +1718,10 @@
 
         return {
           success: true,
-
           total,
-
           monthly,
-
           rate,
-
           agendas,
-
           history: attendanceRecords
         };
 
@@ -1476,7 +1754,6 @@
           tbody.replaceChildren();
 
           const tr = document.createElement("tr");
-
           const td = document.createElement("td");
 
           td.colSpan = 3;
@@ -1485,7 +1762,6 @@
             "Riwayat presensi gagal dimuat. Periksa koneksi dan izin akses.";
 
           tr.appendChild(td);
-
           tbody.appendChild(tr);
         }
 
@@ -1500,7 +1776,7 @@
     },
 
     // -----------------------------------------------------
-    // 24. INITIALIZE
+    // 26. INITIALIZE
     // -----------------------------------------------------
 
     initialize() {
@@ -1508,7 +1784,6 @@
 
       this.refresh();
 
-      // Perbarui saat halaman kembali dibuka.
       document.addEventListener(
         "visibilitychange",
         () => {
@@ -1518,21 +1793,21 @@
         }
       );
 
-      // Perbarui setelah presensi berhasil dicatat
-      // atau setelah koreksi presensi dilakukan.
       window.addEventListener(
         "tarbiyah:attendance-updated",
         () => this.refresh()
       );
 
       console.info(
-        "[TARBIYAH PRESENSI] Dashboard v1.2.0 initialized."
+        "[TARBIYAH PRESENSI] Dashboard v" +
+        this.version +
+        " initialized."
       );
     }
   };
 
   // -------------------------------------------------------
-  // 25. PUBLIC OBJECT
+  // 27. PUBLIC OBJECT
   // -------------------------------------------------------
 
   window.TARBIYAH_PRESENSI_DASHBOARD = Dashboard;
