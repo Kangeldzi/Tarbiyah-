@@ -535,7 +535,7 @@
 
   
   /* ==========================================================
-     6B. PEMBATALAN PRESENSI QR / MANUAL
+     6C. PEMBATALAN PRESENSI QR / MANUAL
   ========================================================== */
 
   async function cancelMemberAttendance(payload) {
