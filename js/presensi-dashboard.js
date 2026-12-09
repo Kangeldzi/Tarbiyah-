@@ -981,15 +981,15 @@
         .replace(/[_-]+/g, " ")
         .trim();
 
-      const statusLabels = {
-        hadir: "Hadir",
-        izin: "Izin",
-        sakit: "Sakit",
-        alfa: "Alfa",
-        alpha: "Alfa",
-        tidak hadir: "Tidak Hadir",
-        terlambat: "Terlambat"
-      };
+  const statusLabels = {
+  hadir: "Hadir",
+  izin: "Izin",
+  sakit: "Sakit",
+  alfa: "Alfa",
+  alpha: "Alfa",
+  "tidak hadir": "Tidak Hadir",
+  terlambat: "Terlambat"
+  };
 
       const label =
         statusLabels[normalizedStatus] ||
