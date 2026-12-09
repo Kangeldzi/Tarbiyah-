@@ -768,8 +768,8 @@
           original_id: row.id,
           history_type: "pertemuan",
           attendance_method: "historis",
-          attended_at:
-            meeting?.meeting_date || row.created_at,
+          attended_at: 
+             meeting?.meeting_date || null,
           meeting_date:
             meeting?.meeting_date || null,
           agenda: meeting
@@ -805,8 +805,7 @@
           original_id: row.id,
           history_type: "topik",
           attendance_method: "historis",
-          attended_at:
-            meeting?.meeting_date || row.created_at,
+          attended_at: meeting?.meeting_date || null,
           meeting_date:
             meeting?.meeting_date || null,
           agenda: {
