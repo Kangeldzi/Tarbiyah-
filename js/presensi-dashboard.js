@@ -2276,11 +2276,15 @@ if (
       
 const dashboard = this;
 
-const modal = dashboard.getElement(
+// Event modal.
+// Gunakan objek Dashboard secara langsung agar
+// pemanggilan method tidak bergantung pada konteks event.
+
+const modal = Dashboard.getElement(
   "[data-attendance-modal]"
 );
 
-const modalForm = dashboard.getElement(
+const modalForm = Dashboard.getElement(
   "[data-attendance-modal-form]"
 );
 
@@ -2294,7 +2298,7 @@ if (modal) {
       event.target === modal ||
       closeButton
     ) {
-      dashboard.closeAttendanceModal();
+      Dashboard.closeAttendanceModal();
     }
   });
 }
@@ -2302,7 +2306,7 @@ if (modal) {
 if (modalForm) {
   modalForm.addEventListener(
     "submit",
-    event => dashboard.submitAttendanceModal(event)
+    event => Dashboard.submitAttendanceModal(event)
   );
 }
 
@@ -2312,7 +2316,7 @@ document.addEventListener("keydown", event => {
     modal &&
     !modal.hidden
   ) {
-    dashboard.closeAttendanceModal();
+    Dashboard.closeAttendanceModal();
   }
 });
 
