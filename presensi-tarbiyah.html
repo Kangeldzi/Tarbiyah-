@@ -529,6 +529,175 @@
   }
 }
 
+/* =========================================
+   MODAL RIWAYAT DAN KOREKSI PRESENSI
+========================================= */
+[data-attendance-modal] {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  overflow-y: auto;
+  background: rgba(0, 0, 0, .72);
+  backdrop-filter: blur(5px);
+}
+
+[data-attendance-modal][hidden] {
+  display: none !important;
+}
+
+.attendance-modal__dialog {
+  width: 100%;
+  max-width: 520px;
+  max-height: 90vh;
+  overflow-y: auto;
+  padding: 22px;
+  border: 1px solid var(--border-color);
+  border-radius: 18px;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, .3);
+}
+
+.attendance-modal__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.attendance-modal__header h3 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.attendance-modal__close {
+  width: 38px;
+  height: 38px;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-size: 20px;
+  cursor: pointer;
+}
+
+.attendance-modal__content {
+  display: grid;
+  gap: 12px;
+}
+
+.attendance-modal__field {
+  padding: 11px 12px;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  background: var(--bg-primary);
+}
+
+.attendance-modal__field label {
+  display: block;
+  margin-bottom: 5px;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.attendance-modal__field div {
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+
+.attendance-modal__form-group {
+  display: grid;
+  gap: 8px;
+  margin-top: 15px;
+}
+
+.attendance-modal__form-group label {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.attendance-modal__form-group input,
+.attendance-modal__form-group textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 12px;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font: inherit;
+}
+
+.attendance-modal__notice {
+  margin-top: 14px;
+  padding: 12px;
+  border: 1px solid rgba(16, 185, 129, .25);
+  border-radius: 10px;
+  background: rgba(16, 185, 129, .08);
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.attendance-modal__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.attendance-modal__button {
+  min-height: 42px;
+  padding: 10px 15px;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.attendance-modal__button--primary {
+  border-color: transparent;
+  background: #059669;
+  color: #fff;
+}
+
+.attendance-modal__button--danger {
+  border-color: transparent;
+  background: #dc2626;
+  color: #fff;
+}
+
+.attendance-modal__button:disabled {
+  opacity: .55;
+  cursor: not-allowed;
+}
+
+@media(max-width: 480px) {
+  .attendance-modal__dialog {
+    padding: 17px;
+  }
+
+  .attendance-modal__actions {
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+
+  .attendance-modal__button {
+    width: 100%;
+  }
+}
+
 </style>
 </head>
 
@@ -802,6 +971,100 @@
   </section>
 </div>
 
+      <!-- =========================================
+     MODAL DETAIL DAN KOREKSI RIWAYAT PRESENSI
+========================================= -->
+<div
+  data-attendance-modal
+  hidden
+  role="dialog"
+  aria-modal="true"
+  aria-labelledby="attendance-modal-title"
+>
+  <div class="attendance-modal__dialog">
+    <div class="attendance-modal__header">
+      <h3 id="attendance-modal-title">
+        Detail Riwayat Kehadiran
+      </h3>
+
+      <button
+        type="button"
+        class="attendance-modal__close"
+        data-modal-close
+        aria-label="Tutup"
+      >
+        ×
+      </button>
+    </div>
+
+    <form data-attendance-modal-form>
+      <div
+        class="attendance-modal__content"
+        data-attendance-modal-content
+      ></div>
+
+      <div
+        class="attendance-modal__form-group"
+        data-modal-datetime-wrap
+        hidden
+      >
+        <label for="attendance-modal-datetime">
+          Tanggal dan Waktu Kehadiran
+        </label>
+
+        <input
+          type="datetime-local"
+          id="attendance-modal-datetime"
+          required
+        >
+      </div>
+
+      <div
+        class="attendance-modal__form-group"
+        data-modal-reason-wrap
+        hidden
+      >
+        <label for="attendance-modal-reason">
+          Alasan Koreksi / Pembatalan
+        </label>
+
+        <textarea
+          id="attendance-modal-reason"
+          rows="3"
+          maxlength="1000"
+          placeholder="Masukkan alasan..."
+          required
+        ></textarea>
+      </div>
+
+      <div
+        class="attendance-modal__notice"
+        data-attendance-modal-notice
+        hidden
+      ></div>
+
+      <div class="attendance-modal__actions">
+        <button
+          type="button"
+          class="attendance-modal__button"
+          data-modal-close
+        >
+          Tutup
+        </button>
+
+        <button
+          type="submit"
+          class="attendance-modal__button attendance-modal__button--primary"
+          data-modal-submit
+          hidden
+        >
+          Simpan Koreksi
+        </button>
+      </div>
+    </form>
+  </div>
+</div>
+      
       <!-- FOOTER -->
       <footer class="app-footer" style="padding: 24px 0 12px; margin-top: 30px; border-top: 1px solid var(--border-color); color: var(--text-secondary); text-align: center; font-size: .78rem;">
         <p>© <span data-current-year></span> TARBIYAH — Pembelajaran Muslim</p>
