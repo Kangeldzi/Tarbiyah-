@@ -1,9 +1,8 @@
-
 /* =========================================================
    TARBIYAH — PRESENSI DASHBOARD
-   Version : 1.2.1
+   Version : 1.2.2
    Purpose : Statistik, riwayat presensi, jadwal kegiatan,
-             koreksi dan pembatalan presensi.
+             koreksi, pembatalan, dan pengelolaan arsip.
 
    DATABASE:
    - members
@@ -21,24 +20,31 @@
    - mentor      : anggota binaan aktif
    - anggota     : riwayat milik sendiri
 
+   ARCHIVE:
+   - active      : arsip aktif
+   - suspended   : arsip ditangguhkan
+   - deleted     : soft delete
+
    SAFETY:
    - Tidak menghapus data secara fisik.
    - Tidak melakukan INSERT/UPDATE langsung.
    - Koreksi dan pembatalan melalui API/RPC resmi.
-   - Tidak mengubah struktur database.
+   - Pengelolaan arsip melalui RPC resmi.
    ========================================================= */
 
 (function () {
   "use strict";
 
   const Dashboard = {
-    version: "1.2.1",
+    version: "1.2.2",
     isLoading: false,
     lastUpdated: null,
     lastAttendanceHistory: [],
     eventsBound: false,
     currentScope: null,
     currentRoles: [],
+    activeModalRecord: null,
+    activeModalMode: null,
 
     // -----------------------------------------------------
     // 1. SUPABASE CLIENT DAN API
@@ -157,7 +163,7 @@
         )
       ];
     },
-     
+
     getAttendanceTimestamp(record) {
       if (!record) return null;
 
@@ -182,7 +188,7 @@
         null
       );
     },
-     
+
     normalizeRole(role) {
       return String(
         typeof role === "string"
@@ -214,6 +220,16 @@
         record.member_id &&
         ["qr", "manual"].includes(
           String(record.attendance_method || "").toLowerCase()
+        )
+      );
+    },
+
+    isHistoricalAttendance(record) {
+      return (
+        record &&
+        (
+          record.history_type === "pertemuan" ||
+          record.history_type === "topik"
         )
       );
     },
@@ -789,14 +805,16 @@
           history_type: "pertemuan",
           attendance_method: "historis",
           archive_table: "historical_meeting_attendance",
+
           archive_state:
-         row.archive_state !== "active"
-         ? row.archive_state
-         : (meeting?.archive_state || "active"),
-          attended_at: 
-             meeting?.meeting_date || null,
-          meeting_date:
-            meeting?.meeting_date || null,
+            row.archive_state &&
+            row.archive_state !== "active"
+              ? row.archive_state
+              : (meeting?.archive_state || "active"),
+
+          attended_at: meeting?.meeting_date || null,
+          meeting_date: meeting?.meeting_date || null,
+
           agenda: meeting
             ? {
                 id: meeting.id,
@@ -824,6 +842,28 @@
           ? meetingMap.get(topic.meeting_id)
           : null;
 
+        let archiveState = "active";
+
+        // Prioritas 1: status arsip catatan presensi.
+        if (
+          row.archive_state &&
+          row.archive_state !== "active"
+        ) {
+          archiveState = row.archive_state;
+
+        // Prioritas 2: status arsip topik.
+        } else if (
+          topic?.archive_state &&
+          topic.archive_state !== "active"
+        ) {
+          archiveState = topic.archive_state;
+
+        // Prioritas 3: status arsip pertemuan induk.
+        } else {
+          archiveState =
+            meeting?.archive_state || "active";
+        }
+
         return {
           ...row,
           id: "historical-topic-" + row.id,
@@ -831,15 +871,11 @@
           history_type: "topik",
           attendance_method: "historis",
           archive_table: "historical_topic_attendance",
-          archive_state:
-           row.archive_state !== "active"
-          ? row.archive_state
-          : (topic?.archive_state !== "active"
-          ? topic?.archive_state
-          : (meeting?.archive_state || "active")),
+          archive_state: archiveState,
+
           attended_at: meeting?.meeting_date || null,
-          meeting_date:
-            meeting?.meeting_date || null,
+          meeting_date: meeting?.meeting_date || null,
+
           agenda: {
             id: topic?.id || row.topic_id,
             title: topic?.title || "Topik historis",
@@ -862,16 +898,17 @@
         ...normalizedTopics
       ];
 
-// Pengguna biasa hanya melihat arsip aktif.
-// Admin/Super Admin tetap dapat melihat arsip
-// yang ditangguhkan maupun soft-deleted untuk pemulihan.
-const visibleResults = this.hasManagementRole()
-  ? results
-  : results.filter(record =>
-      (record.archive_state || "active") === "active"
-    );
-       
-      results.sort((a, b) => {
+      // Pengguna biasa hanya melihat arsip aktif.
+      // Admin/Super Admin tetap dapat melihat semua status
+      // arsip agar dapat melakukan pemulihan.
+      const visibleResults = this.hasManagementRole()
+        ? results
+        : results.filter(record =>
+            (record.archive_state || "active") === "active"
+          );
+
+      // Urutkan berdasarkan waktu kehadiran terbaru.
+      visibleResults.sort((a, b) => {
         const dateA = new Date(
           this.getAttendanceTimestamp(a) || 0
         ).getTime();
@@ -883,7 +920,7 @@ const visibleResults = this.hasManagementRole()
         return dateB - dateA;
       });
 
-      return results;
+      return visibleResults;
     },
 
     // -----------------------------------------------------
@@ -973,383 +1010,520 @@ const visibleResults = this.hasManagementRole()
       return enrichedRecords;
     },
 
-    
-// -----------------------------------------------------
-// MODAL RIWAYAT KEHADIRAN
-// -----------------------------------------------------
+    // -----------------------------------------------------
+    // 17. MODAL RIWAYAT KEHADIRAN
+    // -----------------------------------------------------
 
-getModalElement(selector) {
-  return document.querySelector(
-    `[data-attendance-modal] ${selector}`
-  );
-},
-
-openAttendanceModal(record, mode) {
-  const modal = this.getElement(
-    "[data-attendance-modal]"
-  );
-
-  if (!modal || !record) return;
-
-  this.activeModalRecord = record;
-  this.activeModalMode = mode;
-
-  const title = this.getElement(
-    "#attendance-modal-title"
-  );
-
-  const content = this.getModalElement(
-    "[data-attendance-modal-content]"
-  );
-
-  const dateWrap = this.getModalElement(
-    "[data-modal-datetime-wrap]"
-  );
-
-  const reasonWrap = this.getModalElement(
-    "[data-modal-reason-wrap]"
-  );
-
-  const notice = this.getModalElement(
-    "[data-attendance-modal-notice]"
-  );
-
-  const submit = this.getModalElement(
-    "[data-modal-submit]"
-  );
-
-  const dateInput = this.getElement(
-    "#attendance-modal-datetime"
-  );
-
-  const reasonInput = this.getElement(
-    "#attendance-modal-reason"
-  );
-
-  const isLatest = this.isLatestAttendance(record);
-
-  const isHistorical =
-    record.history_type === "pertemuan" ||
-    record.history_type === "topik";
-
-  const isAdmin = this.hasManagementRole();
-
-  const isMentor =
-    this.currentRoles.includes("mentor") &&
-    !isAdmin;
-
-  if (title) {
-    const modalTitles = {
-    view: "Detail Riwayat Kehadiran",
-    correct: "Koreksi Waktu Presensi",
-    cancel: "Konfirmasi Pembatalan Presensi",
-    suspend: "Tangguhkan Arsip Historis",
-    restore: "Pulihkan Arsip Historis",
-    delete: "Hapus Arsip Historis"
-  };
-
-title.textContent = modalTitles[mode] || "Detail Riwayat Kehadiran";
-  }
-
-  const fields = [
-    ["Kegiatan", record.agenda?.title || "Tidak tersedia"],
-    ["Tanggal", this.formatDate(
-      this.getAttendanceTimestamp(record)
-    )],
-    ["Status", this.getAttendanceStatusLabel(record)],
-    ["Jenis Riwayat", record.history_type || "Tidak diketahui"],
-    ["Metode", record.attendance_method || "Tidak tersedia"],
-    ["Anggota", record.member?.full_name || "Tidak tersedia"]
-  ];
-
-  if (content) {
-    content.replaceChildren();
-
-    fields.forEach(([label, value]) => {
-      const item = document.createElement("div");
-      item.className = "attendance-modal__field";
-
-      const heading = document.createElement("label");
-      heading.textContent = label;
-
-      const text = document.createElement("div");
-      text.textContent = String(value);
-      text.style.lineHeight = "1.6";
-
-      item.append(heading, text);
-      content.appendChild(item);
-    });
-  }
-
-const archiveMode = [
-  "suspend",
-  "restore",
-  "delete"
-].includes(mode);
-
-if (dateWrap) {
-  dateWrap.hidden = mode !== "correct";
-}
-
-if (reasonWrap) {
-  reasonWrap.hidden = ![
-    "correct",
-    "cancel",
-    "suspend",
-    "restore",
-    "delete"
-  ].includes(mode);
-}
-
-  if (dateInput) {
-    dateInput.value = this.formatDateTimeLocal(
-      record.attended_at
-    );
-    dateInput.required = mode === "correct";
-  }
-
-  if (reasonInput) {
-    reasonInput.value = "";
-    reasonInput.required = ["correct", "cancel"].includes(mode);
-    reasonInput.placeholder =
-    mode === "cancel"
-    ? "Alasan pembatalan wajib diisi..."
-    : mode === "suspend"
-      ? "Alasan penangguhan arsip..."
-      : mode === "restore"
-        ? "Alasan pemulihan arsip..."
-        : mode === "delete"
-          ? "Alasan penghapusan arsip..."
-          : "Alasan koreksi wajib diisi...";
-  }
-
-  if (notice) {
-    notice.hidden = true;
-    notice.textContent = "";
-  }
-
-  if (submit) {
-    const canSubmit =
-      mode === "correct" &&
-      isLatest &&
-      this.canManageAttendance();
-
-    const canCancel =
-      mode === "cancel" &&
-      isLatest &&
-      this.canManageAttendance() &&
-      !record.cancelled_at;
-    const canManageArchive =
-    archiveMode &&
-    isHistorical &&
-    isAdmin;
-
-    submit.hidden = !(
-    canSubmit ||
-    canCancel ||
-    canManageArchive
-   );
-     
-    submit.hidden = !(canSubmit || canCancel);
-    submit.disabled = false;
-    submit.dataset.modalAction = mode;
-
-    if (mode === "correct") {
-      submit.textContent = "Simpan Koreksi";
-    } else if (mode === "cancel") {
-      submit.textContent = "Konfirmasi Pembatalan";
-    } else if (mode === "suspend") {
-      submit.textContent = "Tangguhkan Arsip";
-    } else if (mode === "restore") {
-      submit.textContent = "Pulihkan Arsip";
-    } else if (mode === "delete") {
-      submit.textContent = "Hapus Arsip";
-    }
-      submit.className =
-        "attendance-modal__button attendance-modal__button--danger";
-    }
-  }
-
-  if (isHistorical && notice) {
-    notice.hidden = false;
-
-    notice.textContent =
-      "Ini merupakan arsip historis. Tanggal kehadiran hanya ditampilkan jika memang tercatat. " +
-      "Pelengkapan tanggal, pengubahan status, penangguhan, dan penghapusan memerlukan API backend khusus.";
-  } else if (isMentor && notice) {
-    notice.hidden = false;
-
-    notice.textContent =
-      "Akses Mentor dibatasi pada anggota binaan aktif dan kewenangan yang diberikan backend.";
-  }
-
-  modal.hidden = false;
-  document.body.style.overflow = "hidden";
-},
-
-closeAttendanceModal() {
-  const modal = this.getElement(
-    "[data-attendance-modal]"
-  );
-
-  if (modal) modal.hidden = true;
-
-  document.body.style.overflow = "";
-
-  this.activeModalRecord = null;
-  this.activeModalMode = null;
-},
-
-async submitAttendanceModal(event) {
-  event.preventDefault();
-
-  const record = this.activeModalRecord;
-  const mode = this.activeModalMode;
-
-  if (!record || !mode) return;
-
-  const submit = this.getModalElement(
-    "[data-modal-submit]"
-  );
-
-  const dateInput = this.getElement(
-    "#attendance-modal-datetime"
-  );
-
-  const reasonInput = this.getElement(
-    "#attendance-modal-reason"
-  );
-
-  const reason = reasonInput?.value.trim() || "";
-
-  const archiveMode = [
-  "suspend",
-  "restore",
-  "delete"
-].includes(mode);
-
-if (
-  !["correct", "cancel"].includes(mode) &&
-  !archiveMode
-) {
-  return;
-}
-
-  if (!reason) {
-    window.alert("Alasan wajib diisi.");
-    reasonInput?.focus();
-    return;
-  }
-
-  if (reason.length > 1000) {
-    window.alert("Alasan maksimal 1000 karakter.");
-    return;
-  }
-
-  if (mode === "correct") {
-    const dateValue = dateInput?.value || "";
-    const parsedDate = new Date(dateValue);
-
-    if (
-      !dateValue ||
-      Number.isNaN(parsedDate.getTime())
-    ) {
-      window.alert("Tanggal dan waktu tidak valid.");
-      dateInput?.focus();
-      return;
-    }
-
-    if (!this.isLatestAttendance(record)) {
-      window.alert(
-        "Koreksi waktu saat ini hanya tersedia untuk presensi QR/Manual."
+    getModalElement(selector) {
+      return document.querySelector(
+        `[data-attendance-modal] ${selector}`
       );
-      return;
-    }
-  }
+    },
 
-  if (mode === "cancel") {
-    if (!this.isLatestAttendance(record)) {
-      window.alert(
-        "Pembatalan ini hanya tersedia untuk presensi QR/Manual."
+    openAttendanceModal(record, mode) {
+      const modal = this.getElement(
+        "[data-attendance-modal]"
       );
-      return;
-    }
 
-    if (record.cancelled_at) {
-      window.alert("Presensi ini sudah dibatalkan.");
-      return;
-    }
+      if (!modal || !record) return;
 
-    const confirmed = window.confirm(
-      "Apakah Anda yakin ingin membatalkan presensi ini?\n\n" +
-      "Data tidak dihapus secara fisik dan proses dicatat melalui audit backend."
-    );
+      this.activeModalRecord = record;
+      this.activeModalMode = mode;
 
-    if (!confirmed) return;
-  }
+      const title = this.getElement(
+        "#attendance-modal-title"
+      );
 
-  try {
-    if (submit) {
-      submit.disabled = true;
-      submit.textContent = "Memproses...";
-    }
+      const content = this.getModalElement(
+        "[data-attendance-modal-content]"
+      );
 
-    const api = this.getAPI();
+      const dateWrap = this.getModalElement(
+        "[data-modal-datetime-wrap]"
+      );
 
-    if (mode === "correct") {
-      await api.correctMemberAttendance({
-        agenda_id: record.agenda_id,
-        member_id: record.member_id,
-        new_attended_at: new Date(
-          dateInput.value
-        ).toISOString(),
-        reason
-      });
-    }
+      const reasonWrap = this.getModalElement(
+        "[data-modal-reason-wrap]"
+      );
 
-    if (mode === "cancel") {
-      if (
-        typeof api.cancelMemberAttendance !== "function"
-      ) {
-        throw new Error(
-          "API pembatalan presensi belum tersedia."
-        );
+      const notice = this.getModalElement(
+        "[data-attendance-modal-notice]"
+      );
+
+      const submit = this.getModalElement(
+        "[data-modal-submit]"
+      );
+
+      const dateInput = this.getElement(
+        "#attendance-modal-datetime"
+      );
+
+      const reasonInput = this.getElement(
+        "#attendance-modal-reason"
+      );
+
+      const isLatest = this.isLatestAttendance(record);
+
+      const isHistorical =
+        this.isHistoricalAttendance(record);
+
+      const isAdmin = this.hasManagementRole();
+
+      const isMentor =
+        this.currentRoles.includes("mentor") &&
+        !isAdmin;
+
+      const archiveMode = [
+        "suspend",
+        "restore",
+        "delete"
+      ].includes(mode);
+
+      // Judul modal.
+      if (title) {
+        const modalTitles = {
+          view: "Detail Riwayat Kehadiran",
+          correct: "Koreksi Waktu Presensi",
+          cancel: "Konfirmasi Pembatalan Presensi",
+          suspend: "Tangguhkan Arsip Historis",
+          restore: "Pulihkan Arsip Historis",
+          delete: "Hapus Arsip Historis"
+        };
+
+        title.textContent =
+          modalTitles[mode] ||
+          "Detail Riwayat Kehadiran";
       }
 
-      await api.cancelMemberAttendance({
-        attendance_id: record.id,
-        reason
-      });
-    }
+      // Informasi detail.
+      const fields = [
+        [
+          "Kegiatan",
+          record.agenda?.title || "Tidak tersedia"
+        ],
+        [
+          "Tanggal",
+          this.formatDate(
+            this.getAttendanceTimestamp(record)
+          )
+        ],
+        [
+          "Status",
+          this.getAttendanceStatusLabel(record)
+        ],
+        [
+          "Jenis Riwayat",
+          record.history_type || "Tidak diketahui"
+        ],
+        [
+          "Metode",
+          record.attendance_method || "Tidak tersedia"
+        ],
+        [
+          "Anggota",
+          record.member?.full_name || "Tidak tersedia"
+        ]
+      ];
 
-    this.closeAttendanceModal();
-    await this.refresh();
+      if (content) {
+        content.replaceChildren();
 
-    console.info(
-      "[TARBIYAH PRESENSI] Aksi berhasil:",
-      mode
-    );
+        fields.forEach(([label, value]) => {
+          const item = document.createElement("div");
+          item.className = "attendance-modal__field";
 
-  } catch (error) {
-    console.error(
-      "[TARBIYAH PRESENSI] Modal action error:",
-      error
-    );
+          const heading = document.createElement("label");
+          heading.textContent = label;
 
-    window.alert(
-      error?.message ||
-      "Aksi presensi gagal diproses."
-    );
+          const text = document.createElement("div");
+          text.textContent = String(value);
+          text.style.lineHeight = "1.6";
 
-  } finally {
-    if (submit) {
-      submit.disabled = false;
-    }
-  }
-},
+          item.append(heading, text);
+          content.appendChild(item);
+        });
+      }
+
+      // Pengaturan visibilitas tanggal.
+      if (dateWrap) {
+        dateWrap.hidden = mode !== "correct";
+      }
+
+      // Pengaturan visibilitas alasan.
+      const requiresReason = [
+        "correct",
+        "cancel",
+        "suspend",
+        "restore",
+        "delete"
+      ].includes(mode);
+
+      if (reasonWrap) {
+        reasonWrap.hidden = !requiresReason;
+      }
+
+      if (dateInput) {
+        dateInput.value = this.formatDateTimeLocal(
+          record.attended_at
+        );
+
+        dateInput.required = mode === "correct";
+      }
+
+      if (reasonInput) {
+        reasonInput.value = "";
+        reasonInput.required = requiresReason;
+
+        reasonInput.placeholder =
+          mode === "cancel"
+            ? "Alasan pembatalan wajib diisi..."
+            : mode === "suspend"
+              ? "Alasan penangguhan arsip wajib diisi..."
+              : mode === "restore"
+                ? "Alasan pemulihan arsip wajib diisi..."
+                : mode === "delete"
+                  ? "Alasan penghapusan arsip wajib diisi..."
+                  : "Alasan koreksi wajib diisi...";
+      }
+
+      // Reset pemberitahuan.
+      if (notice) {
+        notice.hidden = true;
+        notice.textContent = "";
+      }
+
+      // Pengaturan tombol submit.
+      if (submit) {
+        const canSubmit =
+          mode === "correct" &&
+          isLatest &&
+          this.canManageAttendance();
+
+        const canCancel =
+          mode === "cancel" &&
+          isLatest &&
+          this.canManageAttendance() &&
+          !record.cancelled_at;
+
+        const canManageArchive =
+          archiveMode &&
+          isHistorical &&
+          isAdmin;
+
+        submit.hidden = !(
+          canSubmit ||
+          canCancel ||
+          canManageArchive
+        );
+
+        submit.disabled = false;
+        submit.dataset.modalAction = mode;
+
+        if (mode === "correct") {
+          submit.textContent = "Simpan Koreksi";
+        } else if (mode === "cancel") {
+          submit.textContent = "Konfirmasi Pembatalan";
+        } else if (mode === "suspend") {
+          submit.textContent = "Tangguhkan Arsip";
+        } else if (mode === "restore") {
+          submit.textContent = "Pulihkan Arsip";
+        } else if (mode === "delete") {
+          submit.textContent = "Hapus Arsip";
+        }
+
+        // Tombol bahaya untuk Delete dan Cancel.
+        if (
+          mode === "delete" ||
+          mode === "cancel"
+        ) {
+          submit.className =
+            "attendance-modal__button attendance-modal__button--danger";
+        } else {
+          submit.className =
+            "attendance-modal__button attendance-modal__button--primary";
+        }
+      }
+
+      // Pemberitahuan khusus pengelolaan arsip.
+      if (archiveMode && notice) {
+        notice.hidden = false;
+
+        notice.textContent =
+          mode === "suspend"
+            ? "Arsip akan ditangguhkan dan tidak ditampilkan kepada pengguna biasa. Data tetap tersimpan."
+            : mode === "restore"
+              ? "Arsip akan dikembalikan ke status aktif."
+              : "Arsip akan diberi status soft delete. Data tidak dihapus secara fisik dan masih dapat dipulihkan.";
+
+      } else if (isHistorical && notice) {
+        notice.hidden = false;
+
+        notice.textContent =
+          "Ini merupakan arsip historis. Tanggal kehadiran hanya ditampilkan jika memang tercatat.";
+
+      } else if (isMentor && notice) {
+        notice.hidden = false;
+
+        notice.textContent =
+          "Akses Mentor dibatasi pada anggota binaan aktif dan kewenangan yang diberikan backend.";
+      }
+
+      modal.hidden = false;
+      document.body.style.overflow = "hidden";
+    },
+
+    closeAttendanceModal() {
+      const modal = this.getElement(
+        "[data-attendance-modal]"
+      );
+
+      if (modal) modal.hidden = true;
+
+      document.body.style.overflow = "";
+
+      this.activeModalRecord = null;
+      this.activeModalMode = null;
+    },
 
     // -----------------------------------------------------
-    // 17. FORMAT STATUS PRESENSI
+    // 18. SUBMIT MODAL
+    // -----------------------------------------------------
+
+    async submitAttendanceModal(event) {
+      event.preventDefault();
+
+      const record = this.activeModalRecord;
+      const mode = this.activeModalMode;
+
+      if (!record || !mode) return;
+
+      const submit = this.getModalElement(
+        "[data-modal-submit]"
+      );
+
+      const dateInput = this.getElement(
+        "#attendance-modal-datetime"
+      );
+
+      const reasonInput = this.getElement(
+        "#attendance-modal-reason"
+      );
+
+      const reason = reasonInput?.value.trim() || "";
+
+      const archiveMode = [
+        "suspend",
+        "restore",
+        "delete"
+      ].includes(mode);
+
+      // Hanya mode yang diizinkan yang dapat diproses.
+      if (
+        !["correct", "cancel"].includes(mode) &&
+        !archiveMode
+      ) {
+        return;
+      }
+
+      // Validasi alasan.
+      if (!reason) {
+        window.alert("Alasan wajib diisi.");
+        reasonInput?.focus();
+        return;
+      }
+
+      if (reason.length > 1000) {
+        window.alert(
+          "Alasan maksimal 1000 karakter."
+        );
+        return;
+      }
+
+      // Validasi koreksi waktu.
+      if (mode === "correct") {
+        const dateValue = dateInput?.value || "";
+        const parsedDate = new Date(dateValue);
+
+        if (
+          !dateValue ||
+          Number.isNaN(parsedDate.getTime())
+        ) {
+          window.alert(
+            "Tanggal dan waktu tidak valid."
+          );
+          dateInput?.focus();
+          return;
+        }
+
+        if (!this.isLatestAttendance(record)) {
+          window.alert(
+            "Koreksi waktu saat ini hanya tersedia untuk presensi QR/Manual."
+          );
+          return;
+        }
+      }
+
+      // Validasi dan konfirmasi pembatalan presensi.
+      if (mode === "cancel") {
+        if (!this.isLatestAttendance(record)) {
+          window.alert(
+            "Pembatalan ini hanya tersedia untuk presensi QR/Manual."
+          );
+          return;
+        }
+
+        if (record.cancelled_at) {
+          window.alert(
+            "Presensi ini sudah dibatalkan."
+          );
+          return;
+        }
+
+        if (!this.canManageAttendance()) {
+          window.alert(
+            "Anda tidak memiliki kewenangan pembatalan presensi."
+          );
+          return;
+        }
+
+        const confirmed = window.confirm(
+          "Apakah Anda yakin ingin membatalkan presensi ini?\n\n" +
+          "Data tidak dihapus secara fisik dan proses dicatat melalui audit backend."
+        );
+
+        if (!confirmed) return;
+      }
+
+      // Validasi dan konfirmasi pengelolaan arsip.
+      if (archiveMode) {
+        const isHistorical =
+          this.isHistoricalAttendance(record);
+
+        if (
+          !isHistorical ||
+          !this.hasManagementRole() ||
+          !record.archive_table ||
+          !record.original_id
+        ) {
+          window.alert(
+            "Data arsip atau kewenangan pengelolaan tidak valid."
+          );
+          return;
+        }
+
+        if (
+          ![
+            "historical_meeting_attendance",
+            "historical_topic_attendance"
+          ].includes(record.archive_table)
+        ) {
+          window.alert(
+            "Tabel arsip tidak diizinkan."
+          );
+          return;
+        }
+
+        if (mode === "delete") {
+          const confirmed = window.confirm(
+            "Yakin ingin memberi status HAPUS pada arsip ini?\n\n" +
+            "Data tidak dihapus secara fisik dan masih dapat dipulihkan."
+          );
+
+          if (!confirmed) return;
+        }
+      }
+
+      try {
+        if (submit) {
+          submit.disabled = true;
+          submit.textContent = "Memproses...";
+        }
+
+        const api = this.getAPI();
+
+        // Koreksi waktu presensi QR/Manual.
+        if (mode === "correct") {
+          if (
+            typeof api.correctMemberAttendance !== "function"
+          ) {
+            throw new Error(
+              "API koreksi presensi belum tersedia."
+            );
+          }
+
+          await api.correctMemberAttendance({
+            agenda_id: record.agenda_id,
+            member_id: record.member_id,
+            new_attended_at: new Date(
+              dateInput.value
+            ).toISOString(),
+            reason
+          });
+        }
+
+        // Pembatalan presensi QR/Manual.
+        if (mode === "cancel") {
+          if (
+            typeof api.cancelMemberAttendance !== "function"
+          ) {
+            throw new Error(
+              "API pembatalan presensi belum tersedia."
+            );
+          }
+
+          await api.cancelMemberAttendance({
+            attendance_id: record.id,
+            reason
+          });
+        }
+
+        // Pengelolaan arsip historis.
+        if (archiveMode) {
+          if (
+            typeof api.manageHistoricalArchiveState !== "function"
+          ) {
+            throw new Error(
+              "API pengelolaan arsip historis belum tersedia. Periksa presensi-api.js."
+            );
+          }
+
+          await api.manageHistoricalArchiveState({
+            table_name: record.archive_table,
+            record_id: record.original_id,
+            action: mode,
+            reason
+          });
+        }
+
+        this.closeAttendanceModal();
+
+        await this.refresh();
+
+        console.info(
+          "[TARBIYAH PRESENSI] Aksi berhasil:",
+          mode
+        );
+
+      } catch (error) {
+        console.error(
+          "[TARBIYAH PRESENSI] Modal action error:",
+          error
+        );
+
+        window.alert(
+          error?.message ||
+          "Aksi presensi gagal diproses."
+        );
+
+      } finally {
+        if (submit) {
+          submit.disabled = false;
+        }
+      }
+    },
+
+    // -----------------------------------------------------
+    // 19. FORMAT STATUS PRESENSI
     // -----------------------------------------------------
 
     getAttendanceStatusLabel(record) {
@@ -1365,6 +1539,7 @@ if (
         hadir: "Hadir",
         izin: "Izin",
         sakit: "Sakit",
+        alpa: "Alpa",
         alfa: "Alfa",
         alpha: "Alfa",
         "tidak hadir": "Tidak Hadir",
@@ -1402,7 +1577,7 @@ if (
     },
 
     // -----------------------------------------------------
-    // 18. AKSI KOREKSI PRESENSI
+    // 20. AKSI KOREKSI PRESENSI
     // -----------------------------------------------------
 
     async correctAttendance(record) {
@@ -1492,7 +1667,7 @@ if (
     },
 
     // -----------------------------------------------------
-    // 19. AKSI PEMBATALAN PRESENSI
+    // 21. AKSI PEMBATALAN PRESENSI
     // -----------------------------------------------------
 
     async cancelAttendance(record) {
@@ -1556,127 +1731,133 @@ if (
     },
 
     // -----------------------------------------------------
-    // 20. RENDER RIWAYAT KEHADIRAN
+    // 22. RENDER RIWAYAT KEHADIRAN
     // -----------------------------------------------------
-    
-renderAttendanceHistory(records) {
-  const tbody = this.getElement(
-    "[data-attendance-history]"
-  );
 
-  if (!tbody) return;
+    renderAttendanceHistory(records) {
+      const tbody = this.getElement(
+        "[data-attendance-history]"
+      );
 
-  tbody.replaceChildren();
+      if (!tbody) return;
 
-  if (!Array.isArray(records) || !records.length) {
-    const tr = document.createElement("tr");
-    const td = document.createElement("td");
+      tbody.replaceChildren();
 
-    td.colSpan = 3;
+      if (!Array.isArray(records) || !records.length) {
+        const tr = document.createElement("tr");
+        const td = document.createElement("td");
 
-    const empty = document.createElement("div");
-    empty.className = "attendance-empty";
-    empty.textContent =
-      "Belum ada catatan presensi yang dapat ditampilkan.";
+        td.colSpan = 3;
 
-    td.appendChild(empty);
-    tr.appendChild(td);
-    tbody.appendChild(tr);
+        const empty = document.createElement("div");
+        empty.className = "attendance-empty";
+        empty.textContent =
+          "Belum ada catatan presensi yang dapat ditampilkan.";
 
-    return;
-  }
+        td.appendChild(empty);
+        tr.appendChild(td);
+        tbody.appendChild(tr);
 
-  records.forEach(record => {
-    const tr = document.createElement("tr");
-
-    const dateCell = document.createElement("td");
-    dateCell.textContent = this.formatDate(
-      this.getAttendanceTimestamp(record)
-    );
-
-    const agendaCell = document.createElement("td");
-    agendaCell.textContent =
-      record.agenda?.title || "Agenda tidak tersedia";
-
-    const statusCell = document.createElement("td");
-
-    const statusLabel = document.createElement("div");
-    statusLabel.textContent =
-      this.getAttendanceStatusLabel(record);
-
-    statusCell.appendChild(statusLabel);
-
-    const actionContainer = document.createElement("div");
-    actionContainer.className = "attendance-history-actions";
-
-    const addAction = (label, action) => {
-      const button = document.createElement("button");
-
-      button.type = "button";
-      button.textContent = label;
-      button.dataset.attendanceAction = action;
-      button.dataset.attendanceId = String(record.id);
-
-      actionContainer.appendChild(button);
-    };
-
-    // Semua jenis riwayat dapat dibuka.
-    addAction("Lihat", "view");
-
-    if (
-      this.canManageAttendance() &&
-      this.isLatestAttendance(record)
-    ) {
-      addAction("Koreksi", "correct");
-
-      if (!record.cancelled_at) {
-        addAction("Batalkan", "cancel");
+        return;
       }
-    }
 
-    
-const isHistorical =
-  record.history_type === "pertemuan" ||
-  record.history_type === "topik";
+      records.forEach(record => {
+        const tr = document.createElement("tr");
 
-const archiveState = record.archive_state || "active";
+        const dateCell = document.createElement("td");
+        dateCell.textContent = this.formatDate(
+          this.getAttendanceTimestamp(record)
+        );
 
-if (isHistorical && this.hasManagementRole()) {
-  if (archiveState === "active") {
-    addAction("Tangguhkan", "archive-suspend");
-    addAction("Hapus", "archive-delete");
-  } else {
-    addAction("Pulihkan", "archive-restore");
-  }
+        const agendaCell = document.createElement("td");
+        agendaCell.textContent =
+          record.agenda?.title || "Agenda tidak tersedia";
 
-  const archiveLabel = document.createElement("small");
-  archiveLabel.className = "attendance-archive-state";
+        const statusCell = document.createElement("td");
 
-  archiveLabel.textContent =
-    archiveState === "suspended"
-      ? "Arsip ditangguhkan"
-      : archiveState === "deleted"
-        ? "Arsip dihapus (non-permanen)"
-        : "Arsip aktif";
+        const statusLabel = document.createElement("div");
+        statusLabel.textContent =
+          this.getAttendanceStatusLabel(record);
 
-  statusCell.appendChild(archiveLabel);
-}
+        statusCell.appendChild(statusLabel);
 
-statusCell.appendChild(actionContainer);
+        const actionContainer = document.createElement("div");
+        actionContainer.className = "attendance-history-actions";
 
-    tr.append(
-      dateCell,
-      agendaCell,
-      statusCell
-    );
+        const addAction = (label, action) => {
+          const button = document.createElement("button");
 
-    tbody.appendChild(tr);
-  });
-},
+          button.type = "button";
+          button.textContent = label;
+          button.dataset.attendanceAction = action;
+          button.dataset.attendanceId = String(record.id);
 
+          actionContainer.appendChild(button);
+        };
+
+        // Semua jenis riwayat dapat dibuka.
+        addAction("Lihat", "view");
+
+        // Koreksi dan pembatalan hanya untuk QR/Manual.
+        if (
+          this.canManageAttendance() &&
+          this.isLatestAttendance(record)
+        ) {
+          addAction("Koreksi", "correct");
+
+          if (!record.cancelled_at) {
+            addAction("Batalkan", "cancel");
+          }
+        }
+
+        // Pengelolaan arsip hanya Admin/Super Admin.
+        const isHistorical =
+          this.isHistoricalAttendance(record);
+
+        const archiveState =
+          record.archive_state || "active";
+
+        if (
+          isHistorical &&
+          this.hasManagementRole()
+        ) {
+          if (archiveState === "active") {
+            addAction("Tangguhkan", "archive-suspend");
+            addAction("Hapus", "archive-delete");
+          } else {
+            addAction("Pulihkan", "archive-restore");
+          }
+
+          const archiveLabel =
+            document.createElement("small");
+
+          archiveLabel.className =
+            "attendance-archive-state";
+
+          archiveLabel.textContent =
+            archiveState === "suspended"
+              ? "Arsip ditangguhkan"
+              : archiveState === "deleted"
+                ? "Arsip dihapus (non-permanen)"
+                : "Arsip aktif";
+
+          statusCell.appendChild(archiveLabel);
+        }
+
+        statusCell.appendChild(actionContainer);
+
+        tr.append(
+          dateCell,
+          agendaCell,
+          statusCell
+        );
+
+        tbody.appendChild(tr);
+      });
+    },
 
     // -----------------------------------------------------
-    // 21. FILTER DAN PENCARIAN RIWAYAT
+    // 23. FILTER DAN PENCARIAN RIWAYAT
     // -----------------------------------------------------
 
     filterAttendanceHistory() {
@@ -1741,7 +1922,7 @@ statusCell.appendChild(actionContainer);
         });
       }
 
-      // Filter historis.
+      // Filter historis dan status.
       if (
         statusFilter &&
         statusFilter !== "all" &&
@@ -1778,7 +1959,6 @@ statusCell.appendChild(actionContainer);
             return type === "topik";
           }
 
-          // Filter status kehadiran.
           const normalizedFilter = statusFilter
             .replace(/[_-]+/g, " ")
             .trim();
@@ -1800,6 +1980,7 @@ statusCell.appendChild(actionContainer);
               "hadir",
               "izin",
               "sakit",
+              "alpa",
               "alfa",
               "alpha",
               "tidak hadir",
@@ -1826,7 +2007,7 @@ statusCell.appendChild(actionContainer);
     },
 
     // -----------------------------------------------------
-    // 22. EVENT FILTER DAN AKSI RIWAYAT
+    // 24. EVENT FILTER DAN AKSI RIWAYAT
     // -----------------------------------------------------
 
     bindHistoryEvents() {
@@ -1860,112 +2041,131 @@ statusCell.appendChild(actionContainer);
         );
       }
 
-      
-// Delegasi event seluruh tombol riwayat.
-if (tbody) {
-  tbody.addEventListener("click", event => {
-    const button = event.target.closest(
-      "[data-attendance-action]"
-    );
+      // Delegasi event seluruh tombol riwayat.
+      if (tbody) {
+        tbody.addEventListener("click", event => {
+          const button = event.target.closest(
+            "[data-attendance-action]"
+          );
 
-    if (!button || !tbody.contains(button)) {
-      return;
-    }
+          if (!button || !tbody.contains(button)) {
+            return;
+          }
 
-    const action = button.dataset.attendanceAction;
-    const attendanceId = button.dataset.attendanceId;
+          const action =
+            button.dataset.attendanceAction;
 
-    const record = this.lastAttendanceHistory.find(
-      item => String(item.id) === String(attendanceId)
-    );
+          const attendanceId =
+            button.dataset.attendanceId;
 
-    if (!record) {
-      window.alert(
-        "Data presensi tidak ditemukan. Silakan muat ulang."
+          const record = this.lastAttendanceHistory.find(
+            item =>
+              String(item.id) === String(attendanceId)
+          );
+
+          if (!record) {
+            window.alert(
+              "Data presensi tidak ditemukan. Silakan muat ulang."
+            );
+            return;
+          }
+
+          if (action === "view") {
+            this.openAttendanceModal(record, "view");
+            return;
+          }
+
+          // Aksi arsip hanya untuk Admin/Super Admin.
+          if (
+            action.startsWith("archive-")
+          ) {
+            if (!this.hasManagementRole()) {
+              window.alert(
+                "Hanya Admin atau Super Admin yang dapat mengelola arsip."
+              );
+              return;
+            }
+
+            if (action === "archive-suspend") {
+              this.openAttendanceModal(record, "suspend");
+              return;
+            }
+
+            if (action === "archive-restore") {
+              this.openAttendanceModal(record, "restore");
+              return;
+            }
+
+            if (action === "archive-delete") {
+              this.openAttendanceModal(record, "delete");
+              return;
+            }
+
+            return;
+          }
+
+          // Koreksi dan pembatalan presensi.
+          if (!this.canManageAttendance()) {
+            window.alert(
+              "Anda tidak memiliki akses pengelolaan presensi."
+            );
+            return;
+          }
+
+          if (action === "correct") {
+            this.openAttendanceModal(record, "correct");
+            return;
+          }
+
+          if (action === "cancel") {
+            this.openAttendanceModal(record, "cancel");
+            return;
+          }
+        });
+      }
+
+      // Event modal.
+      const modal = this.getElement(
+        "[data-attendance-modal]"
       );
-      return;
-    }
 
-    if (action === "view") {
-      this.openAttendanceModal(record, "view");
-      return;
-    }
-
-    if (!this.canManageAttendance()) {
-      window.alert(
-        "Anda tidak memiliki akses pengelolaan presensi."
+      const modalForm = this.getElement(
+        "[data-attendance-modal-form]"
       );
-      return;
-    }
 
-    if (action === "correct") {
-      this.openAttendanceModal(record, "correct");
-      return;
-    }
+      if (modal) {
+        modal.addEventListener("click", event => {
+          if (
+            event.target === modal ||
+            event.target.closest("[data-modal-close]")
+          ) {
+            this.closeAttendanceModal();
+          }
+        });
+      }
 
-    if (action === "cancel") {
-  this.openAttendanceModal(record, "cancel");
-  return;
-}
+      if (modalForm) {
+        modalForm.addEventListener(
+          "submit",
+          event => this.submitAttendanceModal(event)
+        );
+      }
 
-if (action === "archive-suspend") {
-  this.openAttendanceModal(record, "suspend");
-  return;
-}
+      document.addEventListener("keydown", event => {
+        if (
+          event.key === "Escape" &&
+          modal &&
+          !modal.hidden
+        ) {
+          this.closeAttendanceModal();
+        }
+      });
 
-if (action === "archive-restore") {
-  this.openAttendanceModal(record, "restore");
-  return;
-}
+      this.eventsBound = true;
+    },
 
-if (action === "archive-delete") {
-  this.openAttendanceModal(record, "delete");
-  return;
-}
-     
-  });
-}
-
-// Event modal.
-const modal = this.getElement(
-  "[data-attendance-modal]"
-);
-
-const modalForm = this.getElement(
-  "[data-attendance-modal-form]"
-);
-
-if (modal) {
-  modal.addEventListener("click", event => {
-    if (
-      event.target === modal ||
-      event.target.closest("[data-modal-close]")
-    ) {
-      this.closeAttendanceModal();
-    }
-  });
-}
-
-if (modalForm) {
-  modalForm.addEventListener(
-    "submit",
-    event => this.submitAttendanceModal(event)
-  );
-}
-
-document.addEventListener("keydown", event => {
-  if (
-    event.key === "Escape" &&
-    modal &&
-    !modal.hidden
-  ) {
-    this.closeAttendanceModal();
-  }
- });  
-},
-     
     // -----------------------------------------------------
-    // 23. AGENDA BERLANGSUNG DAN KEGIATAN MENDATANG
+    // 25. AGENDA BERLANGSUNG DAN KEGIATAN MENDATANG
     // -----------------------------------------------------
 
     async getUpcomingAgendas() {
@@ -1998,7 +2198,7 @@ document.addEventListener("keydown", event => {
     },
 
     // -----------------------------------------------------
-    // 24. RENDER JADWAL KEGIATAN
+    // 26. RENDER JADWAL KEGIATAN
     // -----------------------------------------------------
 
     renderAgendas(agendas) {
@@ -2069,7 +2269,7 @@ document.addEventListener("keydown", event => {
     },
 
     // -----------------------------------------------------
-    // 25. REFRESH DASHBOARD
+    // 27. REFRESH DASHBOARD
     // -----------------------------------------------------
 
     async refresh() {
@@ -2229,7 +2429,7 @@ document.addEventListener("keydown", event => {
     },
 
     // -----------------------------------------------------
-    // 26. INITIALIZE
+    // 28. INITIALIZE
     // -----------------------------------------------------
 
     initialize() {
@@ -2260,7 +2460,7 @@ document.addEventListener("keydown", event => {
   };
 
   // -------------------------------------------------------
-  // 27. PUBLIC OBJECT
+  // 29. PUBLIC OBJECT
   // -------------------------------------------------------
 
   window.TARBIYAH_PRESENSI_DASHBOARD = Dashboard;
