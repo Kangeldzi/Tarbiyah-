@@ -1,4 +1,3 @@
-
 /* =========================================================
    TARBIYAH — PRESENSI DASHBOARD
    Version : 1.2.3
@@ -120,27 +119,31 @@
     },
 
     formatDateTimeLocal(value) {
-      const date = value ? new Date(value) : new Date();
+  if (!value) {
+    return "";
+  }
 
-      if (Number.isNaN(date.getTime())) {
-        return "";
-      }
+  const date = new Date(value);
 
-      const pad = number =>
-        String(number).padStart(2, "0");
+  if (Number.isNaN(date.getTime())) {
+    return "";
+  }
 
-      return (
-        date.getFullYear() +
-        "-" +
-        pad(date.getMonth() + 1) +
-        "-" +
-        pad(date.getDate()) +
-        "T" +
-        pad(date.getHours()) +
-        ":" +
-        pad(date.getMinutes())
-      );
-    },
+  const pad = number =>
+    String(number).padStart(2, "0");
+
+  return (
+    date.getFullYear() +
+    "-" +
+    pad(date.getMonth() + 1) +
+    "-" +
+    pad(date.getDate()) +
+    "T" +
+    pad(date.getHours()) +
+    ":" +
+    pad(date.getMinutes())
+  );
+},
 
     chunkArray(array, size) {
       const result = [];
@@ -162,26 +165,27 @@
       ];
     },
 
-    getAttendanceTimestamp(record) {
-      if (!record) return null;
+    
+getAttendanceTimestamp(record) {
+  if (!record) return null;
 
-      if (
-        record.history_type === "pertemuan" ||
-        record.history_type === "topik"
-      ) {
-        return (
-          record.attended_at ||
-          record.meeting_date ||
-          null
-        );
-      }
+  // Presensi historis: gunakan hanya waktu kehadiran yang tercatat.
+  // Jangan gunakan meeting_date atau created_at sebagai pengganti.
+  if (
+    record.history_type === "pertemuan" ||
+    record.history_type === "topik"
+  ) {
+    return record.attended_at || null;
+  }
 
-      return (
-        record.attended_at ||
-        record.created_at ||
-        null
-      );
-    },
+  // Presensi QR dan Manual.
+  return (
+    record.attended_at ||
+    record.created_at ||
+    null
+  );
+},
+
 
     normalizeRole(role) {
       return String(
@@ -219,13 +223,18 @@
     },
 
     isHistoricalAttendance(record) {
-      return (
-        record &&
-        (
-          record.history_type === "pertemuan" ||
-          record.history_type === "topik"
-        )
-      );
+    return (
+    record &&
+    (
+      record.history_type === "pertemuan" ||
+      record.history_type === "topik"
+    ) &&
+    (
+      record.history_table === "historical_meeting_attendance" ||
+      record.history_table === "historical_topic_attendance"
+    ) &&
+    record.original_id
+     );
     },
 
     // -----------------------------------------------------
@@ -771,41 +780,43 @@
         `,
         memberIds
       );
+     
+// B. Presensi pertemuan historis.
+const meetingRows = await this.fetchAttendanceTable(
+  "historical_meeting_attendance",
+  `
+    id,
+    meeting_id,
+    member_id,
+    attended_at,
+    attendance_status,
+    attendance_note,
+    recorded_by,
+    created_at,
+    updated_at,
+    archive_state
+  `,
+  memberIds
+);
 
-      // B. Presensi pertemuan historis.
-      const meetingRows = await this.fetchAttendanceTable(
-        "historical_meeting_attendance",
-        `
-          id,
-          meeting_id,
-          member_id,
-          attendance_status,
-          attendance_note,
-          recorded_by,
-          created_at,
-          updated_at,
-          archive_state
-        `,
-        memberIds
-      );
-
-      // C. Presensi topik historis.
-      const topicRows = await this.fetchAttendanceTable(
-        "historical_topic_attendance",
-        `
-          id,
-          topic_id,
-          member_id,
-          attendance_status,
-          attendance_note,
-          recorded_by,
-          created_at,
-          updated_at,
-          archive_state
-        `,
-        memberIds
-      );
-
+// C. Presensi topik historis.
+const topicRows = await this.fetchAttendanceTable(
+  "historical_topic_attendance",
+  `
+    id,
+    topic_id,
+    member_id,
+    attended_at,
+    attendance_status,
+    attendance_note,
+    recorded_by,
+    created_at,
+    updated_at,
+    archive_state
+  `,
+  memberIds
+);
+ 
       const meetingIds = [
         ...new Set(
           meetingRows
@@ -873,41 +884,30 @@
           meetingTopicsMap.get(row.meeting_id) || [];
 
         return {
-          ...row,
-          id: "historical-meeting-" + row.id,
-          original_id: row.id,
-          history_type: "pertemuan",
-          attendance_method: "historis",
-          archive_table: "historical_meeting_attendance",
-
-          archive_state:
-            row.archive_state &&
-            row.archive_state !== "active"
-              ? row.archive_state
-              : (meeting?.archive_state || "active"),
-
-          attended_at: meeting?.meeting_date || null,
-          meeting_date: meeting?.meeting_date || null,
-
-          agenda: meeting
-            ? {
-                id: meeting.id,
-                title:
-                  meeting.title ||
-                  ("Pertemuan " + meeting.meeting_number),
-                starts_at: meeting.meeting_date,
-                location_name:
-                  meeting.location_name || null,
-                topics: meetingTopics
-              }
-            : {
-                id: row.meeting_id,
-                title: "Pertemuan historis",
-                starts_at: null,
-                location_name: null,
-                topics: meetingTopics
-              }
-        };
+  ...row,
+  id: "historical-meeting-" + row.id,
+  original_id: row.id,
+  history_table: "historical_meeting_attendance",
+  history_type: "pertemuan",
+  attendance_method: "historis",
+  attended_at: row.attended_at || null,
+  meeting_date: meeting?.meeting_date || null,
+  agenda: meeting
+    ? {
+        id: meeting.id,
+        title:
+          meeting.title ||
+          ("Pertemuan " + meeting.meeting_number),
+        starts_at: meeting.meeting_date,
+        location_name: meeting.location_name || null
+      }
+    : {
+        id: row.meeting_id,
+        title: "Pertemuan historis",
+        starts_at: null,
+        location_name: null
+      }
+};
       });
 
       // Normalisasi presensi topik.
@@ -935,26 +935,22 @@
             meeting?.archive_state || "active";
         }
 
-        return {
-          ...row,
-          id: "historical-topic-" + row.id,
-          original_id: row.id,
-          history_type: "topik",
-          attendance_method: "historis",
-          archive_table: "historical_topic_attendance",
-          archive_state: archiveState,
-
-          attended_at: meeting?.meeting_date || null,
-          meeting_date: meeting?.meeting_date || null,
-
-          agenda: {
-            id: topic?.id || row.topic_id,
-            title: topic?.title || "Topik historis",
-            starts_at: meeting?.meeting_date || null,
-            location_name:
-              meeting?.location_name || null
-          }
-        };
+       return {
+  ...row,
+  id: "historical-topic-" + row.id,
+  original_id: row.id,
+  history_table: "historical_topic_attendance",
+  history_type: "topik",
+  attendance_method: "historis",
+  attended_at: row.attended_at || null,
+  meeting_date: meeting?.meeting_date || null,
+  agenda: {
+    id: topic?.id || row.topic_id,
+    title: topic?.title || "Topik historis",
+    starts_at: meeting?.meeting_date || null,
+    location_name: meeting?.location_name || null
+  }
+}; 
       });
 
       // Normalisasi presensi terbaru.
@@ -1091,260 +1087,288 @@
       );
     },
 
-    openAttendanceModal(record, mode) {
-      const modal = this.getElement(
-        "[data-attendance-modal]"
-      );
+      
+openAttendanceModal(record, mode) {
+  const modal = this.getElement(
+    "[data-attendance-modal]"
+  );
 
-      if (!modal || !record) return;
+  if (!modal || !record) return;
 
-      this.activeModalRecord = record;
-      this.activeModalMode = mode;
+  this.activeModalRecord = record;
+  this.activeModalMode = mode;
 
-      const title = this.getElement(
-        "#attendance-modal-title"
-      );
+  const title = this.getElement(
+    "#attendance-modal-title"
+  );
 
-      const content = this.getModalElement(
-        "[data-attendance-modal-content]"
-      );
+  const content = this.getModalElement(
+    "[data-attendance-modal-content]"
+  );
 
-      const dateWrap = this.getModalElement(
-        "[data-modal-datetime-wrap]"
-      );
+  const dateWrap = this.getModalElement(
+    "[data-modal-datetime-wrap]"
+  );
 
-      const reasonWrap = this.getModalElement(
-        "[data-modal-reason-wrap]"
-      );
+  const reasonWrap = this.getModalElement(
+    "[data-modal-reason-wrap]"
+  );
 
-      const notice = this.getModalElement(
-        "[data-attendance-modal-notice]"
-      );
+  const notice = this.getModalElement(
+    "[data-attendance-modal-notice]"
+  );
 
-      const submit = this.getModalElement(
-        "[data-modal-submit]"
-      );
+  const submit = this.getModalElement(
+    "[data-modal-submit]"
+  );
 
-      const dateInput = this.getElement(
-        "#attendance-modal-datetime"
-      );
+  const dateInput = this.getElement(
+    "#attendance-modal-datetime"
+  );
 
-      const reasonInput = this.getElement(
-        "#attendance-modal-reason"
-      );
+  const reasonInput = this.getElement(
+    "#attendance-modal-reason"
+  );
 
-      const isLatest = this.isLatestAttendance(record);
-      const isHistorical = this.isHistoricalAttendance(record);
-      const isAdmin = this.hasManagementRole();
+  const isLatest = this.isLatestAttendance(record);
+  const isHistorical = this.isHistoricalAttendance(record);
+  const isAdmin = this.hasManagementRole();
 
-      const isMentor =
-        this.currentRoles.includes("mentor") &&
-        !isAdmin;
+  const isMentor =
+    this.currentRoles.includes("mentor") &&
+    !isAdmin;
 
-      const archiveMode = [
-        "suspend",
-        "restore",
-        "delete"
-      ].includes(mode);
+  const isHistoricalMeeting =
+    record.history_type === "pertemuan";
 
-      if (title) {
-        const modalTitles = {
-          view: "Detail Riwayat Kehadiran",
-          correct: "Koreksi Waktu Presensi",
-          cancel: "Konfirmasi Pembatalan Presensi",
-          suspend: "Tangguhkan Arsip Historis",
-          restore: "Pulihkan Arsip Historis",
-          delete: "Hapus Arsip Historis"
-        };
+  const isHistoricalTopic =
+    record.history_type === "topik";
 
-        title.textContent =
-          modalTitles[mode] ||
-          "Detail Riwayat Kehadiran";
-      }
+  const historicalTable =
+    isHistoricalMeeting
+      ? "historical_meeting_attendance"
+      : isHistoricalTopic
+        ? "historical_topic_attendance"
+        : null;
 
-      const fields = [
-        [
-          "Kegiatan",
-          record.agenda?.title || "Tidak tersedia"
-        ],
-        [
-          "Tanggal",
-          this.formatDate(
-            this.getAttendanceTimestamp(record)
-          )
-        ],
-        [
-          "Status",
-          this.getAttendanceStatusLabel(record)
-        ],
-        [
-          "Jenis Riwayat",
-          record.history_type || "Tidak diketahui"
-        ],
-        [
-          "Metode",
-          record.attendance_method || "Tidak tersedia"
-        ],
-        [
-          "Anggota",
-          record.member?.full_name || "Tidak tersedia"
-        ]
-      ];
+  const canCorrectHistorical =
+    isHistorical &&
+    !!historicalTable &&
+    isAdmin;
 
-      if (content) {
-        content.replaceChildren();
+  const archiveMode = [
+    "suspend",
+    "restore",
+    "delete"
+  ].includes(mode);
 
-        fields.forEach(([label, value]) => {
-          const item = document.createElement("div");
-          item.className = "attendance-modal__field";
+  if (title) {
+    const modalTitles = {
+      view: "Detail Riwayat Kehadiran",
+      correct: "Koreksi Waktu Presensi",
+      cancel: "Konfirmasi Pembatalan Presensi",
+      suspend: "Tangguhkan Arsip Historis",
+      restore: "Pulihkan Arsip Historis",
+      delete: "Hapus Arsip Historis"
+    };
 
-          const heading = document.createElement("label");
-          heading.textContent = label;
+    title.textContent =
+      modalTitles[mode] ||
+      "Detail Riwayat Kehadiran";
+  }
 
-          const text = document.createElement("div");
-          text.textContent = String(value);
-          text.style.lineHeight = "1.6";
+  const fields = [
+    [
+      "Kegiatan",
+      record.agenda?.title ||
+      record.meeting?.title ||
+      record.topic?.title ||
+      "Tidak tersedia"
+    ],
+    [
+      "Tanggal",
+      this.formatDate(
+        this.getAttendanceTimestamp(record)
+      )
+    ],
+    [
+      "Status",
+      this.getAttendanceStatusLabel(record)
+    ],
+    [
+      "Jenis Riwayat",
+      record.history_type || "Tidak diketahui"
+    ],
+    [
+      "Metode",
+      record.attendance_method || "Tidak tersedia"
+    ],
+    [
+      "Anggota",
+      record.member?.full_name || "Tidak tersedia"
+    ]
+  ];
 
-          item.append(heading, text);
-          content.appendChild(item);
-        });
-      }
+  if (content) {
+    content.replaceChildren();
 
-      if (dateWrap) {
-        dateWrap.hidden = mode !== "correct";
-      }
+    fields.forEach(([label, value]) => {
+      const item = document.createElement("div");
+      item.className = "attendance-modal__field";
 
-      const requiresReason = [
-        "correct",
-        "cancel",
-        "suspend",
-        "restore",
-        "delete"
-      ].includes(mode);
+      const heading = document.createElement("label");
+      heading.textContent = label;
 
-      if (reasonWrap) {
-        reasonWrap.hidden = !requiresReason;
-      }
+      const text = document.createElement("div");
+      text.textContent = String(value);
+      text.style.lineHeight = "1.6";
 
-      if (dateInput) {
-        dateInput.value = this.formatDateTimeLocal(
-          record.attended_at
-        );
+      item.append(heading, text);
+      content.appendChild(item);
+    });
+  }
 
-        dateInput.required = mode === "correct";
-      }
+  if (dateWrap) {
+    dateWrap.hidden = mode !== "correct";
+  }
 
-      if (reasonInput) {
-        reasonInput.value = "";
-        reasonInput.required = requiresReason;
+  const requiresReason = [
+    "correct",
+    "cancel",
+    "suspend",
+    "restore",
+    "delete"
+  ].includes(mode);
 
-        reasonInput.placeholder =
-          mode === "cancel"
-            ? "Alasan pembatalan wajib diisi..."
-            : mode === "suspend"
-              ? "Alasan penangguhan arsip wajib diisi..."
-              : mode === "restore"
-                ? "Alasan pemulihan arsip wajib diisi..."
-                : mode === "delete"
-                  ? "Alasan penghapusan arsip wajib diisi..."
-                  : "Alasan koreksi wajib diisi...";
-      }
+  if (reasonWrap) {
+    reasonWrap.hidden = !requiresReason;
+  }
 
-      if (notice) {
-        notice.hidden = true;
-        notice.textContent = "";
-      }
+  if (dateInput) {
+    // Jika attended_at historis kosong, biarkan input kosong.
+    // Jangan mengambil created_at atau meeting_date.
+    dateInput.value = this.formatDateTimeLocal(
+      this.getAttendanceTimestamp(record)
+    );
 
-      if (submit) {
-        const canSubmit =
-          mode === "correct" &&
-          isLatest &&
-          this.canManageAttendance();
+    dateInput.required = mode === "correct";
+  }
 
-        const canCancel =
-          mode === "cancel" &&
-          isLatest &&
-          this.canManageAttendance() &&
-          !record.cancelled_at;
+  if (reasonInput) {
+    reasonInput.value = "";
+    reasonInput.required = requiresReason;
 
-        const canManageArchive =
-          archiveMode &&
-          isHistorical &&
-          isAdmin;
+    reasonInput.placeholder =
+      mode === "cancel"
+        ? "Alasan pembatalan wajib diisi..."
+        : mode === "suspend"
+          ? "Alasan penangguhan arsip wajib diisi..."
+          : mode === "restore"
+            ? "Alasan pemulihan arsip wajib diisi..."
+            : mode === "delete"
+              ? "Alasan penghapusan arsip wajib diisi..."
+              : "Alasan koreksi wajib diisi...";
+  }
 
-        submit.hidden = !(
-          canSubmit ||
-          canCancel ||
-          canManageArchive
-        );
+  if (notice) {
+    notice.hidden = true;
+    notice.textContent = "";
+  }
 
-        submit.disabled = false;
-        submit.dataset.modalAction = mode;
+  if (submit) {
+    const canSubmitLatest =
+      mode === "correct" &&
+      isLatest &&
+      this.canManageAttendance();
 
-        if (mode === "correct") {
-          submit.textContent = "Simpan Koreksi";
-        } else if (mode === "cancel") {
-          submit.textContent = "Konfirmasi Pembatalan";
-        } else if (mode === "suspend") {
-          submit.textContent = "Tangguhkan Arsip";
-        } else if (mode === "restore") {
-          submit.textContent = "Pulihkan Arsip";
-        } else if (mode === "delete") {
-          submit.textContent = "Hapus Arsip";
-        }
+    const canSubmitHistorical =
+      mode === "correct" &&
+      canCorrectHistorical;
 
-        if (
-          mode === "delete" ||
-          mode === "cancel"
-        ) {
-          submit.className =
-            "attendance-modal__button attendance-modal__button--danger";
-        } else {
-          submit.className =
-            "attendance-modal__button attendance-modal__button--primary";
-        }
-      }
+    const canCancel =
+      mode === "cancel" &&
+      isLatest &&
+      this.canManageAttendance() &&
+      !record.cancelled_at;
 
-      if (archiveMode && notice) {
-        notice.hidden = false;
+    const canManageArchive =
+      archiveMode &&
+      isHistorical &&
+      isAdmin;
 
-        notice.textContent =
-          mode === "suspend"
-            ? "Arsip akan ditangguhkan dan tidak ditampilkan kepada pengguna biasa. Data tetap tersimpan."
-            : mode === "restore"
-              ? "Arsip akan dikembalikan ke status aktif."
-              : "Arsip akan diberi status soft delete. Data tidak dihapus secara fisik dan masih dapat dipulihkan.";
+    submit.hidden = !(
+      canSubmitLatest ||
+      canSubmitHistorical ||
+      canCancel ||
+      canManageArchive
+    );
 
-      } else if (isHistorical && notice) {
-        notice.hidden = false;
+    submit.disabled = false;
+    submit.dataset.modalAction = mode;
 
-        notice.textContent =
-          "Ini merupakan arsip historis. Tanggal kehadiran hanya ditampilkan jika memang tercatat.";
+    if (mode === "correct") {
+      submit.textContent = "Simpan Koreksi";
+    } else if (mode === "cancel") {
+      submit.textContent = "Konfirmasi Pembatalan";
+    } else if (mode === "suspend") {
+      submit.textContent = "Tangguhkan Arsip";
+    } else if (mode === "restore") {
+      submit.textContent = "Pulihkan Arsip";
+    } else if (mode === "delete") {
+      submit.textContent = "Hapus Arsip";
+    }
 
-      } else if (isMentor && notice) {
-        notice.hidden = false;
+    if (
+      mode === "delete" ||
+      mode === "cancel"
+    ) {
+      submit.className =
+        "attendance-modal__button attendance-modal__button--danger";
+    } else {
+      submit.className =
+        "attendance-modal__button attendance-modal__button--primary";
+    }
+  }
 
-        notice.textContent =
-          "Akses Mentor dibatasi pada anggota binaan aktif dan kewenangan yang diberikan backend.";
-      }
+  if (archiveMode && notice) {
+    notice.hidden = false;
 
-      modal.hidden = false;
-      document.body.style.overflow = "hidden";
-    },
+    notice.textContent =
+      mode === "suspend"
+        ? "Arsip akan ditangguhkan dan tidak ditampilkan kepada pengguna biasa. Data tetap tersimpan."
+        : mode === "restore"
+          ? "Arsip akan dikembalikan ke status aktif."
+          : "Arsip akan diberi status soft delete. Data tidak dihapus secara fisik dan masih dapat dipulihkan.";
 
-    closeAttendanceModal() {
-      const modal = this.getElement(
-        "[data-attendance-modal]"
-      );
+  } else if (
+    mode === "correct" &&
+    canCorrectHistorical &&
+    notice
+  ) {
+    notice.hidden = false;
 
-      if (modal) modal.hidden = true;
+    notice.textContent =
+      record.attended_at
+        ? "Koreksi arsip historis. Masukkan tanggal dan waktu kehadiran yang benar berdasarkan bukti atau catatan sumber. Perubahan akan dicatat dalam audit."
+        : "Tanggal kehadiran arsip ini belum tercatat. Masukkan tanggal dan waktu sebenarnya berdasarkan bukti atau catatan sumber. Jangan menggunakan tanggal impor atau created_at sebagai pengganti.";
 
-      document.body.style.overflow = "";
+  } else if (isHistorical && notice) {
+    notice.hidden = false;
 
-      this.activeModalRecord = null;
-      this.activeModalMode = null;
-    },
+    notice.textContent =
+      "Ini merupakan arsip historis. Tanggal kehadiran hanya ditampilkan jika tercatat pada attended_at. Waktu pembuatan atau impor data bukan tanggal kehadiran.";
 
+  } else if (isMentor && notice) {
+    notice.hidden = false;
+
+    notice.textContent =
+      "Akses Mentor dibatasi pada anggota binaan aktif dan kewenangan yang diberikan backend.";
+  }
+
+  modal.hidden = false;
+  document.body.style.overflow = "hidden";
+},
+ 
     // -----------------------------------------------------
     // 18. SUBMIT MODAL
     // -----------------------------------------------------
@@ -1412,12 +1436,18 @@
           return;
         }
 
-        if (!this.isLatestAttendance(record)) {
-          window.alert(
-            "Koreksi waktu saat ini hanya tersedia untuk presensi QR/Manual."
-          );
-          return;
-        }
+        const isHistorical =
+  this.isHistoricalAttendance(record);
+
+if (
+  !this.isLatestAttendance(record) &&
+  !isHistorical
+) {
+  window.alert(
+    "Sumber data presensi tidak dikenali atau tidak dapat dikoreksi."
+  );
+  return;
+}
       }
 
       if (mode === "cancel") {
@@ -1497,23 +1527,38 @@
         const api = this.getAPI();
 
         if (mode === "correct") {
-          if (
-            typeof api.correctMemberAttendance !== "function"
-          ) {
-            throw new Error(
-              "API koreksi presensi belum tersedia."
-            );
-          }
+  const newAttendedAt = new Date(
+    dateInput.value
+  ).toISOString();
 
-          await api.correctMemberAttendance({
-            agenda_id: record.agenda_id,
-            member_id: record.member_id,
-            new_attended_at: new Date(
-              dateInput.value
-            ).toISOString(),
-            reason
-          });
-        }
+  if (this.isLatestAttendance(record)) {
+    await api.correctMemberAttendance({
+      agenda_id: record.agenda_id,
+      member_id: record.member_id,
+      new_attended_at: newAttendedAt,
+      reason
+    });
+  } else if (this.isHistoricalAttendance(record)) {
+    if (
+      typeof api.correctHistoricalMemberAttendance !== "function"
+    ) {
+      throw new Error(
+        "API koreksi arsip historis belum tersedia."
+      );
+    }
+
+    await api.correctHistoricalMemberAttendance({
+      table_name: record.history_table,
+      record_id: record.original_id,
+      new_attended_at: newAttendedAt,
+      reason
+    });
+  } else {
+    throw new Error(
+      "Sumber data presensi tidak valid untuk dikoreksi."
+    );
+  }
+}
 
         if (mode === "cancel") {
           if (
@@ -1904,9 +1949,12 @@
         addAction("Lihat", "view");
 
         if (
-          this.canManageAttendance() &&
-          this.isLatestAttendance(record)
-        ) {
+        this.canManageAttendance() &&
+      (
+        this.isLatestAttendance(record) ||
+        this.isHistoricalAttendance(record)
+      )
+      ) {
           addAction("Koreksi", "correct");
 
           if (!record.cancelled_at) {
