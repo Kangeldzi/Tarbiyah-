@@ -3,7 +3,7 @@
  * ============================================================
  * TARBIYAH — PRESENSI API
  * File   : js/presensi-api.js
- * Versi  : 1.2.0
+ * Versi  : 1.3.0
  *
  * Fungsi:
  * - Menghubungkan modul presensi dengan Supabase
@@ -12,7 +12,9 @@
  * - Verifikasi QR anggota
  * - Presensi manual oleh Admin / Super Admin
  * - Koreksi presensi QR / Manual
+ * - Koreksi waktu presensi arsip historis
  * - Membaca riwayat dan ringkasan presensi
+ * - Pengelolaan status arsip historis
  *
  * Keamanan:
  * - Tidak menyimpan token QR ke localStorage.
@@ -20,6 +22,7 @@
  * - Otorisasi akhir dilakukan backend.
  * - Mengikuti kebijakan RLS Supabase.
  * - Mentor bukan Admin.
+ * - Koreksi arsip menggunakan RPC database.
  * ============================================================
  */
 
@@ -31,7 +34,7 @@
     return;
   }
 
-  const VERSION = "1.2.0";
+  const VERSION = "1.3.0";
 
   const EDGE_FUNCTIONS = {
     verifyQR: "member-qr-verify",
@@ -47,6 +50,12 @@
     "admin",
     "super_admin",
     "mentor"
+  ];
+
+  // Tabel yang diizinkan untuk koreksi waktu arsip.
+  const HISTORICAL_ATTENDANCE_TABLES = [
+    "historical_meeting_attendance",
+    "historical_topic_attendance"
   ];
 
   /* ==========================================================
@@ -140,6 +149,39 @@
         detail: detail || {}
       })
     );
+  }
+
+  function validateDateTime(value, label) {
+    const dateValue = cleanText(value);
+
+    if (
+      !dateValue ||
+      Number.isNaN(Date.parse(dateValue))
+    ) {
+      throw new Error(
+        label || "Tanggal dan waktu tidak valid."
+      );
+    }
+
+    return new Date(dateValue).toISOString();
+  }
+
+  function validateReason(value, label) {
+    const reason = cleanText(value);
+
+    if (reason.length < 5) {
+      throw new Error(
+        label || "Alasan wajib diisi minimal 5 karakter."
+      );
+    }
+
+    if (reason.length > 1000) {
+      throw new Error(
+        "Alasan maksimal 1000 karakter."
+      );
+    }
+
+    return reason;
   }
 
   /* ==========================================================
@@ -327,12 +369,10 @@
       throw new Error("Anggota yang dipilih tidak valid.");
     }
 
-    if (
-      !attendedAt ||
-      Number.isNaN(Date.parse(attendedAt))
-    ) {
-      throw new Error("Waktu kehadiran tidak valid.");
-    }
+    const validAttendedAt = validateDateTime(
+      attendedAt,
+      "Waktu kehadiran tidak valid."
+    );
 
     if (!reason) {
       throw new Error(
@@ -352,7 +392,7 @@
         body: {
           agenda_id: agendaId,
           member_id: memberId,
-          attended_at: attendedAt,
+          attended_at: validAttendedAt,
           manual_reason: reason
         }
       }
@@ -372,6 +412,12 @@
         "Respons presensi manual tidak dikenali."
       );
     }
+
+    dispatchAttendanceUpdated({
+      agendaId,
+      memberId,
+      action: "created-manual"
+    });
 
     return result;
   }
@@ -394,8 +440,6 @@
 
     const agendaId = cleanText(payload.agenda_id);
     const memberId = cleanText(payload.member_id);
-    const attendedAt = cleanText(payload.new_attended_at);
-    const reason = cleanText(payload.reason);
 
     if (!isUUID(agendaId)) {
       throw new Error("ID agenda tidak valid.");
@@ -405,26 +449,15 @@
       throw new Error("ID anggota tidak valid.");
     }
 
-    if (
-      !attendedAt ||
-      Number.isNaN(Date.parse(attendedAt))
-    ) {
-      throw new Error(
-        "Waktu kehadiran baru tidak valid."
-      );
-    }
+    const attendedAt = validateDateTime(
+      payload.new_attended_at,
+      "Waktu kehadiran baru tidak valid."
+    );
 
-    if (!reason) {
-      throw new Error(
-        "Alasan koreksi wajib diisi."
-      );
-    }
-
-    if (reason.length > 1000) {
-      throw new Error(
-        "Alasan koreksi maksimal 1000 karakter."
-      );
-    }
+    const reason = validateReason(
+      payload.reason,
+      "Alasan koreksi wajib diisi minimal 5 karakter."
+    );
 
     const { data, error } = await supabase.rpc(
       "correct_member_attendance",
@@ -443,15 +476,16 @@
       );
     }
 
-    if (!data || typeof data !== "object") {
+    if (
+      data === null ||
+      data === undefined ||
+      (
+        typeof data === "object" &&
+        data.success === false
+      )
+    ) {
       throw new Error(
-        "Respons koreksi presensi tidak dikenali."
-      );
-    }
-
-    if (data.success === false) {
-      throw new Error(
-        data.message || "Koreksi presensi ditolak."
+        data?.message || "Koreksi presensi ditolak backend."
       );
     }
 
@@ -464,11 +498,98 @@
     return data;
   }
 
-  
   /* ==========================================================
-     6B. PEMBATALAN PRESENSI — LOGICAL DELETE
-     Data tidak dihapus secara fisik.
-     ========================================================== */
+     6B. KOREKSI WAKTU PRESENSI ARSIP HISTORIS
+     Tabel:
+     - historical_meeting_attendance
+     - historical_topic_attendance
+
+     Menggunakan RPC:
+     correct_historical_member_attendance
+
+     Otorisasi akhir tetap dilakukan di database.
+  ========================================================== */
+
+  async function correctHistoricalMemberAttendance(payload) {
+    const supabase = getSupabase();
+
+    await getCurrentUser();
+
+    if (!payload || typeof payload !== "object") {
+      throw new Error(
+        "Data koreksi arsip historis tidak lengkap."
+      );
+    }
+
+    const tableName = cleanText(payload.table_name);
+    const recordId = cleanText(payload.record_id);
+
+    if (!HISTORICAL_ATTENDANCE_TABLES.includes(tableName)) {
+      throw new Error(
+        "Jenis tabel arsip historis tidak diizinkan."
+      );
+    }
+
+    if (!isUUID(recordId)) {
+      throw new Error(
+        "ID catatan presensi arsip tidak valid."
+      );
+    }
+
+    const attendedAt = validateDateTime(
+      payload.new_attended_at,
+      "Tanggal dan waktu kehadiran baru tidak valid."
+    );
+
+    const reason = validateReason(
+      payload.reason,
+      "Alasan koreksi arsip wajib diisi minimal 5 karakter."
+    );
+
+    const { data, error } = await supabase.rpc(
+      "correct_historical_member_attendance",
+      {
+        p_table_name: tableName,
+        p_record_id: recordId,
+        p_new_attended_at: attendedAt,
+        p_reason: reason
+      }
+    );
+
+    if (error) {
+      throw normalizeError(
+        error,
+        "Koreksi waktu presensi arsip historis gagal disimpan."
+      );
+    }
+
+    if (
+      data === null ||
+      data === undefined ||
+      (
+        typeof data === "object" &&
+        data.success === false
+      )
+    ) {
+      throw new Error(
+        data?.message ||
+        "Koreksi arsip historis ditolak backend."
+      );
+    }
+
+    dispatchAttendanceUpdated({
+      tableName,
+      recordId,
+      action: "historical-corrected"
+    });
+
+    return data;
+  }
+
+  /* ==========================================================
+     6C. PEMBATALAN PRESENSI QR / MANUAL
+     Logical delete — data tidak dihapus secara fisik.
+  ========================================================== */
 
   async function cancelMemberAttendance(payload) {
     const supabase = getSupabase();
@@ -476,23 +597,23 @@
     await getCurrentUser();
 
     if (!payload || typeof payload !== "object") {
-      throw new Error("Data pembatalan presensi tidak lengkap.");
+      throw new Error(
+        "Data pembatalan presensi tidak lengkap."
+      );
     }
 
     const attendanceId = cleanText(payload.attendance_id);
-    const reason = cleanText(payload.reason);
 
     if (!isUUID(attendanceId)) {
-      throw new Error("ID catatan presensi tidak valid.");
+      throw new Error(
+        "ID catatan presensi tidak valid."
+      );
     }
 
-    if (!reason) {
-      throw new Error("Alasan pembatalan wajib diisi.");
-    }
-
-    if (reason.length > 1000) {
-      throw new Error("Alasan pembatalan maksimal 1000 karakter.");
-    }
+    const reason = validateReason(
+      payload.reason,
+      "Alasan pembatalan wajib diisi minimal 5 karakter."
+    );
 
     const { data, error } = await supabase.rpc(
       "cancel_member_attendance",
@@ -509,283 +630,232 @@
       );
     }
 
-    if (!data || typeof data !== "object") {
+    if (
+      data === null ||
+      data === undefined ||
+      (
+        typeof data === "object" &&
+        data.success === false
+      )
+    ) {
       throw new Error(
-        "Respons pembatalan presensi tidak dikenali."
+        data?.message ||
+        "Pembatalan presensi ditolak backend."
       );
     }
 
-    if (data.success === false) {
-      throw new Error(
-        data.message || "Pembatalan presensi ditolak."
-      );
-    }
-
-    window.dispatchEvent(
-      new CustomEvent("tarbiyah:attendance-updated", {
-        detail: {
-          attendanceId,
-          action: "cancelled"
-        }
-      })
-    );
+    dispatchAttendanceUpdated({
+      attendanceId,
+      action: "cancelled"
+    });
 
     return data;
   }
 
-  
   /* ==========================================================
-     6C. PEMBATALAN PRESENSI QR / MANUAL
+     7. RIWAYAT PRESENSI QR / MANUAL
+     Arsip historis dibaca oleh modul dashboard tersendiri.
   ========================================================== */
 
-  async function cancelMemberAttendance(payload) {
+  async function getAttendanceHistory(options) {
     const supabase = getSupabase();
 
     await getCurrentUser();
 
-    if (!payload || typeof payload !== "object") {
-      throw new Error("Data pembatalan presensi tidak lengkap.");
-    }
+    const settings = options || {};
 
-    const attendanceId = cleanText(payload.attendance_id);
-    const reason = cleanText(payload.reason);
+    const limit = Math.min(
+      Math.max(Number(settings.limit) || 100, 1),
+      500
+    );
 
-    if (!isUUID(attendanceId)) {
-      throw new Error("ID catatan presensi tidak valid.");
-    }
+    let query = supabase
+      .from("kajian_attendance")
+      .select(`
+        id,
+        agenda_id,
+        member_id,
+        token_id,
+        scanned_by,
+        attended_at,
+        created_at,
+        attendance_method,
+        manual_reason,
+        attendance_status
+      `)
+      .order("attended_at", {
+        ascending: false
+      })
+      .limit(limit);
 
-    if (!reason) {
-      throw new Error("Alasan pembatalan wajib diisi.");
-    }
+    if (settings.memberId) {
+      if (!isUUID(settings.memberId)) {
+        throw new Error(
+          "ID anggota untuk riwayat tidak valid."
+        );
+      }
 
-    if (reason.length > 1000) {
-      throw new Error(
-        "Alasan pembatalan maksimal 1000 karakter."
+      query = query.eq(
+        "member_id",
+        settings.memberId
       );
     }
 
-    const { data, error } = await supabase.rpc(
-      "cancel_member_attendance",
-      {
-        p_attendance_id: attendanceId,
-        p_reason: reason
-      }
-    );
+    const { data, error } = await query;
 
     if (error) {
       throw normalizeError(
         error,
-        "Pembatalan presensi gagal diproses."
+        "Gagal mengambil riwayat presensi."
       );
     }
 
-    if (!data || typeof data !== "object") {
-      throw new Error(
-        "Respons pembatalan presensi tidak dikenali."
-      );
+    const records = data || [];
+
+    if (records.length === 0) {
+      return [];
     }
 
-    if (data.success === false) {
-      throw new Error(
-        data.message || "Pembatalan presensi ditolak."
-      );
+    // Kumpulkan ID unik untuk query lanjutan.
+    const agendaIds = [
+      ...new Set(
+        records
+          .map(item => item.agenda_id)
+          .filter(Boolean)
+      )
+    ];
+
+    const memberIds = [
+      ...new Set(
+        records
+          .map(item => item.member_id)
+          .filter(Boolean)
+      )
+    ];
+
+    // Ambil informasi agenda.
+    let agendas = [];
+
+    if (agendaIds.length > 0) {
+      const { data: agendaData, error: agendaError } =
+        await supabase
+          .from("kajian_agenda")
+          .select(`
+            id,
+            title,
+            starts_at,
+            ends_at,
+            location_name
+          `)
+          .in("id", agendaIds);
+
+      if (agendaError) {
+        throw normalizeError(
+          agendaError,
+          "Gagal membaca informasi agenda presensi."
+        );
+      }
+
+      agendas = agendaData || [];
     }
 
-    window.dispatchEvent(
-      new CustomEvent("tarbiyah:attendance-updated", {
-        detail: {
-          attendanceId,
-          action: "cancelled"
-        }
+    // Ambil identitas anggota.
+    let members = [];
+
+    if (memberIds.length > 0) {
+      const { data: memberData, error: memberError } =
+        await supabase
+          .from("members")
+          .select(`
+            id,
+            member_number,
+            user_id,
+            membership_status
+          `)
+          .in("id", memberIds);
+
+      if (memberError) {
+        throw normalizeError(
+          memberError,
+          "Gagal membaca informasi anggota presensi."
+        );
+      }
+
+      members = memberData || [];
+    }
+
+    const memberRows = members;
+
+    // Ambil profil berdasarkan members.user_id -> profiles.id.
+    const userIds = [
+      ...new Set(
+        memberRows
+          .map(item => item.user_id)
+          .filter(Boolean)
+      )
+    ];
+
+    let profiles = [];
+
+    if (userIds.length > 0) {
+      const { data: profileData, error: profileError } =
+        await supabase
+          .from("profiles")
+          .select(`
+            id,
+            full_name,
+            username
+          `)
+          .in("id", userIds);
+
+      if (profileError) {
+        throw normalizeError(
+          profileError,
+          "Gagal membaca profil anggota presensi."
+        );
+      }
+
+      profiles = profileData || [];
+    }
+
+    // Buat peta agar penggabungan data lebih efisien.
+    const agendaMap = new Map(
+      agendas.map(item => [
+        item.id,
+        item
+      ])
+    );
+
+    const profileMap = new Map(
+      profiles.map(item => [
+        item.id,
+        item
+      ])
+    );
+
+    const memberMap = new Map(
+      memberRows.map(item => {
+        const profile = profileMap.get(item.user_id) || null;
+
+        return [
+          item.id,
+          {
+            ...item,
+            profile,
+            full_name: profile?.full_name || null,
+            username: profile?.username || null
+          }
+        ];
       })
     );
 
-    return data;
+    // Kembalikan data lengkap tanpa mengubah data database.
+    return records.map(record => ({
+      ...record,
+      agenda: agendaMap.get(record.agenda_id) || null,
+      member: memberMap.get(record.member_id) || null
+    }));
   }
-
-  /* ==========================================================
-     7. RIWAYAT PRESENSI
-  ========================================================== */
-
-async function getAttendanceHistory(options) {
-  const supabase = getSupabase();
-
-  await getCurrentUser();
-
-  const settings = options || {};
-
-  const limit = Math.min(
-    Math.max(Number(settings.limit) || 100, 1),
-    500
-  );
-
-  let query = supabase
-    .from("kajian_attendance")
-    .select(`
-      id,
-      agenda_id,
-      member_id,
-      token_id,
-      scanned_by,
-      attended_at,
-      created_at,
-      attendance_method,
-      manual_reason,
-      attendance_status
-    `)
-    .order("attended_at", {
-      ascending: false
-    })
-    .limit(limit);
-
-  if (settings.memberId) {
-    if (!isUUID(settings.memberId)) {
-      throw new Error(
-        "ID anggota untuk riwayat tidak valid."
-      );
-    }
-
-    query = query.eq(
-      "member_id",
-      settings.memberId
-    );
-  }
-
-  const { data, error } = await query;
-
-  if (error) {
-    throw normalizeError(
-      error,
-      "Gagal mengambil riwayat presensi."
-    );
-  }
-
-  const records = data || [];
-
-  if (records.length === 0) {
-    return [];
-  }
-
-  // Kumpulkan ID unik untuk query lanjutan.
-  const agendaIds = [
-    ...new Set(records.map(item => item.agenda_id).filter(Boolean))
-  ];
-
-  const memberIds = [
-    ...new Set(records.map(item => item.member_id).filter(Boolean))
-  ];
-
-  // Ambil informasi agenda.
-  const { data: agendas, error: agendaError } =
-    await supabase
-      .from("kajian_agenda")
-      .select(`
-        id,
-        title,
-        starts_at,
-        ends_at,
-        location_name
-      `)
-      .in("id", agendaIds);
-
-  if (agendaError) {
-    throw normalizeError(
-      agendaError,
-      "Gagal membaca informasi agenda presensi."
-    );
-  }
-
-  // Ambil identitas anggota.
-  const { data: members, error: memberError } =
-    await supabase
-      .from("members")
-      .select(`
-        id,
-        member_number,
-        user_id,
-        membership_status
-      `)
-      .in("id", memberIds);
-
-  if (memberError) {
-    throw normalizeError(
-      memberError,
-      "Gagal membaca informasi anggota presensi."
-    );
-  }
-
-  const memberRows = members || [];
-
-  // Ambil profil berdasarkan members.user_id -> profiles.id.
-  const userIds = [
-    ...new Set(
-      memberRows
-        .map(item => item.user_id)
-        .filter(Boolean)
-    )
-  ];
-
-  let profiles = [];
-
-  if (userIds.length > 0) {
-    const { data: profileData, error: profileError } =
-      await supabase
-        .from("profiles")
-        .select(`
-          id,
-          full_name,
-          username
-        `)
-        .in("id", userIds);
-
-    if (profileError) {
-      throw normalizeError(
-        profileError,
-        "Gagal membaca profil anggota presensi."
-      );
-    }
-
-    profiles = profileData || [];
-  }
-
-  // Buat peta agar penggabungan data lebih efisien.
-  const agendaMap = new Map(
-    (agendas || []).map(item => [
-      item.id,
-      item
-    ])
-  );
-
-  const profileMap = new Map(
-    profiles.map(item => [
-      item.id,
-      item
-    ])
-  );
-
-  const memberMap = new Map(
-    memberRows.map(item => {
-      const profile = profileMap.get(item.user_id) || null;
-
-      return [
-        item.id,
-        {
-          ...item,
-          profile,
-          full_name: profile?.full_name || null,
-          username: profile?.username || null
-        }
-      ];
-    })
-  );
-
-  // Kembalikan data lengkap tanpa mengubah data database.
-  return records.map(record => ({
-    ...record,
-    agenda: agendaMap.get(record.agenda_id) || null,
-    member: memberMap.get(record.member_id) || null
-  }));
-}
 
   /* ==========================================================
      8. RINGKASAN PRESENSI
@@ -829,97 +899,99 @@ async function getAttendanceHistory(options) {
     };
   }
 
-  
-/* ==========================================================
-   8A. PENGELOLAAN STATUS ARSIP HISTORIS
-========================================================== */
+  /* ==========================================================
+     8A. PENGELOLAAN STATUS ARSIP HISTORIS
+     Khusus Admin / Super Admin.
+  ========================================================== */
 
-async function manageHistoricalArchiveState(payload) {
-  const supabase = getSupabase();
-  await getCurrentUser();
+  async function manageHistoricalArchiveState(payload) {
+    const supabase = getSupabase();
 
-  if (!payload || typeof payload !== "object") {
-    throw new Error("Data pengelolaan arsip tidak lengkap.");
-  }
+    await getCurrentUser();
 
-  const tableName = cleanText(payload.table_name);
-  const recordId = cleanText(payload.record_id);
-  const action = cleanText(payload.action);
-  const reason = cleanText(payload.reason);
-
-  const allowedTables = [
-    "historical_meetings",
-    "historical_meeting_attendance",
-    "historical_topics",
-    "historical_topic_attendance"
-  ];
-
-  if (!allowedTables.includes(tableName)) {
-    throw new Error("Jenis arsip tidak diizinkan.");
-  }
-
-  if (!isUUID(recordId)) {
-    throw new Error("ID arsip tidak valid.");
-  }
-
-  if (!["suspend", "restore", "delete"].includes(action)) {
-    throw new Error("Tindakan arsip tidak valid.");
-  }
-
-  if (!reason) {
-    throw new Error("Alasan pengelolaan arsip wajib diisi.");
-  }
-
-  if (reason.length > 1000) {
-    throw new Error("Alasan maksimal 1000 karakter.");
-  }
-
-  const roles = await getCurrentRoles();
-
-  if (
-    !roles.includes("admin") &&
-    !roles.includes("super_admin")
-  ) {
-    throw new Error(
-      "Pengelolaan arsip hanya dapat dilakukan Admin atau Super Admin."
-    );
-  }
-
-  const { data, error } = await supabase.rpc(
-    "manage_historical_archive_state",
-    {
-      p_table_name: tableName,
-      p_record_id: recordId,
-      p_action: action,
-      p_reason: reason
+    if (!payload || typeof payload !== "object") {
+      throw new Error(
+        "Data pengelolaan arsip tidak lengkap."
+      );
     }
-  );
 
-  if (error) {
-    throw normalizeError(
-      error,
-      "Pengelolaan status arsip gagal."
+    const tableName = cleanText(payload.table_name);
+    const recordId = cleanText(payload.record_id);
+    const action = cleanText(payload.action);
+
+    const reason = validateReason(
+      payload.reason,
+      "Alasan pengelolaan arsip wajib diisi minimal 5 karakter."
     );
-  }
 
-  if (!data || data.success !== true) {
-    throw new Error(
-      data?.message || "Backend belum mengonfirmasi perubahan arsip."
-    );
-  }
+    const allowedTables = [
+      "historical_meetings",
+      "historical_meeting_attendance",
+      "historical_topics",
+      "historical_topic_attendance"
+    ];
 
-  window.dispatchEvent(
-    new CustomEvent("tarbiyah:attendance-updated", {
-      detail: {
-        tableName,
-        recordId,
-        action: "historical-archive-" + action
+    if (!allowedTables.includes(tableName)) {
+      throw new Error(
+        "Jenis arsip tidak diizinkan."
+      );
+    }
+
+    if (!isUUID(recordId)) {
+      throw new Error(
+        "ID arsip tidak valid."
+      );
+    }
+
+    if (!["suspend", "restore", "delete"].includes(action)) {
+      throw new Error(
+        "Tindakan arsip tidak valid."
+      );
+    }
+
+    const roles = await getCurrentRoles();
+
+    if (
+      !roles.includes("admin") &&
+      !roles.includes("super_admin")
+    ) {
+      throw new Error(
+        "Pengelolaan arsip hanya dapat dilakukan Admin atau Super Admin."
+      );
+    }
+
+    const { data, error } = await supabase.rpc(
+      "manage_historical_archive_state",
+      {
+        p_table_name: tableName,
+        p_record_id: recordId,
+        p_action: action,
+        p_reason: reason
       }
-    })
-  );
+    );
 
-  return data;
-}
+    if (error) {
+      throw normalizeError(
+        error,
+        "Pengelolaan status arsip gagal."
+      );
+    }
+
+    if (!data || data.success !== true) {
+      throw new Error(
+        data?.message ||
+        "Backend belum mengonfirmasi perubahan arsip."
+      );
+    }
+
+    dispatchAttendanceUpdated({
+      tableName,
+      recordId,
+      action: "historical-archive-" + action
+    });
+
+    return data;
+  }
 
   /* ==========================================================
      9. API PUBLIK
@@ -928,21 +1000,32 @@ async function manageHistoricalArchiveState(payload) {
   const API = Object.freeze({
     version: VERSION,
 
+    // Autentikasi dan role.
     getCurrentUser,
     getCurrentRoles,
-
     isAttendanceAdmin,
     canUseQRScanner,
 
+    // Agenda.
     getAgendas,
 
+    // Presensi.
     verifyMemberQR,
     submitManualAttendance,
+
+    // Riwayat dan ringkasan.
     getAttendanceHistory,
     getAttendanceSummary,
+
+    // Koreksi presensi.
     correctMemberAttendance,
-    manageHistoricalArchiveState,
-    cancelMemberAttendance
+    correctHistoricalMemberAttendance,
+
+    // Pembatalan presensi.
+    cancelMemberAttendance,
+
+    // Pengelolaan arsip.
+    manageHistoricalArchiveState
   });
 
   window.TARBIYAH_PRESENSI_API = API;
