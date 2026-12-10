@@ -2273,43 +2273,51 @@ if (
         });
       }
 
-      const modal = this.getElement(
-        "[data-attendance-modal]"
-      );
+      
+const dashboard = this;
 
-      const modalForm = this.getElement(
-        "[data-attendance-modal-form]"
-      );
+const modal = dashboard.getElement(
+  "[data-attendance-modal]"
+);
 
-      if (modal) {
-        modal.addEventListener("click", event => {
-          if (
-            event.target === modal ||
-            event.target.closest("[data-modal-close]")
-          ) {
-            this.closeAttendanceModal();
-          }
-        });
-      }
+const modalForm = dashboard.getElement(
+  "[data-attendance-modal-form]"
+);
 
-      if (modalForm) {
-        modalForm.addEventListener(
-          "submit",
-          event => this.submitAttendanceModal(event)
-        );
-      }
+if (modal) {
+  modal.addEventListener("click", event => {
+    const closeButton = event.target.closest
+      ? event.target.closest("[data-modal-close]")
+      : null;
 
-      document.addEventListener("keydown", event => {
-        if (
-          event.key === "Escape" &&
-          modal &&
-          !modal.hidden
-        ) {
-          this.closeAttendanceModal();
-        }
-      });
+    if (
+      event.target === modal ||
+      closeButton
+    ) {
+      dashboard.closeAttendanceModal();
+    }
+  });
+}
 
-      this.eventsBound = true;
+if (modalForm) {
+  modalForm.addEventListener(
+    "submit",
+    event => dashboard.submitAttendanceModal(event)
+  );
+}
+
+document.addEventListener("keydown", event => {
+  if (
+    event.key === "Escape" &&
+    modal &&
+    !modal.hidden
+  ) {
+    dashboard.closeAttendanceModal();
+  }
+});
+
+this.eventsBound = true;
+
     },
 
     // -----------------------------------------------------
