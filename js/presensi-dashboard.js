@@ -621,7 +621,8 @@
             meeting_date,
             title,
             location_name,
-            description
+            description,
+            archive_state
           `)
           .in("id", group);
 
@@ -661,7 +662,8 @@
             topic_number,
             title,
             description,
-            sort_order
+            sort_order,
+            archive_state
           `)
           .in("id", group);
 
@@ -709,7 +711,8 @@
           attendance_note,
           recorded_by,
           created_at,
-          updated_at
+          updated_at,
+          archive_state
         `,
         memberIds
       );
@@ -725,7 +728,8 @@
           attendance_note,
           recorded_by,
           created_at,
-          updated_at
+          updated_at,
+          archive_state
         `,
         memberIds
       );
@@ -784,6 +788,11 @@
           original_id: row.id,
           history_type: "pertemuan",
           attendance_method: "historis",
+          archive_table: "historical_meeting_attendance",
+          archive_state:
+         row.archive_state !== "active"
+         ? row.archive_state
+         : (meeting?.archive_state || "active"),
           attended_at: 
              meeting?.meeting_date || null,
           meeting_date:
@@ -821,6 +830,13 @@
           original_id: row.id,
           history_type: "topik",
           attendance_method: "historis",
+          archive_table: "historical_topic_attendance",
+          archive_state:
+           row.archive_state !== "active"
+          ? row.archive_state
+          : (topic?.archive_state !== "active"
+          ? topic?.archive_state
+          : (meeting?.archive_state || "active")),
           attended_at: meeting?.meeting_date || null,
           meeting_date:
             meeting?.meeting_date || null,
@@ -846,6 +862,15 @@
         ...normalizedTopics
       ];
 
+// Pengguna biasa hanya melihat arsip aktif.
+// Admin/Super Admin tetap dapat melihat arsip
+// yang ditangguhkan maupun soft-deleted untuk pemulihan.
+const visibleResults = this.hasManagementRole()
+  ? results
+  : results.filter(record =>
+      (record.archive_state || "active") === "active"
+    );
+       
       results.sort((a, b) => {
         const dateA = new Date(
           this.getAttendanceTimestamp(a) || 0
@@ -1014,12 +1039,16 @@ openAttendanceModal(record, mode) {
     !isAdmin;
 
   if (title) {
-    title.textContent =
-      mode === "view"
-        ? "Detail Riwayat Kehadiran"
-        : mode === "correct"
-          ? "Koreksi Waktu Presensi"
-          : "Konfirmasi Pembatalan Presensi";
+    const modalTitles = {
+    view: "Detail Riwayat Kehadiran",
+    correct: "Koreksi Waktu Presensi",
+    cancel: "Konfirmasi Pembatalan Presensi",
+    suspend: "Tangguhkan Arsip Historis",
+    restore: "Pulihkan Arsip Historis",
+    delete: "Hapus Arsip Historis"
+  };
+
+title.textContent = modalTitles[mode] || "Detail Riwayat Kehadiran";
   }
 
   const fields = [
@@ -1052,13 +1081,25 @@ openAttendanceModal(record, mode) {
     });
   }
 
-  if (dateWrap) {
-    dateWrap.hidden = mode !== "correct";
-  }
+const archiveMode = [
+  "suspend",
+  "restore",
+  "delete"
+].includes(mode);
 
-  if (reasonWrap) {
-    reasonWrap.hidden = !["correct", "cancel"].includes(mode);
-  }
+if (dateWrap) {
+  dateWrap.hidden = mode !== "correct";
+}
+
+if (reasonWrap) {
+  reasonWrap.hidden = ![
+    "correct",
+    "cancel",
+    "suspend",
+    "restore",
+    "delete"
+  ].includes(mode);
+}
 
   if (dateInput) {
     dateInput.value = this.formatDateTimeLocal(
@@ -1071,9 +1112,15 @@ openAttendanceModal(record, mode) {
     reasonInput.value = "";
     reasonInput.required = ["correct", "cancel"].includes(mode);
     reasonInput.placeholder =
-      mode === "cancel"
-        ? "Alasan pembatalan wajib diisi..."
-        : "Alasan koreksi wajib diisi...";
+    mode === "cancel"
+    ? "Alasan pembatalan wajib diisi..."
+    : mode === "suspend"
+      ? "Alasan penangguhan arsip..."
+      : mode === "restore"
+        ? "Alasan pemulihan arsip..."
+        : mode === "delete"
+          ? "Alasan penghapusan arsip..."
+          : "Alasan koreksi wajib diisi...";
   }
 
   if (notice) {
@@ -1092,17 +1139,32 @@ openAttendanceModal(record, mode) {
       isLatest &&
       this.canManageAttendance() &&
       !record.cancelled_at;
+    const canManageArchive =
+    archiveMode &&
+    isHistorical &&
+    isAdmin;
 
+    submit.hidden = !(
+    canSubmit ||
+    canCancel ||
+    canManageArchive
+   );
+     
     submit.hidden = !(canSubmit || canCancel);
     submit.disabled = false;
     submit.dataset.modalAction = mode;
 
     if (mode === "correct") {
       submit.textContent = "Simpan Koreksi";
-      submit.className =
-        "attendance-modal__button attendance-modal__button--primary";
     } else if (mode === "cancel") {
       submit.textContent = "Konfirmasi Pembatalan";
+    } else if (mode === "suspend") {
+      submit.textContent = "Tangguhkan Arsip";
+    } else if (mode === "restore") {
+      submit.textContent = "Pulihkan Arsip";
+    } else if (mode === "delete") {
+      submit.textContent = "Hapus Arsip";
+    }
       submit.className =
         "attendance-modal__button attendance-modal__button--danger";
     }
@@ -1160,9 +1222,18 @@ async submitAttendanceModal(event) {
 
   const reason = reasonInput?.value.trim() || "";
 
-  if (!["correct", "cancel"].includes(mode)) {
-    return;
-  }
+  const archiveMode = [
+  "suspend",
+  "restore",
+  "delete"
+].includes(mode);
+
+if (
+  !["correct", "cancel"].includes(mode) &&
+  !archiveMode
+) {
+  return;
+}
 
   if (!reason) {
     window.alert("Alasan wajib diisi.");
@@ -1563,9 +1634,35 @@ renderAttendanceHistory(records) {
       }
     }
 
-    // Arsip historis ditampilkan dengan informasi,
-    // bukan diberi tombol edit yang belum memiliki RPC.
-    statusCell.appendChild(actionContainer);
+    
+const isHistorical =
+  record.history_type === "pertemuan" ||
+  record.history_type === "topik";
+
+const archiveState = record.archive_state || "active";
+
+if (isHistorical && this.hasManagementRole()) {
+  if (archiveState === "active") {
+    addAction("Tangguhkan", "archive-suspend");
+    addAction("Hapus", "archive-delete");
+  } else {
+    addAction("Pulihkan", "archive-restore");
+  }
+
+  const archiveLabel = document.createElement("small");
+  archiveLabel.className = "attendance-archive-state";
+
+  archiveLabel.textContent =
+    archiveState === "suspended"
+      ? "Arsip ditangguhkan"
+      : archiveState === "deleted"
+        ? "Arsip dihapus (non-permanen)"
+        : "Arsip aktif";
+
+  statusCell.appendChild(archiveLabel);
+}
+
+statusCell.appendChild(actionContainer);
 
     tr.append(
       dateCell,
@@ -1807,8 +1904,25 @@ if (tbody) {
     }
 
     if (action === "cancel") {
-      this.openAttendanceModal(record, "cancel");
-    }
+  this.openAttendanceModal(record, "cancel");
+  return;
+}
+
+if (action === "archive-suspend") {
+  this.openAttendanceModal(record, "suspend");
+  return;
+}
+
+if (action === "archive-restore") {
+  this.openAttendanceModal(record, "restore");
+  return;
+}
+
+if (action === "archive-delete") {
+  this.openAttendanceModal(record, "delete");
+  return;
+}
+     
   });
 }
 
