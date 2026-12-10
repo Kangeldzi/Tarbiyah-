@@ -829,6 +829,98 @@ async function getAttendanceHistory(options) {
     };
   }
 
+  
+/* ==========================================================
+   8A. PENGELOLAAN STATUS ARSIP HISTORIS
+========================================================== */
+
+async function manageHistoricalArchiveState(payload) {
+  const supabase = getSupabase();
+  await getCurrentUser();
+
+  if (!payload || typeof payload !== "object") {
+    throw new Error("Data pengelolaan arsip tidak lengkap.");
+  }
+
+  const tableName = cleanText(payload.table_name);
+  const recordId = cleanText(payload.record_id);
+  const action = cleanText(payload.action);
+  const reason = cleanText(payload.reason);
+
+  const allowedTables = [
+    "historical_meetings",
+    "historical_meeting_attendance",
+    "historical_topics",
+    "historical_topic_attendance"
+  ];
+
+  if (!allowedTables.includes(tableName)) {
+    throw new Error("Jenis arsip tidak diizinkan.");
+  }
+
+  if (!isUUID(recordId)) {
+    throw new Error("ID arsip tidak valid.");
+  }
+
+  if (!["suspend", "restore", "delete"].includes(action)) {
+    throw new Error("Tindakan arsip tidak valid.");
+  }
+
+  if (!reason) {
+    throw new Error("Alasan pengelolaan arsip wajib diisi.");
+  }
+
+  if (reason.length > 1000) {
+    throw new Error("Alasan maksimal 1000 karakter.");
+  }
+
+  const roles = await getCurrentRoles();
+
+  if (
+    !roles.includes("admin") &&
+    !roles.includes("super_admin")
+  ) {
+    throw new Error(
+      "Pengelolaan arsip hanya dapat dilakukan Admin atau Super Admin."
+    );
+  }
+
+  const { data, error } = await supabase.rpc(
+    "manage_historical_archive_state",
+    {
+      p_table_name: tableName,
+      p_record_id: recordId,
+      p_action: action,
+      p_reason: reason
+    }
+  );
+
+  if (error) {
+    throw normalizeError(
+      error,
+      "Pengelolaan status arsip gagal."
+    );
+  }
+
+  if (!data || data.success !== true) {
+    throw new Error(
+      data?.message || "Backend belum mengonfirmasi perubahan arsip."
+    );
+  }
+
+  window.dispatchEvent(
+    new CustomEvent("tarbiyah:attendance-updated", {
+      detail: {
+        tableName,
+        recordId,
+        action: "historical-archive-" + action
+      }
+    })
+  );
+
+  return data;
+}
+
   /* ==========================================================
      9. API PUBLIK
   ========================================================== */
@@ -849,6 +941,7 @@ async function getAttendanceHistory(options) {
     getAttendanceHistory,
     getAttendanceSummary,
     correctMemberAttendance,
+    manageHistoricalArchiveState,
     cancelMemberAttendance
   });
 
