@@ -1,6 +1,7 @@
+
 /* =========================================================
    TARBIYAH — PRESENSI DASHBOARD
-   Version : 1.2.2
+   Version : 1.2.3
    Purpose : Statistik, riwayat presensi, jadwal kegiatan,
              koreksi, pembatalan, dan pengelolaan arsip.
 
@@ -13,17 +14,14 @@
    - historical_meeting_attendance
    - historical_topics
    - historical_topic_attendance
+   - historical_meeting_topics
+   - tarbiyah_topic_catalog
 
    ROLE:
    - super_admin : seluruh riwayat dan pengelolaan
    - admin       : seluruh riwayat dan pengelolaan
    - mentor      : anggota binaan aktif
    - anggota     : riwayat milik sendiri
-
-   ARCHIVE:
-   - active      : arsip aktif
-   - suspended   : arsip ditangguhkan
-   - deleted     : soft delete
 
    SAFETY:
    - Tidak menghapus data secara fisik.
@@ -36,7 +34,7 @@
   "use strict";
 
   const Dashboard = {
-    version: "1.2.2",
+    version: "1.2.3",
     isLoading: false,
     lastUpdated: null,
     lastAttendanceHistory: [],
@@ -167,8 +165,6 @@
     getAttendanceTimestamp(record) {
       if (!record) return null;
 
-      // Arsip historis tidak boleh menggunakan created_at
-      // sebagai tanggal kehadiran.
       if (
         record.history_type === "pertemuan" ||
         record.history_type === "topik"
@@ -180,8 +176,6 @@
         );
       }
 
-      // Presensi QR dan Manual menggunakan
-      // waktu kehadiran yang tercatat.
       return (
         record.attended_at ||
         record.created_at ||
@@ -482,7 +476,6 @@
         ? roles.map(role => this.normalizeRole(role))
         : [];
 
-      // Admin dan Super Admin dapat melihat semua.
       if (this.hasManagementRole()) {
         this.currentScope = {
           type: "all",
@@ -494,7 +487,6 @@
 
       const client = this.getClient();
 
-      // Mentor hanya melihat anggota binaan aktif.
       if (this.currentRoles.includes("mentor")) {
         const { data, error } = await client
           .from("mentor_assignments")
@@ -520,7 +512,6 @@
         return this.currentScope;
       }
 
-      // Anggota hanya melihat data miliknya sendiri.
       const { data: member, error: memberError } =
         await client
           .from("members")
@@ -694,6 +685,71 @@
     },
 
     // -----------------------------------------------------
+    // 13B. MENGAMBIL DAFTAR TOPIK DALAM PERTEMUAN
+    // -----------------------------------------------------
+
+    async getHistoricalMeetingTopics(meetingIds) {
+      if (!meetingIds.length) {
+        return new Map();
+      }
+
+      const client = this.getClient();
+      const topicsByMeeting = new Map();
+
+      const groups = this.chunkArray(
+        meetingIds,
+        200
+      );
+
+      for (const group of groups) {
+        const { data, error } = await client
+          .from("historical_meeting_topics")
+          .select(`
+            meeting_id,
+            topic_id,
+            sort_order,
+            topic:tarbiyah_topic_catalog (
+              id,
+              title
+            )
+          `)
+          .in("meeting_id", group)
+          .order("sort_order", {
+            ascending: true
+          });
+
+        if (error) {
+          throw new Error(
+            "Gagal membaca daftar topik pertemuan historis: " +
+            error.message
+          );
+        }
+
+        (data || []).forEach(row => {
+          const topic = Array.isArray(row.topic)
+            ? row.topic[0]
+            : row.topic;
+
+          if (!topic || !topic.id) {
+            return;
+          }
+
+          if (!topicsByMeeting.has(row.meeting_id)) {
+            topicsByMeeting.set(row.meeting_id, []);
+          }
+
+          topicsByMeeting.get(row.meeting_id).push({
+            id: topic.id,
+            title: topic.title || "Topik tanpa judul",
+            sort_order: row.sort_order || 0
+          });
+        });
+      }
+
+      return topicsByMeeting;
+    },
+
+    // -----------------------------------------------------
     // 14. MENGAMBIL SEMUA SUMBER PRESENSI
     // -----------------------------------------------------
 
@@ -794,9 +850,27 @@
         });
       }
 
+      // Ambil semua topik yang terhubung dengan
+      // pertemuan historis, bukan hanya topik yang
+      // memiliki catatan presensi tersendiri.
+      const allHistoricalMeetingIds = [
+        ...new Set([
+          ...meetingIds,
+          ...topicMeetingIds
+        ])
+      ];
+
+      const meetingTopicsMap =
+        await this.getHistoricalMeetingTopics(
+          allHistoricalMeetingIds
+        );
+
       // Normalisasi presensi pertemuan.
       const normalizedMeetings = meetingRows.map(row => {
         const meeting = meetingMap.get(row.meeting_id);
+
+        const meetingTopics =
+          meetingTopicsMap.get(row.meeting_id) || [];
 
         return {
           ...row,
@@ -823,13 +897,15 @@
                   ("Pertemuan " + meeting.meeting_number),
                 starts_at: meeting.meeting_date,
                 location_name:
-                  meeting.location_name || null
+                  meeting.location_name || null,
+                topics: meetingTopics
               }
             : {
                 id: row.meeting_id,
                 title: "Pertemuan historis",
                 starts_at: null,
-                location_name: null
+                location_name: null,
+                topics: meetingTopics
               }
         };
       });
@@ -844,21 +920,16 @@
 
         let archiveState = "active";
 
-        // Prioritas 1: status arsip catatan presensi.
         if (
           row.archive_state &&
           row.archive_state !== "active"
         ) {
           archiveState = row.archive_state;
-
-        // Prioritas 2: status arsip topik.
         } else if (
           topic?.archive_state &&
           topic.archive_state !== "active"
         ) {
           archiveState = topic.archive_state;
-
-        // Prioritas 3: status arsip pertemuan induk.
         } else {
           archiveState =
             meeting?.archive_state || "active";
@@ -1063,10 +1134,7 @@
       );
 
       const isLatest = this.isLatestAttendance(record);
-
-      const isHistorical =
-        this.isHistoricalAttendance(record);
-
+      const isHistorical = this.isHistoricalAttendance(record);
       const isAdmin = this.hasManagementRole();
 
       const isMentor =
@@ -1079,7 +1147,6 @@
         "delete"
       ].includes(mode);
 
-      // Judul modal.
       if (title) {
         const modalTitles = {
           view: "Detail Riwayat Kehadiran",
@@ -1095,7 +1162,6 @@
           "Detail Riwayat Kehadiran";
       }
 
-      // Informasi detail.
       const fields = [
         [
           "Kegiatan",
@@ -1144,12 +1210,10 @@
         });
       }
 
-      // Pengaturan visibilitas tanggal.
       if (dateWrap) {
         dateWrap.hidden = mode !== "correct";
       }
 
-      // Pengaturan visibilitas alasan.
       const requiresReason = [
         "correct",
         "cancel",
@@ -1186,13 +1250,11 @@
                   : "Alasan koreksi wajib diisi...";
       }
 
-      // Reset pemberitahuan.
       if (notice) {
         notice.hidden = true;
         notice.textContent = "";
       }
 
-      // Pengaturan tombol submit.
       if (submit) {
         const canSubmit =
           mode === "correct" &&
@@ -1231,7 +1293,6 @@
           submit.textContent = "Hapus Arsip";
         }
 
-        // Tombol bahaya untuk Delete dan Cancel.
         if (
           mode === "delete" ||
           mode === "cancel"
@@ -1244,7 +1305,6 @@
         }
       }
 
-      // Pemberitahuan khusus pengelolaan arsip.
       if (archiveMode && notice) {
         notice.hidden = false;
 
@@ -1317,7 +1377,6 @@
         "delete"
       ].includes(mode);
 
-      // Hanya mode yang diizinkan yang dapat diproses.
       if (
         !["correct", "cancel"].includes(mode) &&
         !archiveMode
@@ -1325,7 +1384,6 @@
         return;
       }
 
-      // Validasi alasan.
       if (!reason) {
         window.alert("Alasan wajib diisi.");
         reasonInput?.focus();
@@ -1339,7 +1397,6 @@
         return;
       }
 
-      // Validasi koreksi waktu.
       if (mode === "correct") {
         const dateValue = dateInput?.value || "";
         const parsedDate = new Date(dateValue);
@@ -1363,7 +1420,6 @@
         }
       }
 
-      // Validasi dan konfirmasi pembatalan presensi.
       if (mode === "cancel") {
         if (!this.isLatestAttendance(record)) {
           window.alert(
@@ -1394,7 +1450,6 @@
         if (!confirmed) return;
       }
 
-      // Validasi dan konfirmasi pengelolaan arsip.
       if (archiveMode) {
         const isHistorical =
           this.isHistoricalAttendance(record);
@@ -1441,7 +1496,6 @@
 
         const api = this.getAPI();
 
-        // Koreksi waktu presensi QR/Manual.
         if (mode === "correct") {
           if (
             typeof api.correctMemberAttendance !== "function"
@@ -1461,7 +1515,6 @@
           });
         }
 
-        // Pembatalan presensi QR/Manual.
         if (mode === "cancel") {
           if (
             typeof api.cancelMemberAttendance !== "function"
@@ -1477,7 +1530,6 @@
           });
         }
 
-        // Pengelolaan arsip historis.
         if (archiveMode) {
           if (
             typeof api.manageHistoricalArchiveState !== "function"
@@ -1769,9 +1821,61 @@
           this.getAttendanceTimestamp(record)
         );
 
+        // Kolom kegiatan dan daftar topik.
         const agendaCell = document.createElement("td");
-        agendaCell.textContent =
+
+        const agendaTitle = document.createElement("div");
+        agendaTitle.textContent =
           record.agenda?.title || "Agenda tidak tersedia";
+
+        agendaCell.appendChild(agendaTitle);
+
+        // Daftar topik ditampilkan hanya pada
+        // catatan presensi pertemuan historis.
+        const meetingTopics =
+          record.history_type === "pertemuan" &&
+          Array.isArray(record.agenda?.topics)
+            ? record.agenda.topics
+            : [];
+
+        if (meetingTopics.length) {
+          const topicWrap = document.createElement("div");
+
+          topicWrap.className =
+            "attendance-history-topics";
+
+          topicWrap.style.marginTop = "8px";
+          topicWrap.style.fontSize = "0.82rem";
+
+          const topicHeading = document.createElement("div");
+
+          topicHeading.textContent =
+            "Daftar topik pembahasan";
+
+          topicHeading.style.fontWeight = "600";
+          topicHeading.style.marginBottom = "4px";
+
+          const topicList = document.createElement("ol");
+
+          topicList.style.margin = "0";
+          topicList.style.paddingLeft = "20px";
+          topicList.style.lineHeight = "1.5";
+
+          meetingTopics.forEach(topic => {
+            const item = document.createElement("li");
+
+            item.textContent = topic.title;
+
+            topicList.appendChild(item);
+          });
+
+          topicWrap.append(
+            topicHeading,
+            topicList
+          );
+
+          agendaCell.appendChild(topicWrap);
+        }
 
         const statusCell = document.createElement("td");
 
@@ -1782,7 +1886,9 @@
         statusCell.appendChild(statusLabel);
 
         const actionContainer = document.createElement("div");
-        actionContainer.className = "attendance-history-actions";
+
+        actionContainer.className =
+          "attendance-history-actions";
 
         const addAction = (label, action) => {
           const button = document.createElement("button");
@@ -1795,10 +1901,8 @@
           actionContainer.appendChild(button);
         };
 
-        // Semua jenis riwayat dapat dibuka.
         addAction("Lihat", "view");
 
-        // Koreksi dan pembatalan hanya untuk QR/Manual.
         if (
           this.canManageAttendance() &&
           this.isLatestAttendance(record)
@@ -1810,7 +1914,6 @@
           }
         }
 
-        // Pengelolaan arsip hanya Admin/Super Admin.
         const isHistorical =
           this.isHistoricalAttendance(record);
 
@@ -1881,12 +1984,16 @@
         ...(this.lastAttendanceHistory || [])
       ];
 
-      // Pencarian berdasarkan judul, tanggal,
-      // metode, tipe riwayat, catatan, dan status.
       if (keyword) {
         records = records.filter(record => {
           const title =
             record.agenda?.title || "";
+
+          const topics = (
+            record.agenda?.topics || []
+          )
+            .map(topic => topic.title)
+            .join(" ");
 
           const date = this.formatDate(
             this.getAttendanceTimestamp(record)
@@ -1908,6 +2015,7 @@
 
           const searchable = [
             title,
+            topics,
             date,
             method,
             type,
@@ -1922,7 +2030,6 @@
         });
       }
 
-      // Filter historis dan status.
       if (
         statusFilter &&
         statusFilter !== "all" &&
@@ -1991,7 +2098,6 @@
             return actualStatus === targetStatus;
           }
 
-          // Filter metode presensi.
           if (
             normalizedFilter === "qr" ||
             normalizedFilter === "manual"
@@ -2041,7 +2147,6 @@
         );
       }
 
-      // Delegasi event seluruh tombol riwayat.
       if (tbody) {
         tbody.addEventListener("click", event => {
           const button = event.target.closest(
@@ -2075,10 +2180,7 @@
             return;
           }
 
-          // Aksi arsip hanya untuk Admin/Super Admin.
-          if (
-            action.startsWith("archive-")
-          ) {
+          if (action.startsWith("archive-")) {
             if (!this.hasManagementRole()) {
               window.alert(
                 "Hanya Admin atau Super Admin yang dapat mengelola arsip."
@@ -2104,7 +2206,6 @@
             return;
           }
 
-          // Koreksi dan pembatalan presensi.
           if (!this.canManageAttendance()) {
             window.alert(
               "Anda tidak memiliki akses pengelolaan presensi."
@@ -2124,7 +2225,6 @@
         });
       }
 
-      // Event modal.
       const modal = this.getElement(
         "[data-attendance-modal]"
       );
