@@ -727,7 +727,7 @@ getAttendanceTimestamp(record) {
     // 13B. MENGAMBIL DAFTAR TOPIK DALAM PERTEMUAN
     // -----------------------------------------------------
 
-    async getHistoricalMeetingTopics(meetingIds) {
+    async getHistoricalTopicsByMeetings(meetingIds) {
       const topicsByMeeting = new Map();
 
       if (!Array.isArray(meetingIds) || !meetingIds.length) {
