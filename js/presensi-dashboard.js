@@ -1905,185 +1905,218 @@ if (
       return result;
     },
 
-    // -----------------------------------------------------
-    // 22. RENDER RIWAYAT KEHADIRAN
-    // -----------------------------------------------------
 
-    renderAttendanceHistory(records) {
-      const tbody = this.getElement(
-        "[data-attendance-history]"
+// -----------------------------------------------------
+// 22. RENDER RIWAYAT KEHADIRAN
+// -----------------------------------------------------
+
+renderAttendanceHistory(records) {
+  const tbody = this.getElement(
+    "[data-attendance-history]"
+  );
+
+  if (!tbody) return;
+
+  tbody.replaceChildren();
+
+  if (!Array.isArray(records) || !records.length) {
+    const tr = document.createElement("tr");
+    const td = document.createElement("td");
+
+    td.colSpan = 3;
+
+    const empty = document.createElement("div");
+    empty.className = "attendance-empty";
+    empty.textContent =
+      "Belum ada catatan presensi yang dapat ditampilkan.";
+
+    td.appendChild(empty);
+    tr.appendChild(td);
+    tbody.appendChild(tr);
+
+    return;
+  }
+
+  records.forEach(record => {
+    const tr = document.createElement("tr");
+
+    // -------------------------------------------------
+    // KOLOM TANGGAL
+    // -------------------------------------------------
+
+    const dateCell = document.createElement("td");
+
+    dateCell.textContent = this.formatDate(
+      this.getAttendanceTimestamp(record)
+    );
+
+    // -------------------------------------------------
+    // KOLOM KEGIATAN DAN DAFTAR TOPIK
+    // -------------------------------------------------
+
+    const agendaCell = document.createElement("td");
+
+    const agendaTitle = document.createElement("div");
+
+    agendaTitle.textContent =
+      record.agenda?.title || "Agenda tidak tersedia";
+
+    agendaCell.appendChild(agendaTitle);
+
+    // Data topik utama berasal dari record.topics.
+    // record.agenda.topics dipertahankan sebagai fallback.
+    const meetingTopics =
+      record.history_type === "pertemuan"
+        ? (
+            Array.isArray(record.topics) &&
+            record.topics.length
+              ? record.topics
+              : Array.isArray(record.agenda?.topics)
+                ? record.agenda.topics
+                : []
+          )
+        : [];
+
+    if (meetingTopics.length) {
+      const topicWrap = document.createElement("div");
+
+      topicWrap.className =
+        "attendance-history-topics";
+
+      topicWrap.style.marginTop = "8px";
+      topicWrap.style.fontSize = "0.82rem";
+
+      const topicHeading = document.createElement("div");
+
+      topicHeading.textContent =
+        "Daftar topik pembahasan";
+
+      topicHeading.style.fontWeight = "600";
+      topicHeading.style.marginBottom = "4px";
+
+      const topicList = document.createElement("ol");
+
+      topicList.style.margin = "0";
+      topicList.style.paddingLeft = "20px";
+      topicList.style.lineHeight = "1.5";
+
+      meetingTopics.forEach(topic => {
+        const item = document.createElement("li");
+
+        item.textContent =
+          typeof topic === "string"
+            ? topic
+            : topic?.title || "Topik tidak tersedia";
+
+        topicList.appendChild(item);
+      });
+
+      topicWrap.append(
+        topicHeading,
+        topicList
       );
 
-      if (!tbody) return;
+      agendaCell.appendChild(topicWrap);
+    }
 
-      tbody.replaceChildren();
+    // -------------------------------------------------
+    // KOLOM STATUS DAN AKSI
+    // -------------------------------------------------
 
-      if (!Array.isArray(records) || !records.length) {
-        const tr = document.createElement("tr");
-        const td = document.createElement("td");
+    const statusCell = document.createElement("td");
 
-        td.colSpan = 3;
+    const statusLabel = document.createElement("div");
 
-        const empty = document.createElement("div");
-        empty.className = "attendance-empty";
-        empty.textContent =
-          "Belum ada catatan presensi yang dapat ditampilkan.";
+    statusLabel.textContent =
+      this.getAttendanceStatusLabel(record);
 
-        td.appendChild(empty);
-        tr.appendChild(td);
-        tbody.appendChild(tr);
+    statusCell.appendChild(statusLabel);
 
-        return;
-      }
+    const actionContainer = document.createElement("div");
 
-      records.forEach(record => {
-        const tr = document.createElement("tr");
+    actionContainer.className =
+      "attendance-history-actions";
 
-        const dateCell = document.createElement("td");
-        dateCell.textContent = this.formatDate(
-          this.getAttendanceTimestamp(record)
-        );
+    const addAction = (label, action) => {
+      const button = document.createElement("button");
 
-        // Kolom kegiatan dan daftar topik.
-        const agendaCell = document.createElement("td");
+      button.type = "button";
+      button.textContent = label;
+      button.dataset.attendanceAction = action;
+      button.dataset.attendanceId = String(record.id);
 
-        const agendaTitle = document.createElement("div");
-        agendaTitle.textContent =
-          record.agenda?.title || "Agenda tidak tersedia";
+      actionContainer.appendChild(button);
+    };
 
-        agendaCell.appendChild(agendaTitle);
+    addAction("Lihat", "view");
 
-        // Daftar topik ditampilkan hanya pada
-        // catatan presensi pertemuan historis.
-        const meetingTopics =
-          record.history_type === "pertemuan" &&
-          Array.isArray(record.agenda?.topics)
-            ? record.agenda.topics
-            : [];
-
-        if (meetingTopics.length) {
-          const topicWrap = document.createElement("div");
-
-          topicWrap.className =
-            "attendance-history-topics";
-
-          topicWrap.style.marginTop = "8px";
-          topicWrap.style.fontSize = "0.82rem";
-
-          const topicHeading = document.createElement("div");
-
-          topicHeading.textContent =
-            "Daftar topik pembahasan";
-
-          topicHeading.style.fontWeight = "600";
-          topicHeading.style.marginBottom = "4px";
-
-          const topicList = document.createElement("ol");
-
-          topicList.style.margin = "0";
-          topicList.style.paddingLeft = "20px";
-          topicList.style.lineHeight = "1.5";
-
-          meetingTopics.forEach(topic => {
-            const item = document.createElement("li");
-
-            item.textContent = topic.title;
-
-            topicList.appendChild(item);
-          });
-
-          topicWrap.append(
-            topicHeading,
-            topicList
-          );
-
-          agendaCell.appendChild(topicWrap);
-        }
-
-        const statusCell = document.createElement("td");
-
-        const statusLabel = document.createElement("div");
-        statusLabel.textContent =
-          this.getAttendanceStatusLabel(record);
-
-        statusCell.appendChild(statusLabel);
-
-        const actionContainer = document.createElement("div");
-
-        actionContainer.className =
-          "attendance-history-actions";
-
-        const addAction = (label, action) => {
-          const button = document.createElement("button");
-
-          button.type = "button";
-          button.textContent = label;
-          button.dataset.attendanceAction = action;
-          button.dataset.attendanceId = String(record.id);
-
-          actionContainer.appendChild(button);
-        };
-
-        addAction("Lihat", "view");
-
-        if (
-        this.canManageAttendance() &&
+    if (
+      this.canManageAttendance() &&
       (
         this.isLatestAttendance(record) ||
         this.isHistoricalAttendance(record)
       )
-      ) {
-          addAction("Koreksi", "correct");
+    ) {
+      addAction("Koreksi", "correct");
 
-          if (!record.cancelled_at) {
-            addAction("Batalkan", "cancel");
-          }
-        }
+      if (!record.cancelled_at) {
+        addAction("Batalkan", "cancel");
+      }
+    }
 
-        const isHistorical =
-          this.isHistoricalAttendance(record);
+    // -------------------------------------------------
+    // STATUS ARSIP HISTORIS
+    // -------------------------------------------------
 
-        const archiveState =
-          record.archive_state || "active";
+    const isHistorical =
+      this.isHistoricalAttendance(record);
 
-        if (
-          isHistorical &&
-          this.hasManagementRole()
-        ) {
-          if (archiveState === "active") {
-            addAction("Tangguhkan", "archive-suspend");
-            addAction("Hapus", "archive-delete");
-          } else {
-            addAction("Pulihkan", "archive-restore");
-          }
+    const archiveState =
+      record.archive_state || "active";
 
-          const archiveLabel =
-            document.createElement("small");
+    if (
+      isHistorical &&
+      this.hasManagementRole()
+    ) {
+      if (archiveState === "active") {
+        addAction("Tangguhkan", "archive-suspend");
+        addAction("Hapus", "archive-delete");
+      } else {
+        addAction("Pulihkan", "archive-restore");
+      }
 
-          archiveLabel.className =
-            "attendance-archive-state";
+      const archiveLabel =
+        document.createElement("small");
 
-          archiveLabel.textContent =
-            archiveState === "suspended"
-              ? "Arsip ditangguhkan"
-              : archiveState === "deleted"
-                ? "Arsip dihapus (non-permanen)"
-                : "Arsip aktif";
+      archiveLabel.className =
+        "attendance-archive-state";
 
-          statusCell.appendChild(archiveLabel);
-        }
+      archiveLabel.textContent =
+        archiveState === "suspended"
+          ? "Arsip ditangguhkan"
+          : archiveState === "deleted"
+            ? "Arsip dihapus (non-permanen)"
+            : "Arsip aktif";
 
-        statusCell.appendChild(actionContainer);
+      statusCell.appendChild(archiveLabel);
+    }
 
-        tr.append(
-          dateCell,
-          agendaCell,
-          statusCell
-        );
+    statusCell.appendChild(actionContainer);
 
-        tbody.appendChild(tr);
-      });
-    },
+    // -------------------------------------------------
+    // MASUKKAN KE TABEL
+    // -------------------------------------------------
+
+    tr.append(
+      dateCell,
+      agendaCell,
+      statusCell
+    );
+
+    tbody.appendChild(tr);
+  });
+},
+
 
     // -----------------------------------------------------
     // 23. FILTER DAN PENCARIAN RIWAYAT
