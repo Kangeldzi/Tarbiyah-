@@ -795,7 +795,16 @@ getAttendanceTimestamp(record) {
 
       return topicsByMeeting;
     },
-      
+
+    
+    // -----------------------------------------------------
+    // 13C. KOMPATIBILITAS NAMA FUNGSI TOPIK HISTORIS
+    // -----------------------------------------------------
+
+    async getHistoricalMeetingTopics(meetingIds) {
+      return await this.getHistoricalTopicsByMeetings(meetingIds);
+    },
+ 
     // -----------------------------------------------------
     // 14. MENGAMBIL SEMUA SUMBER PRESENSI
     // -----------------------------------------------------
