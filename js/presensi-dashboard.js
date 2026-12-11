@@ -2487,15 +2487,42 @@ this.eventsBound = true;
       try {
         this.getAPI();
 
-        const [
-          rate,
-          agendas,
-          history
-        ] = await Promise.all([
-          this.getAttendanceRate(),
-          this.getUpcomingAgendas(),
-          this.loadAttendanceHistory()
-        ]);
+        const diagnosticTask = (name, promise) =>
+  promise.catch(error => {
+    console.error(
+      `[TARBIYAH PRESENSI] Gagal pada proses: ${name}`,
+      {
+        name: error?.name,
+        message: error?.message,
+        code: error?.code,
+        details: error?.details,
+        hint: error?.hint,
+        stack: error?.stack,
+        error
+      }
+    );
+
+    throw error;
+  });
+
+const [
+  rate,
+  agendas,
+  history
+] = await Promise.all([
+  diagnosticTask(
+    "getAttendanceRate",
+    this.getAttendanceRate()
+  ),
+  diagnosticTask(
+    "getUpcomingAgendas",
+    this.getUpcomingAgendas()
+  ),
+  diagnosticTask(
+    "loadAttendanceHistory",
+    this.loadAttendanceHistory()
+  )
+]);
 
         const attendanceRecords = Array.isArray(history)
           ? history
