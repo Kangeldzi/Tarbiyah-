@@ -891,7 +891,7 @@ const topicRows = await this.fetchAttendanceTable(
 
       const meetingTopicsMap =
         await this.getHistoricalMeetingTopics(
-          historicalMeetingIds
+          allHistoricalMeetingIds
         );
 
       // Normalisasi presensi pertemuan.
