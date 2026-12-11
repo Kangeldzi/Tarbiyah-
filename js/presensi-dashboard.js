@@ -656,107 +656,121 @@ getAttendanceTimestamp(record) {
     // 13. MENGAMBIL DETAIL TOPIK HISTORIS
     // -----------------------------------------------------
 
-    async getHistoricalTopics(topicIds) {
-      if (!topicIds.length) {
-        return new Map();
-      }
+    
+async getHistoricalTopics(topicIds) {
+  const topicMap = new Map();
 
-      const client = this.getClient();
-      const topicMap = new Map();
+  if (!Array.isArray(topicIds) || !topicIds.length) {
+    return topicMap;
+  }
 
-      const groups = this.chunkArray(
-        topicIds,
-        200
-      );
+  const client = this.getClient();
+  const groups = this.chunkArray([...new Set(topicIds)], 200);
 
-      for (const group of groups) {
-        const { data, error } = await client
-          .from("historical_topics")
-          .select(`
-            id,
-            meeting_id,
-            topic_number,
-            title,
-            description,
-            sort_order,
-            archive_state
-          `)
-          .in("id", group);
+  for (const group of groups) {
+    const { data: relations, error: relationError } = await client
+      .from("historical_meeting_topics")
+      .select("meeting_id, topic_id, sort_order")
+      .in("topic_id", group)
+      .order("sort_order", { ascending: true });
 
-        if (error) throw error;
+    if (relationError) throw relationError;
 
-        (data || []).forEach(topic => {
-          topicMap.set(topic.id, topic);
-        });
-      }
+    const catalogIds = [
+      ...new Set((relations || []).map(row => row.topic_id).filter(Boolean))
+    ];
 
-      return topicMap;
-    },
+    if (!catalogIds.length) continue;
+
+    const { data: catalog, error: catalogError } = await client
+      .from("tarbiyah_topic_catalog")
+      .select("id, title, description")
+      .in("id", catalogIds);
+
+    if (catalogError) throw catalogError;
+
+    const catalogMap = new Map(
+      (catalog || []).map(item => [item.id, item])
+    );
+
+    (relations || []).forEach(relation => {
+      const topic = catalogMap.get(relation.topic_id);
+      if (!topic) return;
+
+      topicMap.set(relation.topic_id, {
+        id: topic.id,
+        meeting_id: relation.meeting_id,
+        title: topic.title,
+        description: topic.description || "",
+        sort_order: relation.sort_order
+      });
+    });
+  }
+
+  return topicMap;
+},
+
 
     // -----------------------------------------------------
     // 13B. MENGAMBIL DAFTAR TOPIK DALAM PERTEMUAN
-    // -----------------------------------------------------
+    // -----------------------------------------------------  
 
-    async getHistoricalMeetingTopics(meetingIds) {
-      if (!meetingIds.length) {
-        return new Map();
+     async getHistoricalTopicsByMeetings(meetingIds) {
+  const topicsByMeeting = new Map();
+
+  if (!Array.isArray(meetingIds) || !meetingIds.length) {
+    return topicsByMeeting;
+  }
+
+  const client = this.getClient();
+  const groups = this.chunkArray([...new Set(meetingIds)], 200);
+
+  for (const group of groups) {
+    const { data: relations, error: relationError } = await client
+      .from("historical_meeting_topics")
+      .select("meeting_id, topic_id, sort_order")
+      .in("meeting_id", group)
+      .order("sort_order", { ascending: true });
+
+    if (relationError) throw relationError;
+
+    const topicIds = [
+      ...new Set((relations || []).map(row => row.topic_id).filter(Boolean))
+    ];
+
+    if (!topicIds.length) continue;
+
+    const { data: catalog, error: catalogError } = await client
+      .from("tarbiyah_topic_catalog")
+      .select("id, title, description")
+      .in("id", topicIds);
+
+    if (catalogError) throw catalogError;
+
+    const catalogMap = new Map(
+      (catalog || []).map(item => [item.id, item])
+    );
+
+    (relations || []).forEach(relation => {
+      const topic = catalogMap.get(relation.topic_id);
+      if (!topic) return;
+
+      if (!topicsByMeeting.has(relation.meeting_id)) {
+        topicsByMeeting.set(relation.meeting_id, []);
       }
 
-      const client = this.getClient();
-      const topicsByMeeting = new Map();
+      topicsByMeeting.get(relation.meeting_id).push({
+        id: topic.id,
+        title: topic.title,
+        description: topic.description || "",
+        sort_order: relation.sort_order
+      });
+    });
+  }
 
-      const groups = this.chunkArray(
-        meetingIds,
-        200
-      );
+  return topicsByMeeting;
+},
 
-      for (const group of groups) {
-        const { data, error } = await client
-          .from("historical_meeting_topics")
-          .select(`
-            meeting_id,
-            topic_id,
-            sort_order,
-            topic:tarbiyah_topic_catalog (
-              id,
-              title
-            )
-          `)
-          .in("meeting_id", group)
-          .order("sort_order", {
-            ascending: true
-          });
-
-        if (error) {
-          throw new Error(
-            "Gagal membaca daftar topik pertemuan historis: " +
-            error.message
-          );
-        }
-
-        (data || []).forEach(row => {
-          const topic = Array.isArray(row.topic)
-            ? row.topic[0]
-            : row.topic;
-
-          if (!topic || !topic.id) {
-            return;
-          }
-
-          if (!topicsByMeeting.has(row.meeting_id)) {
-            topicsByMeeting.set(row.meeting_id, []);
-          }
-
-          topicsByMeeting.get(row.meeting_id).push({
-            id: topic.id,
-            title: topic.title || "Topik tanpa judul",
-            sort_order: row.sort_order || 0
-          });
-        });
-      }
-
-      return topicsByMeeting;
-    },
 
     // -----------------------------------------------------
     // 14. MENGAMBIL SEMUA SUMBER PRESENSI
@@ -838,6 +852,10 @@ const topicRows = await this.fetchAttendanceTable(
         this.getHistoricalTopics(topicIds)
       ]);
 
+       const topicsByMeeting = await this.getHistoricalTopicsByMeetings(
+       [...meetingMap.keys()]
+       );
+       
       const topicMeetingIds = [
         ...new Set(
           [...topicMap.values()]
@@ -873,7 +891,7 @@ const topicRows = await this.fetchAttendanceTable(
 
       const meetingTopicsMap =
         await this.getHistoricalMeetingTopics(
-          allHistoricalMeetingIds
+          historicalMeetingIds
         );
 
       // Normalisasi presensi pertemuan.
@@ -890,6 +908,7 @@ const topicRows = await this.fetchAttendanceTable(
   history_table: "historical_meeting_attendance",
   history_type: "pertemuan",
   attendance_method: "historis",
+  topics: topicsByMeeting.get(row.meeting_id) || [],
   attended_at: row.attended_at || null,
   meeting_date: meeting?.meeting_date || null,
   agenda: meeting
@@ -1209,6 +1228,15 @@ openAttendanceModal(record, mode) {
     ]
   ];
 
+   if (Array.isArray(record.topics) && record.topics.length) {
+  fields.push([
+    "Materi / Topik Pertemuan",
+    record.topics
+      .map((topic, index) => `${index + 1}. ${topic.title}`)
+      .join("\n")
+  ]);
+}
+   
   if (content) {
     content.replaceChildren();
 
