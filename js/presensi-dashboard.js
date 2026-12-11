@@ -378,6 +378,7 @@ getAttendanceTimestamp(record) {
       );
     },
 
+    
     // -----------------------------------------------------
     // 8. HITUNG KEHADIRAN AGENDA SELESAI
     // -----------------------------------------------------
@@ -413,7 +414,10 @@ getAttendanceTimestamp(record) {
               head: true
             })
             .in("agenda_id", agendaGroup)
-            .in("member_id", memberGroup);
+            .in("member_id", memberGroup)
+            .or(
+              "attendance_status.eq.hadir,attendance_status.is.null"
+            );
 
           if (error) throw error;
 
@@ -425,43 +429,122 @@ getAttendanceTimestamp(record) {
     },
 
     // -----------------------------------------------------
+    // 8A. HITUNG KEHADIRAN PERTEMUAN HISTORIS
+    // -----------------------------------------------------
+
+    async getHistoricalMeetingAttendanceCount(
+      meetingIds,
+      memberIds
+    ) {
+      if (!meetingIds.length || !memberIds.length) {
+        return 0;
+      }
+
+      const client = this.getClient();
+
+      const meetingChunks = this.chunkArray(
+        meetingIds,
+        200
+      );
+
+      const memberChunks = this.chunkArray(
+        memberIds,
+        200
+      );
+
+      let total = 0;
+
+      for (const meetingGroup of meetingChunks) {
+        for (const memberGroup of memberChunks) {
+          const { count, error } = await client
+            .from("historical_meeting_attendance")
+            .select("id", {
+              count: "exact",
+              head: true
+            })
+            .in("meeting_id", meetingGroup)
+            .in("member_id", memberGroup)
+            .or(
+              "attendance_status.eq.hadir,attendance_status.is.null"
+            );
+
+          if (error) throw error;
+
+          total += count || 0;
+        }
+      }
+
+      return total;
+    },
+
+    
+    // -----------------------------------------------------
     // 9. PERSENTASE KEHADIRAN
     // -----------------------------------------------------
 
     async getAttendanceRate() {
       const [
         activeMemberIds,
-        completedAgendaIds
+        completedAgendaIds,
+        historicalMeetingIds
       ] = await Promise.all([
         this.getActiveMemberIds(),
-        this.getCompletedAgendaIds()
+
+        this.getCompletedAgendaIds(),
+
+        this.getAllIds(
+          "historical_meetings",
+          "id"
+        )
       ]);
 
       const activeCount = activeMemberIds.length;
-      const agendaCount = completedAgendaIds.length;
 
-      if (!activeCount || !agendaCount) {
+      // Gabungkan kegiatan terbaru dan historis.
+      const totalMeetingCount =
+        completedAgendaIds.length +
+        historicalMeetingIds.length;
+
+      if (!activeCount || !totalMeetingCount) {
         return null;
       }
 
-      const actualAttendance =
-        await this.getCompletedAttendanceCount(
+      // Hitung kehadiran dari kedua sumber.
+      const [
+        latestAttendance,
+        historicalAttendance
+      ] = await Promise.all([
+        this.getCompletedAttendanceCount(
           completedAgendaIds,
           activeMemberIds
-        );
+        ),
 
+        this.getHistoricalMeetingAttendanceCount(
+          historicalMeetingIds,
+          activeMemberIds
+        )
+      ]);
+
+      const actualAttendance =
+        latestAttendance + historicalAttendance;
+
+      // Total kesempatan hadir seluruh anggota.
       const possibleAttendance =
-        activeCount * agendaCount;
+        activeCount * totalMeetingCount;
 
       if (!possibleAttendance) {
         return null;
       }
 
+      const percentage =
+        (actualAttendance / possibleAttendance) * 100;
+
       return Math.min(
         100,
-        (actualAttendance / possibleAttendance) * 100
+        Math.max(0, percentage)
       );
     },
+
 
     // -----------------------------------------------------
     // 10. MENENTUKAN CAKUPAN RIWAYAT BERDASARKAN ROLE
