@@ -1368,7 +1368,24 @@ openAttendanceModal(record, mode) {
   modal.hidden = false;
   document.body.style.overflow = "hidden";
 },
- 
+
+     
+closeAttendanceModal() {
+  const modal = this.getElement(
+    "[data-attendance-modal]"
+  );
+
+  if (modal) {
+    modal.hidden = true;
+  }
+
+  document.body.style.overflow = "";
+
+  this.activeModalRecord = null;
+  this.activeModalMode = null;
+},
+
+
     // -----------------------------------------------------
     // 18. SUBMIT MODAL
     // -----------------------------------------------------
