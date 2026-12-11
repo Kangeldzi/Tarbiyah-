@@ -1,4 +1,3 @@
-
 /* =========================================================
    TARBIYAH — PRESENSI DASHBOARD
    Version : 1.2.4
@@ -700,9 +699,6 @@ getAttendanceTimestamp(record) {
       }
 
       return results;
-    },
-
-   
     },
 
     // -----------------------------------------------------
