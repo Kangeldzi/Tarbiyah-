@@ -1,3 +1,4 @@
+
 /* =========================================================
    TARBIYAH — PRESENSI DASHBOARD
    Version : 1.2.4
@@ -119,31 +120,31 @@
     },
 
     formatDateTimeLocal(value) {
-      if (!value) {
-        return "";
-      }
+  if (!value) {
+    return "";
+  }
 
-      const date = new Date(value);
+  const date = new Date(value);
 
-      if (Number.isNaN(date.getTime())) {
-        return "";
-      }
+  if (Number.isNaN(date.getTime())) {
+    return "";
+  }
 
-      const pad = number =>
-        String(number).padStart(2, "0");
+  const pad = number =>
+    String(number).padStart(2, "0");
 
-      return (
-        date.getFullYear() +
-        "-" +
-        pad(date.getMonth() + 1) +
-        "-" +
-        pad(date.getDate()) +
-        "T" +
-        pad(date.getHours()) +
-        ":" +
-        pad(date.getMinutes())
-      );
-    },
+  return (
+    date.getFullYear() +
+    "-" +
+    pad(date.getMonth() + 1) +
+    "-" +
+    pad(date.getDate()) +
+    "T" +
+    pad(date.getHours()) +
+    ":" +
+    pad(date.getMinutes())
+  );
+},
 
     chunkArray(array, size) {
       const result = [];
@@ -165,31 +166,33 @@
       ];
     },
 
-    getAttendanceTimestamp(record) {
-      if (!record) return null;
+    
+getAttendanceTimestamp(record) {
+  if (!record) return null;
 
-      // Baris inventaris bukan catatan presensi; tanggal yang ditampilkan
-      // berasal dari tanggal pertemuan/agenda induknya.
-      if (record.is_meeting_placeholder) {
-        return record.meeting_date || record.agenda?.starts_at || null;
-      }
+  // Baris inventaris bukan catatan presensi; tanggal yang ditampilkan
+  // berasal dari tanggal pertemuan/agenda induknya.
+  if (record.is_meeting_placeholder) {
+    return record.meeting_date || record.agenda?.starts_at || null;
+  }
 
-      // Presensi historis: gunakan hanya waktu kehadiran yang tercatat.
-      // Jangan gunakan meeting_date atau created_at sebagai pengganti.
-      if (
-        record.history_type === "pertemuan" ||
-        record.history_type === "topik"
-      ) {
-        return record.attended_at || null;
-      }
+  // Presensi historis: gunakan hanya waktu kehadiran yang tercatat.
+  // Jangan gunakan meeting_date atau created_at sebagai pengganti.
+  if (
+    record.history_type === "pertemuan" ||
+    record.history_type === "topik"
+  ) {
+    return record.attended_at || null;
+  }
 
-      // Presensi QR dan Manual.
-      return (
-        record.attended_at ||
-        record.created_at ||
-        null
-      );
-    },
+  // Presensi QR dan Manual.
+  return (
+    record.attended_at ||
+    record.created_at ||
+    null
+  );
+},
+
 
     normalizeRole(role) {
       return String(
@@ -227,18 +230,18 @@
     },
 
     isHistoricalAttendance(record) {
-      return (
-        record &&
-        (
-          record.history_type === "pertemuan" ||
-          record.history_type === "topik"
-        ) &&
-        (
-          record.history_table === "historical_meeting_attendance" ||
-          record.history_table === "historical_topic_attendance"
-        ) &&
-        record.original_id
-      );
+    return (
+    record &&
+    (
+      record.history_type === "pertemuan" ||
+      record.history_type === "topik"
+    ) &&
+    (
+      record.history_table === "historical_meeting_attendance" ||
+      record.history_table === "historical_topic_attendance"
+    ) &&
+    record.original_id
+     );
     },
 
     // -----------------------------------------------------
@@ -346,6 +349,7 @@
       return count || 0;
     },
 
+   
     // -----------------------------------------------------
     // 6. ANGGOTA AKTIF
     // -----------------------------------------------------
@@ -382,6 +386,7 @@
       );
     },
 
+    
     // -----------------------------------------------------
     // 8. HITUNG KEHADIRAN AGENDA SELESAI
     // -----------------------------------------------------
@@ -480,276 +485,7 @@
       return total;
     },
 
-    // -----------------------------------------------------
-    // 9. PERSENTASE KEHADIRAN
-    // -----------------------------------------------------
-
-    async getAttendanceRate() {
-      const [
-        activeMemberIds,
-        completedAgendaIds,
-        historicalMeetingIds
-      ] = await Promise.all([
-        this.getActiveMemberIds(),
-
-        this.getCompletedAgendaIds(),
-
-        this.getAllIds(
-          "historical_meetings",
-          "id"
-        )
-      ]);
-
-      const activeCount = activeMemberIds.length;
-
-      // Gabungkan kegiatan terbaru dan historis.
-      const totalMeetingCount =
-        completedAgendaIds.length +
-        historicalMeetingIds.length;
-
-      if (!activeCount || !totalMeetingCount) {
-        return null;
-      }
-
-      // Hitung kehadiran dari kedua sumber.
-      const [
-        latestAttendance,
-        historicalAttendance
-      ] = await Promise.all([
-        this.getCompletedAttendanceCount(
-          completedAgendaIds,
-          activeMemberIds
-        ),
-
-        this.getHistoricalMeetingAttendanceCount(
-          historicalMeetingIds,
-          activeMemberIds
-        )
-      ]);
-
-      const actualAttendance =
-        latestAttendance + historicalAttendance;
-
-      // Total kesempatan hadir seluruh anggota.
-      const possibleAttendance =
-        activeCount * totalMeetingCount;
-
-      if (!possibleAttendance) {
-        return null;
-      }
-
-      const percentage =
-        (actualAttendance / possibleAttendance) * 100;
-
-      return Math.min(
-        100,
-        Math.max(0, percentage)
-      );
-    },
-
-    // -----------------------------------------------------
-    // 10. MENENTUKAN CAKUPAN RIWAYAT BERDASARKAN ROLE
-    // -----------------------------------------------------
-
-    async getAttendanceScope() {
-      const api = this.getAPI();
-
-      const [user, roles] = await Promise.all([
-        api.getCurrentUser(),
-        api.getCurrentRoles()
-      ]);
-
-      if (!user || !user.id) {
-        throw new Error(
-          "Identitas pengguna tidak ditemukan."
-        );
-      }
-
-      this.currentRoles = Array.isArray(roles)
-        ? roles.map(role => this.normalizeRole(role))
-        : [];
-
-      if (this.hasManagementRole()) {
-        this.currentScope = {
-          type: "all",
-          memberIds: null
-        };
-
-        return this.currentScope;
-      }
-
-      const client = this.getClient();
-
-      if (this.currentRoles.includes("mentor")) {
-        const { data, error } = await client
-          .from("mentor_assignments")
-          .select("member_id")
-          .eq("mentor_user_id", user.id)
-          .eq("is_active", true);
-
-        if (error) throw error;
-
-        const memberIds = [
-          ...new Set(
-            (data || [])
-              .map(item => item.member_id)
-              .filter(Boolean)
-          )
-        ];
-
-        this.currentScope = {
-          type: "mentor",
-          memberIds
-        };
-
-        return this.currentScope;
-      }
-
-      const { data: member, error: memberError } =
-        await client
-          .from("members")
-          .select("id")
-          .eq("user_id", user.id)
-          .maybeSingle();
-
-      if (memberError) throw memberError;
-
-      this.currentScope = {
-        type: "member",
-        memberIds: member ? [member.id] : []
-      };
-
-      return this.currentScope;
-    },
-
-    // -----------------------------------------------------
-    // 11. HELPER PAGINATION PRESENSI
-    // -----------------------------------------------------
-
-    async fetchAttendanceTable(
-      table,
-      columns,
-      memberIds
-    ) {
-      const client = this.getClient();
-      const pageSize = 500;
-
-      const groups = memberIds === null
-        ? [null]
-        : this.chunkArray(memberIds, 200);
-
-      const results = [];
-
-      for (const memberGroup of groups) {
-        if (
-          Array.isArray(memberGroup) &&
-          !memberGroup.length
-        ) {
-          continue;
-        }
-
-        let offset = 0;
-
-        while (true) {
-          let query = client
-            .from(table)
-            .select(columns)
-            .order("created_at", {
-              ascending: false
-            })
-            .range(offset, offset + pageSize - 1);
-
-          if (memberGroup) {
-            query = query.in(
-              "member_id",
-              memberGroup
-            );
-          }
-
-          const { data, error } = await query;
-
-          if (error) throw error;
-
-          const rows = data || [];
-
-          results.push(...rows);
-
-          if (rows.length < pageSize) break;
-
-          offset += pageSize;
-        }
-      }
-
-      return results;
-    },
-
-    // -----------------------------------------------------
-    // 12. AMBIL DATA PRESENSI TERBARU
-    // -----------------------------------------------------
-
-    async getLatestAttendance(memberIds) {
-      const columns = `
-        id,
-        agenda_id,
-        member_id,
-        attendance_status,
-        attendance_method,
-        attended_at,
-        created_at,
-        scanned_by,
-        attendance_note,
-        manual_reason
-      `;
-
-      const rows = await this.fetchAttendanceTable(
-        "kajian_attendance",
-        columns,
-        memberIds
-      );
-
-      return rows.map(record => ({
-        ...record,
-        history_type: "terbaru",
-        history_table: "kajian_attendance"
-      }));
-    },
-
-      const meetingChunks = this.chunkArray(
-        meetingIds,
-        200
-      );
-
-      const memberChunks = this.chunkArray(
-        memberIds,
-        200
-      );
-
-      let total = 0;
-
-      for (const meetingGroup of meetingChunks) {
-        for (const memberGroup of memberChunks) {
-          const { count, error } = await client
-            .from("historical_meeting_attendance")
-            .select("id", {
-              count: "exact",
-              head: true
-            })
-            .in("meeting_id", meetingGroup)
-            .in("member_id", memberGroup)
-            .or(
-              "attendance_status.eq.hadir,attendance_status.is.null"
-            );
-
-          if (error) throw error;
-
-          total += count || 0;
-        }
-      }
-
-      return total;
-    },
-
-
+    
     // -----------------------------------------------------
     // 9. PERSENTASE KEHADIRAN
     // -----------------------------------------------------
@@ -966,6 +702,9 @@
       return results;
     },
 
+   
+    },
+
     // -----------------------------------------------------
     // 12. MENGAMBIL DETAIL PERTEMUAN HISTORIS
     // -----------------------------------------------------
@@ -1064,7 +803,7 @@
       };
     },
 
-
+    
     // -----------------------------------------------------
     // 13. MENGAMBIL DETAIL TOPIK HISTORIS
     // -----------------------------------------------------
@@ -1164,7 +903,7 @@
           throw relationError;
         }
 
-              const topicIds = [
+        const topicIds = [
           ...new Set(
             (relations || [])
               .map(row => row.topic_id)
@@ -1208,7 +947,7 @@
       return topicsByMeeting;
     },
 
-
+    
     // -----------------------------------------------------
     // 13C. KOMPATIBILITAS NAMA FUNGSI TOPIK HISTORIS
     // -----------------------------------------------------
@@ -1216,7 +955,7 @@
     async getHistoricalMeetingTopics(meetingIds) {
       return await this.getHistoricalTopicsByMeetings(meetingIds);
     },
-
+ 
     // -----------------------------------------------------
     // 14. MENGAMBIL SEMUA SUMBER PRESENSI
     // -----------------------------------------------------
@@ -1293,6 +1032,7 @@
         additionalMeetings.forEach((meeting, id) => meetingMap.set(id, meeting));
       }
 
+       
       // Muat daftar topik setelah seluruh metadata pertemuan tersedia.
       const topicsByMeeting = await this.getHistoricalMeetingTopics(
         [...meetingMap.keys()]
@@ -1314,6 +1054,8 @@
             ? {
                 id: meeting.id,
                 title: meeting.title || ("Pertemuan " + meeting.meeting_number),
+
+   
                 starts_at: meeting.meeting_date,
                 location_name: meeting.location_name || null,
                 topics: topicsByMeeting.get(row.meeting_id) || []
@@ -1537,85 +1279,84 @@
       );
     },
 
+      
+openAttendanceModal(record, mode) {
+  const modal = this.getElement(
+    "[data-attendance-modal]"
+  );
 
-    openAttendanceModal(record, mode) {
-      const modal = this.getElement(
-        "[data-attendance-modal]"
-      );
+  if (!modal || !record) return;
 
-      if (!modal || !record || record.is_meeting_placeholder) return;
+  this.activeModalRecord = record;
+  this.activeModalMode = mode;
 
-      this.activeModalRecord = record;
-      this.activeModalMode = mode;
+  const title = this.getElement(
+    "#attendance-modal-title"
+  );
 
-      const title = this.getElement(
-        "#attendance-modal-title"
-      );
+  const content = this.getModalElement(
+    "[data-attendance-modal-content]"
+  );
 
-      const content = this.getModalElement(
-        "[data-attendance-modal-content]"
-      );
+  const dateWrap = this.getModalElement(
+    "[data-modal-datetime-wrap]"
+  );
 
-      const dateWrap = this.getModalElement(
-        "[data-modal-datetime-wrap]"
-      );
+  const reasonWrap = this.getModalElement(
+    "[data-modal-reason-wrap]"
+  );
 
-      const reasonWrap = this.getModalElement(
-        "[data-modal-reason-wrap]"
-      );
+  const notice = this.getModalElement(
+    "[data-attendance-modal-notice]"
+  );
 
-      const notice = this.getModalElement(
-        "[data-attendance-modal-notice]"
-      );
+  const submit = this.getModalElement(
+    "[data-modal-submit]"
+  );
 
-      const submit = this.getModalElement(
-        "[data-modal-submit]"
-      );
+  const dateInput = this.getElement(
+    "#attendance-modal-datetime"
+  );
 
-      const dateInput = this.getElement(
-        "#attendance-modal-datetime"
-      );
+  const reasonInput = this.getElement(
+    "#attendance-modal-reason"
+  );
 
-      const reasonInput = this.getElement(
-        "#attendance-modal-reason"
-      );
+  const isLatest = this.isLatestAttendance(record);
+  const isHistorical = this.isHistoricalAttendance(record);
+  const isAdmin = this.hasManagementRole();
 
-      const isLatest = this.isLatestAttendance(record);
-      const isHistorical = this.isHistoricalAttendance(record);
-      const isAdmin = this.hasManagementRole();
+  const isMentor =
+    this.currentRoles.includes("mentor") &&
+    !isAdmin;
 
-      const isMentor =
-        this.currentRoles.includes("mentor") &&
-        !isAdmin;
+  const isHistoricalMeeting =
+    record.history_type === "pertemuan";
 
-      const isHistoricalMeeting =
-        record.history_type === "pertemuan";
+  const isHistoricalTopic =
+    record.history_type === "topik";
 
-      const isHistoricalTopic =
-        record.history_type === "topik";
+  const historicalTable =
+    isHistoricalMeeting
+      ? "historical_meeting_attendance"
+      : isHistoricalTopic
+        ? "historical_topic_attendance"
+        : null;
 
-      const historicalTable =
-        isHistoricalMeeting
-          ? "historical_meeting_attendance"
-          : isHistoricalTopic
-            ? "historical_topic_attendance"
-            : null;
+  const canCorrectHistorical =
+    isHistorical &&
+    !!historicalTable &&
+    isAdmin;
 
-      const canCorrectHistorical =
-        isHistorical &&
-        !!historicalTable &&
-        isAdmin;
+  const archiveMode = [
+    "suspend",
+    "restore",
+    "delete"
+  ].includes(mode);
 
-      const archiveMode = [
-        "suspend",
-        "restore",
-        "delete"
-      ].includes(mode);
-
-      if (title) {
-        const modalTitles = {
-
-          view: "Detail Riwayat Kehadiran",
+  if (title) {
+    const modalTitles = {
+      view: "Detail Riwayat Kehadiran",
       correct: "Koreksi Waktu Presensi",
       cancel: "Konfirmasi Pembatalan Presensi",
       suspend: "Tangguhkan Arsip Historis",
@@ -1665,10 +1406,12 @@
     "Materi / Topik Pertemuan",
     record.topics
       .map((topic, index) => `${index + 1}. ${topic.title}`)
+
+
       .join("\n")
   ]);
 }
-
+   
   if (content) {
     content.replaceChildren();
 
@@ -1829,7 +1572,7 @@
   document.body.style.overflow = "hidden";
 },
 
-
+     
 closeAttendanceModal() {
   const modal = this.getElement(
     "[data-attendance-modal]"
@@ -1914,17 +1657,17 @@ closeAttendanceModal() {
         }
 
         const isHistorical =
-          this.isHistoricalAttendance(record);
+  this.isHistoricalAttendance(record);
 
-        if (
-          !this.isLatestAttendance(record) &&
-          !isHistorical
-        ) {
-          window.alert(
-            "Sumber data presensi tidak dikenali atau tidak dapat dikoreksi."
-          );
-          return;
-        }
+if (
+  !this.isLatestAttendance(record) &&
+  !isHistorical
+) {
+  window.alert(
+    "Sumber data presensi tidak dikenali atau tidak dapat dikoreksi."
+  );
+  return;
+}
       }
 
       if (mode === "cancel") {
@@ -2004,38 +1747,40 @@ closeAttendanceModal() {
         const api = this.getAPI();
 
         if (mode === "correct") {
-          const newAttendedAt = new Date(
-            dateInput.value
-          ).toISOString();
+  const newAttendedAt = new Date(
+    dateInput.value
+  ).toISOString();
 
-          if (this.isLatestAttendance(record)) {
-            await api.correctMemberAttendance({
-              agenda_id: record.agenda_id,
-              member_id: record.member_id,
-              new_attended_at: newAttendedAt,
-              reason
-            });
-          } else if (this.isHistoricalAttendance(record)) {
-            if (
-              typeof api.correctHistoricalMemberAttendance !== "function"
-            ) {
-              throw new Error(
-                "API koreksi arsip historis belum tersedia."
-              );
-            }
+  if (this.isLatestAttendance(record)) {
+    await api.correctMemberAttendance({
+      agenda_id: record.agenda_id,
+      member_id: record.member_id,
+      new_attended_at: newAttendedAt,
+      reason
+    });
 
-            await api.correctHistoricalMemberAttendance({
-              table_name: record.history_table,
-              record_id: record.original_id,
-              new_attended_at: newAttendedAt,
-              reason
-            });
-          } else {
-            throw new Error(
-              "Sumber data presensi tidak valid untuk dikoreksi."
-            );
-          }
-        }
+
+  } else if (this.isHistoricalAttendance(record)) {
+    if (
+      typeof api.correctHistoricalMemberAttendance !== "function"
+    ) {
+      throw new Error(
+        "API koreksi arsip historis belum tersedia."
+      );
+    }
+
+    await api.correctHistoricalMemberAttendance({
+      table_name: record.history_table,
+      record_id: record.original_id,
+      new_attended_at: newAttendedAt,
+      reason
+    });
+  } else {
+    throw new Error(
+      "Sumber data presensi tidak valid untuk dikoreksi."
+    );
+  }
+}
 
         if (mode === "cancel") {
           if (
@@ -2066,37 +1811,6 @@ closeAttendanceModal() {
             record_id: record.original_id,
             action: mode,
             reason
-          });
-        }
-
-        this.closeAttendanceModal();
-
-        await this.refresh();
-
-        console.info(
-          "[TARBIYAH PRESENSI] Aksi berhasil:",
-          mode
-        );
-
-      } catch (error) {
-        console.error(
-          "[TARBIYAH PRESENSI] Modal action error:",
-          error
-        );
-
-        window.alert(
-          error?.message ||
-          "Aksi presensi gagal diproses."
-        );
-
-      } finally {
-        if (submit) {
-          submit.disabled = false;
-        }
-      }
-    },
-
-               reason
           });
         }
 
@@ -2397,6 +2111,7 @@ renderAttendanceHistory(records) {
 
     agendaCell.appendChild(agendaTitle);
 
+
     // Data topik utama berasal dari record.topics.
     // record.agenda.topics dipertahankan sebagai fallback.
     const meetingTopics =
@@ -2547,7 +2262,7 @@ renderAttendanceHistory(records) {
       statusCell
     );
 
-        tbody.appendChild(tr);
+    tbody.appendChild(tr);
   });
 },
 
@@ -2747,6 +2462,7 @@ renderAttendanceHistory(records) {
         );
       }
 
+
       if (tbody) {
         tbody.addEventListener("click", event => {
           const button = event.target.closest(
@@ -2825,7 +2541,7 @@ renderAttendanceHistory(records) {
         });
       }
 
-
+      
 const dashboard = this;
 
 // Event modal.
@@ -2995,9 +2711,8 @@ this.eventsBound = true;
         this.getAPI();
 
         const diagnosticTask = (name, promise) =>
-          promise.catch(error => {
-
-      console.error(
+  promise.catch(error => {
+    console.error(
       `[TARBIYAH PRESENSI] Gagal pada proses: ${name}`,
       {
         name: error?.name,
@@ -3216,4 +2931,3 @@ const [
   }
 
 })();
-
