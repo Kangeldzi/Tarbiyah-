@@ -499,6 +499,232 @@
         padding: 8px 10px;
       }
     }
+
+    
+/* =====================================================
+   1. CSS MODAL DETAIL DAN KOREKSI PRESENSI
+===================================================== */
+
+.attendance-modal[hidden] {
+  display: none !important;
+}
+
+.attendance-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  background: rgba(0, 0, 0, .72);
+  backdrop-filter: blur(7px);
+  overflow-y: auto;
+}
+
+.attendance-modal__dialog {
+  width: 100%;
+  max-width: 560px;
+  max-height: calc(100vh - 36px);
+  overflow-y: auto;
+  border: 1px solid var(--border-color);
+  border-radius: 20px;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  box-shadow: 0 20px 70px rgba(0, 0, 0, .35);
+}
+
+.attendance-modal__header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 20px;
+  border-bottom: 1px solid var(--border-color);
+  background: var(--bg-secondary);
+}
+
+.attendance-modal__header h3 {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.attendance-modal__close {
+  display: inline-flex;
+  width: 38px;
+  height: 38px;
+  flex: 0 0 38px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-size: 21px;
+  cursor: pointer;
+}
+
+.attendance-modal__body {
+  display: grid;
+  gap: 16px;
+  padding: 20px;
+}
+
+.attendance-modal__content {
+  display: grid;
+  gap: 10px;
+}
+
+.attendance-modal__field {
+  display: grid;
+  gap: 5px;
+  padding: 12px 14px;
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  background: var(--bg-primary);
+  overflow-wrap: anywhere;
+}
+
+.attendance-modal__field label {
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+}
+
+.attendance-modal__field div {
+  color: var(--text-primary);
+  font-size: 13px;
+  white-space: pre-line;
+}
+
+.attendance-modal__notice {
+  padding: 13px 14px;
+  border: 1px solid rgba(16, 185, 129, .3);
+  border-radius: 12px;
+  background: rgba(16, 185, 129, .08);
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.attendance-modal__notice[hidden] {
+  display: none !important;
+}
+
+.attendance-modal__form-group {
+  display: grid;
+  gap: 8px;
+}
+
+.attendance-modal__form-group label {
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.attendance-modal__form-group input,
+.attendance-modal__form-group textarea {
+  width: 100%;
+  min-height: 46px;
+  padding: 12px 13px;
+  border: 1px solid var(--border-color);
+  border-radius: 11px;
+  outline: none;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13px;
+}
+
+.attendance-modal__form-group textarea {
+  min-height: 100px;
+  resize: vertical;
+}
+
+.attendance-modal__form-group input:focus,
+.attendance-modal__form-group textarea:focus {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, .12);
+}
+
+.attendance-modal__footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 16px 20px;
+  border-top: 1px solid var(--border-color);
+}
+
+.attendance-modal__button {
+  min-height: 44px;
+  padding: 10px 17px;
+  border: 1px solid transparent;
+  border-radius: 11px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.attendance-modal__button:disabled {
+  opacity: .5;
+  cursor: not-allowed;
+}
+
+.attendance-modal__button--primary {
+  background: #059669;
+  color: #fff;
+}
+
+.attendance-modal__button--primary:hover:not(:disabled) {
+  background: #047857;
+}
+
+.attendance-modal__button--secondary {
+  border-color: var(--border-color);
+  background: var(--bg-primary);
+  color: var(--text-primary);
+}
+
+.attendance-modal__button--danger {
+  background: #dc2626;
+  color: #fff;
+}
+
+@media(max-width: 600px) {
+  .attendance-modal {
+    align-items: flex-end;
+    padding: 0;
+  }
+
+  .attendance-modal__dialog {
+    max-width: none;
+    max-height: 92vh;
+    border-radius: 20px 20px 0 0;
+  }
+
+  .attendance-modal__header,
+  .attendance-modal__body {
+    padding: 16px;
+  }
+
+  .attendance-modal__footer {
+    padding: 14px 16px;
+  }
+
+  .attendance-modal__button {
+    flex: 1 1 auto;
+  }
+}
+   
   </style>
 </head>
 
@@ -654,6 +880,131 @@
       </div>
     </section>
   </main>
+
+  
+<!-- =====================================================
+     6. MODAL DETAIL DAN KOREKSI PRESENSI
+===================================================== -->
+
+<div
+  class="attendance-modal"
+  data-attendance-modal
+  role="dialog"
+  aria-modal="true"
+  aria-labelledby="attendance-modal-title"
+  hidden
+>
+  <div class="attendance-modal__dialog">
+
+    <!-- HEADER MODAL -->
+    <div class="attendance-modal__header">
+      <h3 id="attendance-modal-title">
+        Detail Riwayat Kehadiran
+      </h3>
+
+      <button
+        type="button"
+        class="attendance-modal__close"
+        data-modal-close
+        aria-label="Tutup modal"
+      >
+        &times;
+      </button>
+    </div>
+
+    <!-- FORM MODAL -->
+    <form data-attendance-modal-form>
+
+      <div class="attendance-modal__body">
+
+        <!-- INFORMASI DETAIL PRESENSI -->
+        <div
+          class="attendance-modal__content"
+          data-attendance-modal-content
+        ></div>
+
+        <!-- INFORMASI / PERINGATAN -->
+        <div
+          class="attendance-modal__notice"
+          data-attendance-modal-notice
+          role="status"
+          hidden
+        ></div>
+
+        <!-- INPUT WAKTU KOREKSI -->
+        <div
+          class="attendance-modal__form-group"
+          data-modal-datetime-wrap
+          hidden
+        >
+          <label for="attendance-modal-datetime">
+            Tanggal dan Waktu Kehadiran
+          </label>
+
+          <input
+            type="datetime-local"
+            id="attendance-modal-datetime"
+            name="attended_at"
+            step="60"
+          >
+
+          <small>
+            Masukkan waktu kehadiran yang benar berdasarkan
+            bukti atau catatan presensi.
+          </small>
+        </div>
+
+        <!-- INPUT ALASAN -->
+        <div
+          class="attendance-modal__form-group"
+          data-modal-reason-wrap
+          hidden
+        >
+          <label for="attendance-modal-reason">
+            Alasan / Keterangan
+          </label>
+
+          <textarea
+            id="attendance-modal-reason"
+            name="reason"
+            maxlength="1000"
+            placeholder="Tuliskan alasan tindakan..."
+          ></textarea>
+
+          <small>
+            Maksimal 1000 karakter. Alasan wajib diisi.
+          </small>
+        </div>
+
+      </div>
+
+      <!-- FOOTER / TOMBOL AKSI -->
+      <div class="attendance-modal__footer">
+
+        <button
+          type="button"
+          class="attendance-modal__button attendance-modal__button--secondary"
+          data-modal-close
+        >
+          Tutup
+        </button>
+
+        <button
+          type="submit"
+          class="attendance-modal__button attendance-modal__button--primary"
+          data-modal-submit
+          hidden
+        >
+          Simpan Koreksi
+        </button>
+
+      </div>
+
+    </form>
+  </div>
+</div>
+
+<!-- AKHIR MODAL DETAIL DAN KOREKSI PRESENSI -->
 
   <!-- LIBRARY DAN AUTENTIKASI TARBIYAH -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
