@@ -1477,6 +1477,11 @@
       topicsByMeeting.get(topic.meeting_id).push({
         id: topic.id,
 
+        topicId: topic.id,
+
+        // ID asli baris presensi topik di Supabase.
+        attendanceRecordId: attendanceRow?.id || null,
+        
         // ID baris asli presensi topik.
         attendanceId: attendanceRow?.id || null,
 
@@ -1511,6 +1516,10 @@
         history_table: "historical_meeting_attendance",
         original_id: attendanceRow?.id || null,
 
+        // ID asli untuk kebutuhan CRUD.
+        recordId: attendanceRow?.id || null,
+        meetingId: meeting.id,
+        
         title: meeting.title || "Pertemuan Historis",
         meetingNumber: meeting.meeting_number,
 
@@ -1590,6 +1599,11 @@
 
       return {
         id: `latest-${agenda.id}`,
+       
+        // ID asli untuk kebutuhan CRUD.
+        recordId: attendanceRow?.id || null,
+        agendaId: agenda.id,
+        memberId: memberId,
 
         // ID agenda.
         dbId: agenda.id,
@@ -1887,14 +1901,81 @@
     top.append(dateElement, info);
     item.appendChild(top);
 
-    const topicDetails =
-      createTopicDetails(record);
+// -----------------------------------------------------
+// 8A. DETAIL LENGKAP CATATAN KEHADIRAN
+// -----------------------------------------------------
 
-    if (topicDetails) {
-      item.appendChild(topicDetails);
-    }
+const topicDetails = createTopicDetails(record);
 
-    return item;
+if (topicDetails) {
+  item.appendChild(topicDetails);
+}
+
+// Tombol untuk membuka detail.
+const detailToggle = document.createElement("button");
+
+detailToggle.type = "button";
+detailToggle.className = "attendance-detail-toggle";
+detailToggle.textContent = "Lihat Detail";
+
+detailToggle.setAttribute("aria-expanded", "false");
+
+// Panel detail.
+const detailPanel = document.createElement("div");
+
+detailPanel.className = "attendance-detail-panel";
+detailPanel.hidden = true;
+
+// Data detail yang ditampilkan.
+const detailFields = [
+  ["Sumber Data", record.sourceLabel],
+  ["ID Catatan Supabase", record.recordId || "Tidak tersedia"],
+  ["ID Agenda", record.agendaId || record.meetingId || "Tidak tersedia"],
+  ["Judul Kegiatan", record.title || "Tidak tersedia"],
+  ["Tanggal Kehadiran", formatDate(record.date)],
+  ["Lokasi", record.location || "Tidak tersedia"],
+  ["Status Kehadiran", STATUS_LABELS[record.status] || record.status],
+  ["Metode Presensi", record.attendanceMethod || "Tidak tersedia"],
+  ["Catatan", record.note || "Tidak ada catatan"],
+  ["Deskripsi", record.description || "Tidak tersedia"],
+  ["Pemateri", record.speaker || "Tidak tersedia"]
+];
+
+detailFields.forEach(([label, value]) => {
+  const field = document.createElement("div");
+
+  field.className = "attendance-detail-field";
+
+  const heading = document.createElement("strong");
+  heading.textContent = label;
+
+  const content = document.createElement("div");
+  content.textContent = String(value);
+
+  field.append(heading, content);
+  detailPanel.appendChild(field);
+});
+
+// Tampilkan atau sembunyikan detail.
+detailToggle.addEventListener("click", () => {
+  const isExpanded = !detailPanel.hidden;
+
+  detailPanel.hidden = isExpanded;
+
+  detailToggle.textContent = isExpanded
+    ? "Lihat Detail"
+    : "Tutup Detail";
+
+  detailToggle.setAttribute(
+    "aria-expanded",
+    String(!isExpanded)
+  );
+});
+
+item.append(detailToggle, detailPanel);
+
+return item;
+    
   }
 
   // -----------------------------------------------------
