@@ -1654,30 +1654,22 @@
     });
   }
 
-  
+ 
   // -----------------------------------------------------
   // 6. RINGKASAN KEHADIRAN
   // -----------------------------------------------------
 
   function renderSummary(records) {
 
-    /*
-     * Hanya menghitung catatan presensi yang benar-benar
-     * memiliki ID baris di Supabase.
-     *
-     * Agenda tanpa catatan presensi tidak dihitung.
-     * Arsip historis dan kajian terbaru dihitung bersama.
-     */
+    // Statistik arsip historis tetap menghitung
+    // seluruh data pertemuan yang berhasil dimuat.
+    // Tidak mensyaratkan adanya ID baris presensi.
 
-    const attendanceRecords = (records || []).filter(item => {
-      return Boolean(
-        item.recordId ||
-        item.attendanceId ||
-        item.original_id
-      );
-    });
+    const historical = (records || []).filter(
+      item => item.source === "historical"
+    );
 
-    const total = attendanceRecords.length;
+    const total = historical.length;
 
     const count = {
       hadir: 0,
@@ -1687,20 +1679,17 @@
       unknown: 0
     };
 
-    attendanceRecords.forEach(item => {
+    historical.forEach(item => {
       const status = normalizeStatus(item.status);
 
-      if (Object.prototype.hasOwnProperty.call(count, status)) {
+      if (
+        Object.prototype.hasOwnProperty.call(count, status)
+      ) {
         count[status]++;
       } else {
         count.unknown++;
       }
     });
-
-    /*
-     * Persentase dihitung dari seluruh catatan presensi
-     * yang benar-benar tersedia.
-     */
 
     const percentage = total
       ? Math.round((count.hadir / total) * 100)
@@ -1731,8 +1720,8 @@
       count.alpa.toLocaleString("id-ID");
 
     $("attendanceProgressText").textContent = total
-      ? `${count.hadir} hadir, ${count.izin} izin, ${count.sakit} sakit, ${count.alpa} alpa. ${count.unknown} catatan memiliki status yang belum dikenali.`
-      : "Belum ada catatan presensi yang tersedia.";
+      ? `${count.hadir} hadir, ${count.izin} izin, ${count.sakit} sakit, ${count.alpa} alpa. ${count.unknown} pertemuan belum memiliki catatan kehadiran.`
+      : "Belum ada data pertemuan historis.";
   }
 
   
