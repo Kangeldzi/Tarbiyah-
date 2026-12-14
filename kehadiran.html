@@ -1797,8 +1797,343 @@
   // 8. KARTU RIWAYAT
   // -----------------------------------------------------
 
-    // -----------------------------------------------------
-  // 8A. AKSI PENGELOLAAN ARSIP HISTORIS
+  
+  // -----------------------------------------------------
+  // 8A. MODAL KONFIRMASI AKSI ARSIP HISTORIS
+  // -----------------------------------------------------
+
+  function openArchiveActionModal(action, record) {
+    return new Promise(resolve => {
+      const config = {
+        suspend: {
+          title: "Tangguhkan Arsip",
+          description: "Arsip akan ditangguhkan dan tidak diperlakukan sebagai arsip aktif.",
+          button: "Ya, Tangguhkan",
+          icon: "⏸",
+          color: "#d97706"
+        },
+        restore: {
+          title: "Pulihkan Arsip",
+          description: "Arsip yang ditangguhkan akan diaktifkan kembali.",
+          button: "Ya, Pulihkan",
+          icon: "↻",
+          color: "#059669"
+        },
+        delete: {
+          title: "Hapus Arsip Historis",
+          description: "Tindakan ini akan menghapus catatan arsip yang dipilih. Pastikan Anda sudah memeriksa data tersebut.",
+          button: "Ya, Hapus Arsip",
+          icon: "!",
+          color: "#dc2626"
+        }
+      };
+
+      const setting = config[action];
+
+      if (!setting) {
+        resolve(null);
+        return;
+      }
+
+      // STYLE MODAL
+      if (!document.getElementById("tarbiyah-archive-confirm-style")) {
+        const style = document.createElement("style");
+
+        style.id = "tarbiyah-archive-confirm-style";
+
+        style.textContent = `
+          .tarbiyah-confirm-overlay {
+            position: fixed;
+            inset: 0;
+            z-index: 99999;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 18px;
+            background: rgba(2, 6, 23, .72);
+            backdrop-filter: blur(7px);
+            -webkit-backdrop-filter: blur(7px);
+            animation: tarbiyahConfirmFade .2s ease;
+          }
+
+          .tarbiyah-confirm-dialog {
+            width: 100%;
+            max-width: 440px;
+            max-height: 90vh;
+            overflow-y: auto;
+            padding: 26px;
+            border: 1px solid var(--border-color, rgba(148,163,184,.25));
+            border-radius: 20px;
+            background: var(--card-bg, #111827);
+            color: var(--text-primary, #f8fafc);
+            box-shadow: 0 24px 80px rgba(0,0,0,.35);
+            animation: tarbiyahConfirmIn .22s ease;
+          }
+
+          .tarbiyah-confirm-icon {
+            width: 54px;
+            height: 54px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin: 0 auto 16px;
+            border-radius: 17px;
+            background: color-mix(in srgb, var(--confirm-color) 14%, transparent);
+            color: var(--confirm-color);
+            font-size: 27px;
+            font-weight: 800;
+          }
+
+          .tarbiyah-confirm-title {
+            margin: 0 0 9px;
+            text-align: center;
+            font-size: 20px;
+            font-weight: 750;
+          }
+
+          .tarbiyah-confirm-description {
+            margin: 0 0 20px;
+            color: var(--text-secondary, #94a3b8);
+            text-align: center;
+            font-size: 13px;
+            line-height: 1.65;
+          }
+
+          .tarbiyah-confirm-warning {
+            margin-bottom: 18px;
+            padding: 12px 14px;
+            border: 1px solid color-mix(in srgb, var(--confirm-color) 30%, transparent);
+            border-radius: 12px;
+            background: color-mix(in srgb, var(--confirm-color) 8%, transparent);
+            color: var(--text-primary, #f8fafc);
+            font-size: 12px;
+            line-height: 1.6;
+          }
+
+          .tarbiyah-confirm-label {
+            display: block;
+            margin-bottom: 8px;
+            font-size: 13px;
+            font-weight: 650;
+          }
+
+          .tarbiyah-confirm-reason {
+            width: 100%;
+            min-height: 105px;
+            box-sizing: border-box;
+            resize: vertical;
+            padding: 12px 13px;
+            border: 1px solid var(--border-color, #475569);
+            border-radius: 11px;
+            outline: none;
+            background: var(--input-bg, var(--card-bg, #111827));
+            color: var(--text-primary, #f8fafc);
+            font: inherit;
+            font-size: 13px;
+          }
+
+          .tarbiyah-confirm-reason:focus {
+            border-color: var(--confirm-color);
+            box-shadow: 0 0 0 3px color-mix(in srgb, var(--confirm-color) 15%, transparent);
+          }
+
+          .tarbiyah-confirm-hint {
+            display: block;
+            margin-top: 7px;
+            color: var(--text-secondary, #94a3b8);
+            font-size: 11px;
+          }
+
+          .tarbiyah-confirm-actions {
+            display: flex;
+            gap: 10px;
+            margin-top: 23px;
+          }
+
+          .tarbiyah-confirm-btn {
+            flex: 1;
+            min-height: 44px;
+            padding: 10px 13px;
+            border: 0;
+            border-radius: 11px;
+            cursor: pointer;
+            font-size: 13px;
+            font-weight: 700;
+            transition: .2s ease;
+          }
+
+          .tarbiyah-confirm-cancel {
+            background: var(--border-color, #334155);
+            color: var(--text-primary, #f8fafc);
+          }
+
+          .tarbiyah-confirm-submit {
+            background: var(--confirm-color);
+            color: #fff;
+          }
+
+          .tarbiyah-confirm-submit:disabled {
+            opacity: .45;
+            cursor: not-allowed;
+          }
+
+          .tarbiyah-confirm-btn:not(:disabled):active {
+            transform: scale(.97);
+          }
+
+          @keyframes tarbiyahConfirmFade {
+            from { opacity: 0; }
+            to { opacity: 1; }
+          }
+
+          @keyframes tarbiyahConfirmIn {
+            from { opacity: 0; transform: translateY(12px) scale(.97); }
+            to { opacity: 1; transform: translateY(0) scale(1); }
+          }
+
+          @media (max-width: 480px) {
+            .tarbiyah-confirm-dialog {
+              padding: 22px 18px;
+              border-radius: 17px;
+            }
+          }
+        `;
+
+        document.head.appendChild(style);
+      }
+
+      const overlay = document.createElement("div");
+      overlay.className = "tarbiyah-confirm-overlay";
+
+      const dialog = document.createElement("section");
+      dialog.className = "tarbiyah-confirm-dialog";
+      dialog.setAttribute("role", "alertdialog");
+      dialog.setAttribute("aria-modal", "true");
+      dialog.setAttribute("aria-labelledby", "tarbiyah-confirm-title");
+
+      dialog.style.setProperty("--confirm-color", setting.color);
+
+      const icon = document.createElement("div");
+      icon.className = "tarbiyah-confirm-icon";
+      icon.textContent = setting.icon;
+
+      const title = document.createElement("h3");
+      title.className = "tarbiyah-confirm-title";
+      title.id = "tarbiyah-confirm-title";
+      title.textContent = setting.title;
+
+      const description = document.createElement("p");
+      description.className = "tarbiyah-confirm-description";
+      description.textContent = setting.description;
+
+      const warning = document.createElement("div");
+      warning.className = "tarbiyah-confirm-warning";
+
+      warning.textContent =
+        action === "delete"
+          ? "Perhatian: penghapusan merupakan tindakan serius. Periksa kembali catatan yang akan dihapus sebelum melanjutkan."
+          : `Catatan kegiatan: ${record.title || "Arsip historis"}`;
+
+      const label = document.createElement("label");
+      label.className = "tarbiyah-confirm-label";
+      label.textContent = "Alasan tindakan";
+
+      const reason = document.createElement("textarea");
+      reason.className = "tarbiyah-confirm-reason";
+      reason.maxLength = 1000;
+      reason.placeholder = "Tuliskan alasan tindakan minimal 5 karakter...";
+
+      const hint = document.createElement("small");
+      hint.className = "tarbiyah-confirm-hint";
+      hint.textContent = "Alasan wajib diisi, minimal 5 karakter.";
+
+      const actions = document.createElement("div");
+      actions.className = "tarbiyah-confirm-actions";
+
+      const cancel = document.createElement("button");
+      cancel.type = "button";
+      cancel.className = "tarbiyah-confirm-btn tarbiyah-confirm-cancel";
+      cancel.textContent = "Kembali";
+
+      const confirm = document.createElement("button");
+      confirm.type = "button";
+      confirm.className = "tarbiyah-confirm-btn tarbiyah-confirm-submit";
+      confirm.textContent = setting.button;
+      confirm.disabled = true;
+
+      label.appendChild(reason);
+
+      actions.append(cancel, confirm);
+
+      dialog.append(
+        icon,
+        title,
+        description,
+        warning,
+        label,
+        hint,
+        actions
+      );
+
+      overlay.appendChild(dialog);
+      document.body.appendChild(overlay);
+
+      const previousOverflow = document.body.style.overflow;
+      document.body.style.overflow = "hidden";
+
+      let completed = false;
+
+      function finish(value) {
+        if (completed) return;
+
+        completed = true;
+        document.removeEventListener("keydown", onKeydown);
+        document.body.style.overflow = previousOverflow;
+        overlay.remove();
+
+        resolve(value);
+      }
+
+      function onKeydown(event) {
+        if (event.key === "Escape") {
+          finish(null);
+        }
+      }
+
+      reason.addEventListener("input", () => {
+        confirm.disabled = reason.value.trim().length < 5;
+      });
+
+      cancel.addEventListener("click", () => {
+        finish(null);
+      });
+
+      confirm.addEventListener("click", () => {
+        const value = reason.value.trim();
+
+        if (value.length < 5) return;
+
+        finish({
+          reason: value,
+          confirmed: true
+        });
+      });
+
+      overlay.addEventListener("click", event => {
+        if (event.target === overlay) {
+          finish(null);
+        }
+      });
+
+      document.addEventListener("keydown", onKeydown);
+
+      reason.focus();
+    });
+  }
+
+
+  // -----------------------------------------------------
+  // 8B. PROSES AKSI ARSIP HISTORIS
   // -----------------------------------------------------
 
   async function runHistoricalArchiveAction(record, action) {
@@ -1808,12 +2143,12 @@
       !record.history_table ||
       !record.original_id
     ) {
-      alert("ID arsip historis tidak tersedia.");
+      showMessage("ID arsip historis tidak tersedia.", true);
       return;
     }
 
     if (!hasManagementRole()) {
-      alert("Aksi ini hanya dapat dilakukan Admin atau Super Admin.");
+      showMessage("Aksi ini hanya dapat dilakukan Admin atau Super Admin.", true);
       return;
     }
 
@@ -1822,33 +2157,14 @@
     if (
       typeof api?.manageHistoricalArchiveState !== "function"
     ) {
-      alert("API pengelolaan arsip historis belum tersedia.");
+      showMessage("API pengelolaan arsip historis belum tersedia.", true);
       return;
     }
 
-    const actionLabels = {
-      suspend: "menangguhkan",
-      restore: "membatalkan penangguhan",
-      delete: "menghapus"
-    };
+    const confirmation = await openArchiveActionModal(action, record);
 
-    const reason = window.prompt(
-      `Masukkan alasan ${actionLabels[action]} arsip historis (minimal 5 karakter):`
-    );
-
-    if (reason === null) return;
-
-    if (reason.trim().length < 5) {
-      alert("Alasan wajib diisi minimal 5 karakter.");
+    if (!confirmation || !confirmation.confirmed) {
       return;
-    }
-
-    if (action === "delete") {
-      const confirmed = window.confirm(
-        "Apakah Anda yakin ingin menghapus catatan arsip historis ini? Tindakan akan diproses oleh backend."
-      );
-
-      if (!confirmed) return;
     }
 
     try {
@@ -1856,12 +2172,10 @@
         table_name: record.history_table,
         record_id: record.original_id,
         action: action,
-        reason: reason.trim()
+        reason: confirmation.reason
       });
 
-      showMessage(
-        "Aksi arsip historis berhasil diproses."
-      );
+      showMessage("Aksi arsip historis berhasil diproses.");
 
       await loadAttendance();
 
@@ -1872,8 +2186,7 @@
       );
 
       showMessage(
-        error?.message ||
-          "Aksi arsip historis gagal diproses.",
+        error?.message || "Aksi arsip historis gagal diproses.",
         true
       );
     }
