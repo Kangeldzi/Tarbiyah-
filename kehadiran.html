@@ -1653,42 +1653,39 @@
     });
   }
 
- 
   // -----------------------------------------------------
-  // 6. RINGKASAN KEHADIRAN
+  // 6. RINGKASAN KEHADIRAN — HISTORIS + TERBARU
   // -----------------------------------------------------
 
   function renderSummary(records) {
-
-    // Statistik arsip historis tetap menghitung
-    // seluruh data pertemuan yang berhasil dimuat.
-    // Tidak mensyaratkan adanya ID baris presensi.
-
-    const historical = (records || []).filter(
-      item => item.source === "historical"
+    // Hanya hitung kegiatan historis dan kajian terbaru.
+    const activities = records.filter(item =>
+      ["historical", "latest"].includes(item.source)
     );
 
-    const total = historical.length;
+    const total = activities.length;
 
     const count = {
-      hadir: 0,
-      izin: 0,
-      sakit: 0,
-      alpa: 0,
-      unknown: 0
+      hadir: activities.filter(
+        item => item.status === "hadir"
+      ).length,
+
+      izin: activities.filter(
+        item => item.status === "izin"
+      ).length,
+
+      sakit: activities.filter(
+        item => item.status === "sakit"
+      ).length,
+
+      alpa: activities.filter(
+        item => item.status === "alpa"
+      ).length,
+
+      unknown: activities.filter(
+        item => item.status === "unknown"
+      ).length
     };
-
-    historical.forEach(item => {
-      const status = normalizeStatus(item.status);
-
-      if (
-        Object.prototype.hasOwnProperty.call(count, status)
-      ) {
-        count[status]++;
-      } else {
-        count.unknown++;
-      }
-    });
 
     const percentage = total
       ? Math.round((count.hadir / total) * 100)
@@ -1719,10 +1716,9 @@
       count.alpa.toLocaleString("id-ID");
 
     $("attendanceProgressText").textContent = total
-      ? `${count.hadir} hadir, ${count.izin} izin, ${count.sakit} sakit, ${count.alpa} alpa. ${count.unknown} pertemuan belum memiliki catatan kehadiran.`
-      : "Belum ada data pertemuan historis.";
+      ? `${count.hadir} hadir, ${count.izin} izin, ${count.sakit} sakit, ${count.alpa} alpa. ${count.unknown} kegiatan belum memiliki catatan kehadiran.`
+      : "Belum ada data kegiatan.";
   }
-
   
   // -----------------------------------------------------
   // 7. FILTER DAN DETAIL TOPIK
