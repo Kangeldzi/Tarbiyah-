@@ -2680,11 +2680,13 @@ return item;
     const canCorrect =
       canCorrectRecord(record);
 
-    if (title) {
-      title.textContent =
-        mode === "correct"
-          ? "Koreksi Waktu Presensi"
-          : "Detail Riwayat Kehadiran";
+   if (title) {
+     title.textContent =
+     mode === "restore"
+       ? "Pulihkan Kondisi Sebelumnya"
+       : mode === "correct"
+       ? "Koreksi Waktu Presensi"
+       : "Detail Riwayat Kehadiran";
     }
 
     if (content) {
@@ -2919,9 +2921,11 @@ return item;
 
     const record = state.modalRecord;
 
+    const mode = state.modalMode;
+
     if (
       !record ||
-      state.modalMode !== "correct"
+      !["correct", "restore"].includes(mode)
     ) {
       return;
     }
@@ -2967,33 +2971,46 @@ if (!validStatuses.includes(newStatus)) {
   return;
 }
 
-    if (!dateValue) {
+    let parsedDate = null;
+
+    // Validasi tanggal hanya untuk mode koreksi.
+    if (mode === "correct") {
+      if (!dateValue) {
+        alert(
+          "Tanggal dan waktu kehadiran wajib diisi."
+        );
+        return;
+      }
+
+      parsedDate =
+        parseJakartaDateTime(dateValue);
+
+      if (!parsedDate) {
+        alert(
+          "Tanggal atau waktu koreksi tidak valid."
+        );
+        return;
+      }
+    }
+
+    // Alasan wajib untuk koreksi maupun pemulihan.
+    if (!reason) {
       alert(
-        "Tanggal dan waktu kehadiran wajib diisi."
+        "Alasan wajib diisi."
       );
       return;
     }
 
-    if (!reason) {
+    if (reason.length < 5) {
       alert(
-        "Alasan koreksi wajib diisi."
+        "Alasan minimal 5 karakter."
       );
       return;
     }
 
     if (reason.length > 1000) {
       alert(
-        "Alasan koreksi maksimal 1000 karakter."
-      );
-      return;
-    }
-
-    const parsedDate =
-      parseJakartaDateTime(dateValue);
-
-    if (!parsedDate) {
-      alert(
-        "Tanggal atau waktu koreksi tidak valid."
+        "Alasan maksimal 1000 karakter."
       );
       return;
     }
@@ -3005,10 +3022,41 @@ if (!validStatuses.includes(newStatus)) {
       return;
     }
 
-    if (!canCorrectRecord(record)) {
+        if (mode === "correct" && !canCorrectRecord(record)) {
       alert(
         "Akun ini tidak memiliki akses koreksi atau API koreksi tidak tersedia."
       );
+      return;
+    }
+
+    if (mode === "restore") {
+      const restoreApi = getHistoricalApi();
+
+      const validRestore =
+        record.source === "latest" &&
+        Boolean(record.attendanceId) &&
+        Number.isSafeInteger(
+          Number(record.restorableAuditId)
+        ) &&
+        Number(record.restorableAuditId) > 0 &&
+        canManageLatest() &&
+        typeof restoreApi?.restoreMemberAttendance === "function";
+
+      if (!validRestore) {
+        alert(
+          "Pemulihan tidak tersedia atau akses akun tidak memenuhi persyaratan. Tidak ada perubahan data."
+        );
+        return;
+      }
+    }
+
+        // Konfirmasi khusus sebelum pemulihan dijalankan.
+    if (
+      mode === "restore" &&
+      !confirm(
+        "Pulihkan waktu dan status presensi ke kondisi sebelum koreksi terakhir?\n\nCatatan audit lama tetap dipertahankan."
+      )
+    ) {
       return;
     }
 
@@ -3018,7 +3066,23 @@ if (!validStatuses.includes(newStatus)) {
         submit.textContent = "Memproses...";
       }
 
-      if (record.source === "latest") {
+      if (mode === "restore") {
+        const restoreApi = getHistoricalApi();
+
+        if (
+          typeof restoreApi?.restoreMemberAttendance !== "function"
+        ) {
+          throw new Error(
+            "API pemulihan presensi belum tersedia."
+          );
+        }
+
+        await restoreApi.restoreMemberAttendance({
+          audit_id: Number(record.restorableAuditId),
+          reason: reason
+        });
+
+      } else if (record.source === "latest") {
         if (
           typeof api.correctMemberAttendance !== "function"
         ) {
@@ -3027,13 +3091,12 @@ if (!validStatuses.includes(newStatus)) {
           );
         }
 
-      await api.correctMemberAttendance({
-      agenda_id: record.agenda_id,
-      member_id: record.member_id,
-      new_attended_at: parsedDate.toISOString(),
-      new_attendance_status: newStatus,
-      reason: reason
-      });
+        await api.correctMemberAttendance({
+          agenda_id: record.agenda_id,
+          member_id: record.member_id,
+          new_attended_at: parsedDate.toISOString(),
+          reason: reason
+        });
 
       } else if (record.source === "historical") {
         if (
@@ -3044,13 +3107,12 @@ if (!validStatuses.includes(newStatus)) {
           );
         }
 
-     await api.correctHistoricalMemberAttendance({
-     table_name: record.history_table,
-     record_id: record.original_id,
-     new_attended_at: parsedDate.toISOString(),
-     new_attendance_status: newStatus,
-     reason: reason
-     }); 
+        await api.correctHistoricalMemberAttendance({
+          table_name: record.history_table,
+          record_id: record.original_id,
+          new_attended_at: parsedDate.toISOString(),
+          reason: reason
+        });
 
       } else {
         throw new Error(
@@ -3061,12 +3123,12 @@ if (!validStatuses.includes(newStatus)) {
       closeAttendanceModal();
 
       showMessage(
-        "Koreksi berhasil diproses. Memuat ulang riwayat..."
+        mode === "restore"
+          ? "Pemulihan presensi berhasil. Memuat ulang riwayat..."
+          : "Koreksi berhasil diproses. Memuat ulang riwayat..."
       );
 
       await loadAttendance();
-
-    } catch (error) {
       console.error(
         "[TARBIYAH KEHADIRAN] Koreksi gagal:",
         error
@@ -3074,14 +3136,21 @@ if (!validStatuses.includes(newStatus)) {
 
       showMessage(
         error?.message ||
-          "Koreksi presensi gagal diproses.",
+          (
+            mode === "restore"
+              ? "Pemulihan presensi gagal diproses."
+              : "Koreksi presensi gagal diproses."
+          ),
         true
       );
 
     } finally {
       if (submit) {
         submit.disabled = false;
-        submit.textContent = "Simpan Koreksi";
+        submit.textContent =
+        mode === "restore"
+            ? "Pulihkan Presensi"
+            : "Simpan Koreksi";
       }
     }
   }
