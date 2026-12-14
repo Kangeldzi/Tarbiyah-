@@ -953,6 +953,36 @@
           </small>
         </div>
 
+      
+        <!-- INPUT STATUS PRESENSI -->
+        <div
+          class="attendance-modal__form-group"
+          data-modal-status-wrap
+          hidden
+        >
+          <label for="attendance-modal-status">
+            Status Kehadiran
+          </label>
+
+          <select
+            id="attendance-modal-status"
+            name="attendance_status"
+          >
+            <option value="">
+              -- Pilih Status Kehadiran --
+            </option>
+            <option value="hadir">Hadir</option>
+            <option value="izin">Izin</option>
+            <option value="sakit">Sakit</option>
+            <option value="alpa">Alpa</option>
+          </select>
+
+          <small>
+            Pilih status kehadiran yang benar.
+            Status harus dipilih secara eksplisit sebelum koreksi disimpan.
+          </small>
+        </div>
+
         <!-- INPUT ALASAN -->
         <div
           class="attendance-modal__form-group"
@@ -2625,6 +2655,15 @@ return item;
       "[data-modal-reason-wrap]"
     );
 
+    
+    const statusWrap = getModalElement(
+      "[data-modal-status-wrap]"
+    );
+
+    const statusInput = $(
+      "attendance-modal-status"
+    );
+
     const submit = getModalElement(
       "[data-modal-submit]"
     );
@@ -2780,6 +2819,11 @@ return item;
       reasonWrap.hidden =
         mode !== "correct";
     }
+ 
+    if (statusWrap) {
+      statusWrap.hidden =
+        mode !== "correct";
+    }
 
     if (dateInput) {
       dateInput.value =
@@ -2792,6 +2836,28 @@ return item;
     if (reasonInput) {
       reasonInput.value = "";
       reasonInput.required =
+        mode === "correct";
+    }
+
+    
+    if (statusInput) {
+      const currentStatus = String(
+        record.status || ""
+      ).trim().toLowerCase();
+
+      const validStatuses = [
+        "hadir",
+        "izin",
+        "sakit",
+        "alpa"
+      ];
+
+      statusInput.value =
+        validStatuses.includes(currentStatus)
+          ? currentStatus
+          : "";
+
+      statusInput.required =
         mode === "correct";
     }
 
@@ -2879,6 +2945,28 @@ return item;
     const reason =
       reasonInput?.value.trim() || "";
 
+    // Ambil status kehadiran yang dipilih
+const statusInput =
+  $("attendance-modal-status");
+
+const newStatus =
+  statusInput?.value || "";
+
+// Validasi status kehadiran
+const validStatuses = [
+  "hadir",
+  "izin",
+  "sakit",
+  "alpa"
+];
+
+if (!validStatuses.includes(newStatus)) {
+  alert(
+    "Pilih status kehadiran yang benar."
+  );
+  return;
+}
+
     if (!dateValue) {
       alert(
         "Tanggal dan waktu kehadiran wajib diisi."
@@ -2939,12 +3027,13 @@ return item;
           );
         }
 
-        await api.correctMemberAttendance({
-          agenda_id: record.agenda_id,
-          member_id: record.member_id,
-          new_attended_at: parsedDate.toISOString(),
-          reason: reason
-        });
+      await api.correctMemberAttendance({
+      agenda_id: record.agenda_id,
+      member_id: record.member_id,
+      new_attended_at: parsedDate.toISOString(),
+      new_attendance_status: newStatus,
+      reason: reason
+      });
 
       } else if (record.source === "historical") {
         if (
@@ -2955,12 +3044,13 @@ return item;
           );
         }
 
-        await api.correctHistoricalMemberAttendance({
-          table_name: record.history_table,
-          record_id: record.original_id,
-          new_attended_at: parsedDate.toISOString(),
-          reason: reason
-        });
+     await api.correctHistoricalMemberAttendance({
+     table_name: record.history_table,
+     record_id: record.original_id,
+     new_attended_at: parsedDate.toISOString(),
+     new_attendance_status: newStatus,
+     reason: reason
+     }); 
 
       } else {
         throw new Error(
