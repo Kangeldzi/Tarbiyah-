@@ -2576,6 +2576,130 @@ return item;
     return false;
   }
 
+  
+  // -----------------------------------------------------
+  // 10.1. TOMBOL PEMULIHAN KONDISI SEBELUMNYA
+  // -----------------------------------------------------
+
+  function ensureModalRestoreButton() {
+    const footer = getModalElement(
+      ".attendance-modal__footer"
+    );
+
+    if (!footer) return null;
+
+    let button = footer.querySelector(
+      "[data-modal-restore]"
+    );
+
+    if (button) return button;
+
+    button = document.createElement("button");
+    button.type = "button";
+
+    button.className =
+      "attendance-modal__button attendance-modal__button--danger";
+
+    button.dataset.modalRestore = "true";
+    button.textContent = "Pulihkan Kondisi Sebelumnya";
+    button.hidden = true;
+
+    button.addEventListener("click", () => {
+      if (
+        state.modalRecord &&
+        state.modalRecord.restorableAuditId
+      ) {
+        openAttendanceModal(
+          state.modalRecord,
+          "restore"
+        );
+      }
+    });
+
+    const submit = footer.querySelector(
+      "[data-modal-submit]"
+    );
+
+    if (submit) {
+      footer.insertBefore(button, submit);
+    } else {
+      footer.appendChild(button);
+    }
+
+    return button;
+  }
+
+  // -----------------------------------------------------
+  // 10.2. PERIKSA KETERSEDIAAN PEMULIHAN
+  // -----------------------------------------------------
+
+  async function checkModalRestorationAvailability(record) {
+    const button = ensureModalRestoreButton();
+
+    if (!button) return;
+
+    button.hidden = true;
+
+    if (
+      !record ||
+      record.source !== "latest" ||
+      !record.attendanceId ||
+      !canManageLatest()
+    ) {
+      if (record) record.restorableAuditId = null;
+      return;
+    }
+
+    const api = getHistoricalApi();
+
+    if (
+      typeof api?.getRestorableAttendanceAudit !== "function"
+    ) {
+      console.warn(
+        "[TARBIYAH KEHADIRAN] API pemeriksaan pemulihan belum tersedia."
+      );
+      record.restorableAuditId = null;
+      return;
+    }
+
+    try {
+      const result =
+        await api.getRestorableAttendanceAudit({
+          attendance_id: record.attendanceId
+        });
+
+      // Pastikan modal masih menampilkan catatan yang sama.
+      if (
+        state.modalRecord !== record ||
+        state.modalMode !== "view"
+      ) {
+        return;
+      }
+
+      const auditId = Number(result?.audit_id);
+
+      const available =
+        result?.success === true &&
+        result?.available === true &&
+        Number.isSafeInteger(auditId) &&
+        auditId > 0;
+
+      record.restorableAuditId =
+        available ? auditId : null;
+
+      button.hidden = !available;
+
+    } catch (error) {
+      record.restorableAuditId = null;
+      button.hidden = true;
+
+      console.error(
+        "[TARBIYAH KEHADIRAN] Pemeriksaan pemulihan gagal:",
+        error
+      );
+    }
+  }
+
   // -----------------------------------------------------
   // 11. TOMBOL KOREKSI MODAL
   // -----------------------------------------------------
@@ -2677,8 +2801,30 @@ return item;
     const editButton =
       ensureModalEditButton();
 
+    // -----------------------------------------------------
+    // 12A. INISIALISASI TOMBOL PEMULIHAN
+    // -----------------------------------------------------
+    const restoreButton = ensureModalRestoreButton();
+    if (restoreButton) {
+      restoreButton.hidden = true;
+    }
+    
     const canCorrect =
       canCorrectRecord(record);
+
+    // -----------------------------------------------------
+    // 12B. VALIDASI HAK PEMULIHAN PRESENSI
+    // -----------------------------------------------------
+    const restoreApi = getHistoricalApi();
+
+    const canRestore =
+      mode === "restore" &&
+      record.source === "latest" &&
+      Boolean(record.attendanceId) &&
+      Number.isSafeInteger(Number(record.restorableAuditId)) &&
+      Number(record.restorableAuditId) > 0 &&
+      canManageLatest() &&
+      typeof restoreApi?.restoreMemberAttendance === "function";
 
    if (title) {
      title.textContent =
@@ -2819,7 +2965,7 @@ return item;
 
     if (reasonWrap) {
       reasonWrap.hidden =
-        mode !== "correct";
+        mode !== "correct" && mode !== "restore";
     }
  
     if (statusWrap) {
@@ -2838,7 +2984,7 @@ return item;
     if (reasonInput) {
       reasonInput.value = "";
       reasonInput.required =
-        mode === "correct";
+        mode === "correct" || mode === "restore";
     }
 
     
@@ -2868,14 +3014,20 @@ return item;
         mode !== "view" || !canCorrect;
     }
 
-    if (submit) {
-      submit.hidden =
-        mode !== "correct" || !canCorrect;
+        if (submit) {
+      submit.hidden = !(
+        (mode === "correct" && canCorrect) ||
+        (mode === "restore" && canRestore)
+      );
 
       submit.disabled = false;
-      submit.textContent = "Simpan Koreksi";
-    }
 
+      submit.textContent =
+        mode === "restore"
+          ? "Pulihkan Presensi"
+          : "Simpan Koreksi";
+    }
+    
     if (notice) {
       notice.hidden = false;
 
@@ -2885,6 +3037,9 @@ return item;
       } else if (record.source === "historical") {
         notice.textContent =
           "Data ini berasal dari arsip historis. Koreksi hanya dapat dilakukan jika API historis resmi tersedia.";
+          } else if (mode === "restore") {
+      notice.textContent =
+        "Pemulihan akan mengembalikan waktu dan status presensi ke kondisi sebelum koreksi terakhir. Catatan audit lama tetap dipertahankan.";
       } else {
         notice.textContent =
           "Koreksi diproses melalui API resmi TARBIYAH dan otorisasi backend.";
@@ -2895,6 +3050,13 @@ return item;
     document.body.style.overflow = "hidden";
   }
 
+    // -----------------------------------------------------
+    // 12C. CEK KETERSEDIAAN PEMULIHAN AUDIT
+    // -----------------------------------------------------
+    if (mode === "view") {
+      void checkModalRestorationAvailability(record);
+    }
+  
   // -----------------------------------------------------
   // 13. MENUTUP MODAL
   // -----------------------------------------------------
