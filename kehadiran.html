@@ -1045,31 +1045,23 @@
   <script src="./js/pwa.js"></script>
 
   <script>
-
 (() => {
   "use strict";
 
-  /*
-   * ============================================================
-   * TARBIYAH — RIWAYAT KEHADIRAN
-   * File    : kehadiran.html
-   * Modul   : Detail dan Koreksi Riwayat Presensi
-   *
-   * Sumber data:
-   * - historical_meetings
-   * - historical_meeting_attendance
-   * - historical_topics
-   * - historical_topic_attendance
-   * - kajian_agenda
-   * - kajian_attendance
-   *
-   * KEAMANAN:
-   * - Tidak melakukan INSERT / UPDATE langsung.
-   * - Koreksi menggunakan API resmi TARBIYAH.
-   * - ID agenda dan ID presensi tidak dicampur.
-   * - Arsip historis tidak dikoreksi jika API belum tersedia.
-   * ============================================================
-   */
+  /* ============================================================
+     TARBIYAH — RIWAYAT KEHADIRAN
+     File   : kehadiran.html
+     Modul  : Detail, Koreksi, dan Pemulihan Presensi
+     API    : js/presensi-api.js v1.4.0
+
+     KEAMANAN:
+     - Tidak melakukan INSERT / UPDATE langsung.
+     - Semua perubahan melalui API resmi dan RPC backend.
+     - Pemulihan hanya menggunakan audit yang dinyatakan tersedia
+       oleh backend.
+     - Mentor bukan Admin.
+     - Otorisasi akhir tetap dilakukan di database.
+  ============================================================ */
 
   const $ = id => document.getElementById(id);
 
@@ -1082,8 +1074,11 @@
     source: "all",
     loading: false,
     modalRecord: null,
-    modalMode: "view"
+    modalMode: "view",
+    restorationCheckToken: 0
   };
+
+  const API_PATH = "./js/presensi-api.js";
 
   const STATUS_LABELS = {
     hadir: "Hadir",
@@ -1093,7 +1088,12 @@
     unknown: "Belum ada catatan"
   };
 
-  const API_PATH = "./js/presensi-api.js";
+  const VALID_STATUSES = [
+    "hadir",
+    "izin",
+    "sakit",
+    "alpa"
+  ];
 
   // -----------------------------------------------------
   // 1. PEMUATAN API RESMI
@@ -1113,19 +1113,21 @@
 
       if (existing) {
         existing.addEventListener("load", () => {
-          if (window.TARBIYAH_PRESENSI_API) {
-            resolve(window.TARBIYAH_PRESENSI_API);
+          const api = window.TARBIYAH_PRESENSI_API;
+
+          if (api) {
+            resolve(api);
           } else {
-            reject(
-              new Error("API presensi tidak berhasil diinisialisasi.")
-            );
+            reject(new Error(
+              "API presensi tidak berhasil diinisialisasi."
+            ));
           }
         }, { once: true });
 
         existing.addEventListener("error", () => {
-          reject(
-            new Error("Gagal memuat js/presensi-api.js.")
-          );
+          reject(new Error(
+            "Gagal memuat js/presensi-api.js."
+          ));
         }, { once: true });
 
         return;
@@ -1138,23 +1140,21 @@
       script.async = false;
 
       script.onload = () => {
-        if (window.TARBIYAH_PRESENSI_API) {
-          resolve(window.TARBIYAH_PRESENSI_API);
+        const api = window.TARBIYAH_PRESENSI_API;
+
+        if (api) {
+          resolve(api);
         } else {
-          reject(
-            new Error(
-              "File presensi-api.js termuat, tetapi API tidak ditemukan."
-            )
-          );
+          reject(new Error(
+            "File presensi-api.js termuat, tetapi API tidak ditemukan."
+          ));
         }
       };
 
       script.onerror = () => {
-        reject(
-          new Error(
-            "Tidak dapat memuat js/presensi-api.js. Periksa lokasi file."
-          )
-        );
+        reject(new Error(
+          "Tidak dapat memuat js/presensi-api.js. Periksa lokasi file."
+        ));
       };
 
       document.head.appendChild(script);
@@ -1225,9 +1225,7 @@
   function formatDate(value) {
     const date = safeDate(value);
 
-    if (!date) {
-      return "Tanggal belum diketahui";
-    }
+    if (!date) return "Tanggal belum diketahui";
 
     return new Intl.DateTimeFormat("id-ID", {
       day: "numeric",
@@ -1240,9 +1238,7 @@
   function formatDateTime(value) {
     const date = safeDate(value);
 
-    if (!date) {
-      return "Belum tercatat";
-    }
+    if (!date) return "Belum tercatat";
 
     return new Intl.DateTimeFormat("id-ID", {
       day: "numeric",
@@ -1270,12 +1266,9 @@
       timeZone: "Asia/Jakarta"
     }).formatToParts(date);
 
-    const day = parts.find(item => item.type === "day");
-    const month = parts.find(item => item.type === "month");
-
     return {
-      day: day?.value || "—",
-      month: month?.value || "—"
+      day: parts.find(item => item.type === "day")?.value || "—",
+      month: parts.find(item => item.type === "month")?.value || "—"
     };
   }
 
@@ -1304,7 +1297,7 @@
   }
 
   /*
-   * Input datetime-local dianggap sebagai WIB (UTC+7).
+   * datetime-local dianggap sebagai WIB (UTC+7).
    * Tidak bergantung pada zona waktu perangkat.
    */
   function parseJakartaDateTime(value) {
@@ -1316,11 +1309,20 @@
       return null;
     }
 
-    const date = new Date(normalized + ":00+07:00");
+    const date = new Date(
+      normalized + ":00+07:00"
+    );
 
-    return Number.isNaN(date.getTime())
-      ? null
-      : date;
+    if (Number.isNaN(date.getTime())) {
+      return null;
+    }
+
+    // Pastikan tanggal dan jam tidak mengalami normalisasi otomatis.
+    if (formatDateTimeLocal(date) !== normalized) {
+      return null;
+    }
+
+    return date;
   }
 
   function uniqueIds(values) {
@@ -1334,10 +1336,7 @@
   function statusClass(status) {
     if (status === "alpa") return "absent";
 
-    if (
-      status === "izin" ||
-      status === "sakit"
-    ) {
+    if (status === "izin" || status === "sakit") {
       return "permission";
     }
 
@@ -1426,9 +1425,7 @@
 
     const meetingRows = meetings || [];
 
-    if (!meetingRows.length) {
-      return [];
-    }
+    if (!meetingRows.length) return [];
 
     const meetingIds = uniqueIds(
       meetingRows.map(item => item.id)
@@ -1473,10 +1470,7 @@
     let topicAttendance = [];
 
     if (topicIds.length) {
-      const {
-        data,
-        error
-      } = await client
+      const { data, error } = await client
         .from("historical_topic_attendance")
         .select("*")
         .eq("member_id", memberId)
@@ -1505,15 +1499,9 @@
 
       topicsByMeeting.get(topic.meeting_id).push({
         id: topic.id,
-
         topicId: topic.id,
-
-        // ID asli baris presensi topik di Supabase.
         attendanceRecordId: attendanceRow?.id || null,
-        
-        // ID baris asli presensi topik.
         attendanceId: attendanceRow?.id || null,
-
         title: topic.title || "Topik tanpa judul",
 
         status: attendanceRow
@@ -1531,11 +1519,7 @@
 
       return {
         id: `historical-${meeting.id}`,
-
-        // ID pertemuan.
         dbId: meeting.id,
-
-        // ID baris presensi pertemuan.
         attendanceId: attendanceRow?.id || null,
 
         source: "historical",
@@ -1544,11 +1528,9 @@
         history_type: "pertemuan",
         history_table: "historical_meeting_attendance",
         original_id: attendanceRow?.id || null,
-
-        // ID asli untuk kebutuhan CRUD.
         recordId: attendanceRow?.id || null,
         meetingId: meeting.id,
-        
+
         title: meeting.title || "Pertemuan Historis",
         meetingNumber: meeting.meeting_number,
 
@@ -1563,10 +1545,7 @@
           : "unknown",
 
         note: attendanceRow?.attendance_note || "",
-
-        topics:
-          topicsByMeeting.get(meeting.id) || [],
-
+        topics: topicsByMeeting.get(meeting.id) || [],
         createdAt: attendanceRow?.created_at || null
       };
     });
@@ -1592,9 +1571,7 @@
 
     const agendaRows = agendas || [];
 
-    if (!agendaRows.length) {
-      return [];
-    }
+    if (!agendaRows.length) return [];
 
     const agendaIds = uniqueIds(
       agendaRows.map(item => item.id)
@@ -1628,20 +1605,15 @@
 
       return {
         id: `latest-${agenda.id}`,
-       
-        // ID asli untuk kebutuhan CRUD.
+
         recordId: attendanceRow?.id || null,
         agendaId: agenda.id,
-        memberId: memberId,
+        memberId,
 
-        // ID agenda.
         dbId: agenda.id,
         agenda_id: agenda.id,
 
-        // ID baris presensi.
         attendanceId: attendanceRow?.id || null,
-
-        // ID anggota yang sedang login.
         member_id: memberId,
 
         source: "latest",
@@ -1684,37 +1656,22 @@
   }
 
   // -----------------------------------------------------
-  // 6. RINGKASAN KEHADIRAN — HISTORIS + TERBARU
+  // 6. RINGKASAN KEHADIRAN
   // -----------------------------------------------------
 
   function renderSummary(records) {
-    // Hanya hitung kegiatan historis dan kajian terbaru.
-    const activities = records.filter(item =>
-      ["historical", "latest"].includes(item.source)
+    const historical = records.filter(
+      item => item.source === "historical"
     );
 
-    const total = activities.length;
+    const total = historical.length;
 
     const count = {
-      hadir: activities.filter(
-        item => item.status === "hadir"
-      ).length,
-
-      izin: activities.filter(
-        item => item.status === "izin"
-      ).length,
-
-      sakit: activities.filter(
-        item => item.status === "sakit"
-      ).length,
-
-      alpa: activities.filter(
-        item => item.status === "alpa"
-      ).length,
-
-      unknown: activities.filter(
-        item => item.status === "unknown"
-      ).length
+      hadir: historical.filter(item => item.status === "hadir").length,
+      izin: historical.filter(item => item.status === "izin").length,
+      sakit: historical.filter(item => item.status === "sakit").length,
+      alpa: historical.filter(item => item.status === "alpa").length,
+      unknown: historical.filter(item => item.status === "unknown").length
     };
 
     const percentage = total
@@ -1746,10 +1703,10 @@
       count.alpa.toLocaleString("id-ID");
 
     $("attendanceProgressText").textContent = total
-      ? `${count.hadir} hadir, ${count.izin} izin, ${count.sakit} sakit, ${count.alpa} alpa. ${count.unknown} kegiatan belum memiliki catatan kehadiran.`
-      : "Belum ada data kegiatan.";
+      ? `${count.hadir} hadir, ${count.izin} izin, ${count.sakit} sakit, ${count.alpa} alpa. ${count.unknown} pertemuan belum memiliki catatan kehadiran.`
+      : "Belum ada data pertemuan historis.";
   }
-  
+
   // -----------------------------------------------------
   // 7. FILTER DAN DETAIL TOPIK
   // -----------------------------------------------------
@@ -1797,18 +1754,12 @@
 
       const name = document.createElement("div");
       name.className = "topic-name";
-
-      name.textContent =
-        `${index + 1}. ${topic.title}`;
+      name.textContent = `${index + 1}. ${topic.title}`;
 
       const badge = document.createElement("span");
-
-      badge.className =
-        `topic-state ${topic.status}`;
-
+      badge.className = `topic-state ${topic.status}`;
       badge.textContent =
-        STATUS_LABELS[topic.status] ||
-        STATUS_LABELS.unknown;
+        STATUS_LABELS[topic.status] || STATUS_LABELS.unknown;
 
       row.append(name, badge);
       list.appendChild(row);
@@ -1823,401 +1774,6 @@
   // 8. KARTU RIWAYAT
   // -----------------------------------------------------
 
-  
-  // -----------------------------------------------------
-  // 8A. MODAL KONFIRMASI AKSI ARSIP HISTORIS
-  // -----------------------------------------------------
-
-  function openArchiveActionModal(action, record) {
-    return new Promise(resolve => {
-      const config = {
-        suspend: {
-          title: "Tangguhkan Arsip",
-          description: "Arsip akan ditangguhkan dan tidak diperlakukan sebagai arsip aktif.",
-          button: "Ya, Tangguhkan",
-          icon: "⏸",
-          color: "#d97706"
-        },
-        restore: {
-          title: "Pulihkan Arsip",
-          description: "Arsip yang ditangguhkan akan diaktifkan kembali.",
-          button: "Ya, Pulihkan",
-          icon: "↻",
-          color: "#059669"
-        },
-        delete: {
-          title: "Hapus Arsip Historis",
-          description: "Tindakan ini akan menghapus catatan arsip yang dipilih. Pastikan Anda sudah memeriksa data tersebut.",
-          button: "Ya, Hapus Arsip",
-          icon: "!",
-          color: "#dc2626"
-        }
-      };
-
-      const setting = config[action];
-
-      if (!setting) {
-        resolve(null);
-        return;
-      }
-
-      // STYLE MODAL
-      if (!document.getElementById("tarbiyah-archive-confirm-style")) {
-        const style = document.createElement("style");
-
-        style.id = "tarbiyah-archive-confirm-style";
-
-        style.textContent = `
-          .tarbiyah-confirm-overlay {
-            position: fixed;
-            inset: 0;
-            z-index: 99999;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            padding: 18px;
-            background: rgba(2, 6, 23, .72);
-            backdrop-filter: blur(7px);
-            -webkit-backdrop-filter: blur(7px);
-            animation: tarbiyahConfirmFade .2s ease;
-          }
-
-          .tarbiyah-confirm-dialog {
-            width: 100%;
-            max-width: 440px;
-            max-height: 90vh;
-            overflow-y: auto;
-            padding: 26px;
-            border: 1px solid var(--border-color, rgba(148,163,184,.25));
-            border-radius: 20px;
-            background: var(--card-bg, #111827);
-            color: var(--text-primary, #f8fafc);
-            box-shadow: 0 24px 80px rgba(0,0,0,.35);
-            animation: tarbiyahConfirmIn .22s ease;
-          }
-
-          .tarbiyah-confirm-icon {
-            width: 54px;
-            height: 54px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            margin: 0 auto 16px;
-            border-radius: 17px;
-            background: color-mix(in srgb, var(--confirm-color) 14%, transparent);
-            color: var(--confirm-color);
-            font-size: 27px;
-            font-weight: 800;
-          }
-
-          .tarbiyah-confirm-title {
-            margin: 0 0 9px;
-            text-align: center;
-            font-size: 20px;
-            font-weight: 750;
-          }
-
-          .tarbiyah-confirm-description {
-            margin: 0 0 20px;
-            color: var(--text-secondary, #94a3b8);
-            text-align: center;
-            font-size: 13px;
-            line-height: 1.65;
-          }
-
-          .tarbiyah-confirm-warning {
-            margin-bottom: 18px;
-            padding: 12px 14px;
-            border: 1px solid color-mix(in srgb, var(--confirm-color) 30%, transparent);
-            border-radius: 12px;
-            background: color-mix(in srgb, var(--confirm-color) 8%, transparent);
-            color: var(--text-primary, #f8fafc);
-            font-size: 12px;
-            line-height: 1.6;
-          }
-
-          .tarbiyah-confirm-label {
-            display: block;
-            margin-bottom: 8px;
-            font-size: 13px;
-            font-weight: 650;
-          }
-
-          .tarbiyah-confirm-reason {
-            width: 100%;
-            min-height: 105px;
-            box-sizing: border-box;
-            resize: vertical;
-            padding: 12px 13px;
-            border: 1px solid var(--border-color, #475569);
-            border-radius: 11px;
-            outline: none;
-            background: var(--input-bg, var(--card-bg, #111827));
-            color: var(--text-primary, #f8fafc);
-            font: inherit;
-            font-size: 13px;
-          }
-
-          .tarbiyah-confirm-reason:focus {
-            border-color: var(--confirm-color);
-            box-shadow: 0 0 0 3px color-mix(in srgb, var(--confirm-color) 15%, transparent);
-          }
-
-          .tarbiyah-confirm-hint {
-            display: block;
-            margin-top: 7px;
-            color: var(--text-secondary, #94a3b8);
-            font-size: 11px;
-          }
-
-          .tarbiyah-confirm-actions {
-            display: flex;
-            gap: 10px;
-            margin-top: 23px;
-          }
-
-          .tarbiyah-confirm-btn {
-            flex: 1;
-            min-height: 44px;
-            padding: 10px 13px;
-            border: 0;
-            border-radius: 11px;
-            cursor: pointer;
-            font-size: 13px;
-            font-weight: 700;
-            transition: .2s ease;
-          }
-
-          .tarbiyah-confirm-cancel {
-            background: var(--border-color, #334155);
-            color: var(--text-primary, #f8fafc);
-          }
-
-          .tarbiyah-confirm-submit {
-            background: var(--confirm-color);
-            color: #fff;
-          }
-
-          .tarbiyah-confirm-submit:disabled {
-            opacity: .45;
-            cursor: not-allowed;
-          }
-
-          .tarbiyah-confirm-btn:not(:disabled):active {
-            transform: scale(.97);
-          }
-
-          @keyframes tarbiyahConfirmFade {
-            from { opacity: 0; }
-            to { opacity: 1; }
-          }
-
-          @keyframes tarbiyahConfirmIn {
-            from { opacity: 0; transform: translateY(12px) scale(.97); }
-            to { opacity: 1; transform: translateY(0) scale(1); }
-          }
-
-          @media (max-width: 480px) {
-            .tarbiyah-confirm-dialog {
-              padding: 22px 18px;
-              border-radius: 17px;
-            }
-          }
-        `;
-
-        document.head.appendChild(style);
-      }
-
-      const overlay = document.createElement("div");
-      overlay.className = "tarbiyah-confirm-overlay";
-
-      const dialog = document.createElement("section");
-      dialog.className = "tarbiyah-confirm-dialog";
-      dialog.setAttribute("role", "alertdialog");
-      dialog.setAttribute("aria-modal", "true");
-      dialog.setAttribute("aria-labelledby", "tarbiyah-confirm-title");
-
-      dialog.style.setProperty("--confirm-color", setting.color);
-
-      const icon = document.createElement("div");
-      icon.className = "tarbiyah-confirm-icon";
-      icon.textContent = setting.icon;
-
-      const title = document.createElement("h3");
-      title.className = "tarbiyah-confirm-title";
-      title.id = "tarbiyah-confirm-title";
-      title.textContent = setting.title;
-
-      const description = document.createElement("p");
-      description.className = "tarbiyah-confirm-description";
-      description.textContent = setting.description;
-
-      const warning = document.createElement("div");
-      warning.className = "tarbiyah-confirm-warning";
-
-      warning.textContent =
-        action === "delete"
-          ? "Perhatian: penghapusan merupakan tindakan serius. Periksa kembali catatan yang akan dihapus sebelum melanjutkan."
-          : `Catatan kegiatan: ${record.title || "Arsip historis"}`;
-
-      const label = document.createElement("label");
-      label.className = "tarbiyah-confirm-label";
-      label.textContent = "Alasan tindakan";
-
-      const reason = document.createElement("textarea");
-      reason.className = "tarbiyah-confirm-reason";
-      reason.maxLength = 1000;
-      reason.placeholder = "Tuliskan alasan tindakan minimal 5 karakter...";
-
-      const hint = document.createElement("small");
-      hint.className = "tarbiyah-confirm-hint";
-      hint.textContent = "Alasan wajib diisi, minimal 5 karakter.";
-
-      const actions = document.createElement("div");
-      actions.className = "tarbiyah-confirm-actions";
-
-      const cancel = document.createElement("button");
-      cancel.type = "button";
-      cancel.className = "tarbiyah-confirm-btn tarbiyah-confirm-cancel";
-      cancel.textContent = "Kembali";
-
-      const confirm = document.createElement("button");
-      confirm.type = "button";
-      confirm.className = "tarbiyah-confirm-btn tarbiyah-confirm-submit";
-      confirm.textContent = setting.button;
-      confirm.disabled = true;
-
-      label.appendChild(reason);
-
-      actions.append(cancel, confirm);
-
-      dialog.append(
-        icon,
-        title,
-        description,
-        warning,
-        label,
-        hint,
-        actions
-      );
-
-      overlay.appendChild(dialog);
-      document.body.appendChild(overlay);
-
-      const previousOverflow = document.body.style.overflow;
-      document.body.style.overflow = "hidden";
-
-      let completed = false;
-
-      function finish(value) {
-        if (completed) return;
-
-        completed = true;
-        document.removeEventListener("keydown", onKeydown);
-        document.body.style.overflow = previousOverflow;
-        overlay.remove();
-
-        resolve(value);
-      }
-
-      function onKeydown(event) {
-        if (event.key === "Escape") {
-          finish(null);
-        }
-      }
-
-      reason.addEventListener("input", () => {
-        confirm.disabled = reason.value.trim().length < 5;
-      });
-
-      cancel.addEventListener("click", () => {
-        finish(null);
-      });
-
-      confirm.addEventListener("click", () => {
-        const value = reason.value.trim();
-
-        if (value.length < 5) return;
-
-        finish({
-          reason: value,
-          confirmed: true
-        });
-      });
-
-      overlay.addEventListener("click", event => {
-        if (event.target === overlay) {
-          finish(null);
-        }
-      });
-
-      document.addEventListener("keydown", onKeydown);
-
-      reason.focus();
-    });
-  }
-
-
-  // -----------------------------------------------------
-  // 8B. PROSES AKSI ARSIP HISTORIS
-  // -----------------------------------------------------
-
-  async function runHistoricalArchiveAction(record, action) {
-    if (
-      !record ||
-      record.source !== "historical" ||
-      !record.history_table ||
-      !record.original_id
-    ) {
-      showMessage("ID arsip historis tidak tersedia.", true);
-      return;
-    }
-
-    if (!hasManagementRole()) {
-      showMessage("Aksi ini hanya dapat dilakukan Admin atau Super Admin.", true);
-      return;
-    }
-
-    const api = getHistoricalApi();
-
-    if (
-      typeof api?.manageHistoricalArchiveState !== "function"
-    ) {
-      showMessage("API pengelolaan arsip historis belum tersedia.", true);
-      return;
-    }
-
-    const confirmation = await openArchiveActionModal(action, record);
-
-    if (!confirmation || !confirmation.confirmed) {
-      return;
-    }
-
-    try {
-      await api.manageHistoricalArchiveState({
-        table_name: record.history_table,
-        record_id: record.original_id,
-        action: action,
-        reason: confirmation.reason
-      });
-
-      showMessage("Aksi arsip historis berhasil diproses.");
-
-      await loadAttendance();
-
-    } catch (error) {
-      console.error(
-        "[TARBIYAH KEHADIRAN] Aksi arsip historis gagal:",
-        error
-      );
-
-      showMessage(
-        error?.message || "Aksi arsip historis gagal diproses.",
-        true
-      );
-    }
-  }
-  
   function createRecordCard(record) {
     const item = document.createElement("article");
 
@@ -2236,10 +1792,7 @@
     });
 
     item.addEventListener("keydown", event => {
-      if (
-        event.key === "Enter" ||
-        event.key === " "
-      ) {
+      if (event.key === "Enter" || event.key === " ") {
         event.preventDefault();
         openAttendanceModal(record);
       }
@@ -2271,6 +1824,7 @@
       : record.title;
 
     const details = document.createElement("p");
+
     const detailParts = [
       formatDate(record.date)
     ];
@@ -2280,13 +1834,10 @@
     }
 
     if (record.speaker) {
-      detailParts.push(
-        `Pemateri: ${record.speaker}`
-      );
+      detailParts.push(`Pemateri: ${record.speaker}`);
     }
 
-    details.textContent =
-      detailParts.join(" · ");
+    details.textContent = detailParts.join(" · ");
 
     info.append(
       title,
@@ -2295,7 +1846,6 @@
     );
 
     const source = document.createElement("span");
-
     source.className = "attendance-source";
     source.textContent = record.sourceLabel;
 
@@ -2305,7 +1855,6 @@
       const method = document.createElement("span");
 
       method.className = "attendance-source";
-
       method.textContent =
         record.attendanceMethod === "qr"
           ? "Presensi QR"
@@ -2326,138 +1875,74 @@
     top.append(dateElement, info);
     item.appendChild(top);
 
-// -----------------------------------------------------
-// 8B. DETAIL LENGKAP CATATAN KEHADIRAN
-// -----------------------------------------------------
+    const topicDetails = createTopicDetails(record);
 
-const topicDetails = createTopicDetails(record);
+    if (topicDetails) {
+      item.appendChild(topicDetails);
+    }
 
-if (topicDetails) {
-  item.appendChild(topicDetails);
-}
+    const detailToggle = document.createElement("button");
 
-// Tombol untuk membuka detail.
-const detailToggle = document.createElement("button");
+    detailToggle.type = "button";
+    detailToggle.className = "attendance-detail-toggle";
+    detailToggle.textContent = "Lihat Detail";
+    detailToggle.setAttribute("aria-expanded", "false");
 
-detailToggle.type = "button";
-detailToggle.className = "attendance-detail-toggle";
-detailToggle.textContent = "Lihat Detail";
+    const detailPanel = document.createElement("div");
 
-detailToggle.setAttribute("aria-expanded", "false");
+    detailPanel.className = "attendance-detail-panel";
+    detailPanel.hidden = true;
 
-// Panel detail.
-const detailPanel = document.createElement("div");
+    const detailFields = [
+      ["Sumber Data", record.sourceLabel],
+      ["ID Catatan Supabase", record.recordId || "Tidak tersedia"],
+      ["ID Agenda", record.agendaId || record.meetingId || "Tidak tersedia"],
+      ["Judul Kegiatan", record.title || "Tidak tersedia"],
+      ["Tanggal Kehadiran", formatDate(record.date)],
+      ["Lokasi", record.location || "Tidak tersedia"],
+      ["Status Kehadiran", STATUS_LABELS[record.status] || record.status],
+      ["Metode Presensi", record.attendanceMethod || "Tidak tersedia"],
+      ["Catatan", record.note || "Tidak ada catatan"],
+      ["Deskripsi", record.description || "Tidak tersedia"],
+      ["Pemateri", record.speaker || "Tidak tersedia"]
+    ];
 
-detailPanel.className = "attendance-detail-panel";
-detailPanel.hidden = true;
+    detailFields.forEach(([label, value]) => {
+      const field = document.createElement("div");
+      field.className = "attendance-detail-field";
 
-// Data detail yang ditampilkan.
-const detailFields = [
-  ["Sumber Data", record.sourceLabel],
-  ["ID Catatan Supabase", record.recordId || "Tidak tersedia"],
-  ["ID Agenda", record.agendaId || record.meetingId || "Tidak tersedia"],
-  ["Judul Kegiatan", record.title || "Tidak tersedia"],
-  ["Tanggal Kehadiran", formatDate(record.date)],
-  ["Lokasi", record.location || "Tidak tersedia"],
-  ["Status Kehadiran", STATUS_LABELS[record.status] || record.status],
-  ["Metode Presensi", record.attendanceMethod || "Tidak tersedia"],
-  ["Catatan", record.note || "Tidak ada catatan"],
-  ["Deskripsi", record.description || "Tidak tersedia"],
-  ["Pemateri", record.speaker || "Tidak tersedia"]
-];
+      const heading = document.createElement("strong");
+      heading.textContent = label;
 
-detailFields.forEach(([label, value]) => {
-  const field = document.createElement("div");
+      const content = document.createElement("div");
+      content.textContent = String(value);
 
-  field.className = "attendance-detail-field";
-
-  const heading = document.createElement("strong");
-  heading.textContent = label;
-
-  const content = document.createElement("div");
-  content.textContent = String(value);
-
-  field.append(heading, content);
-  detailPanel.appendChild(field);
-});
-
-// Tampilkan atau sembunyikan detail.
-detailToggle.addEventListener("click", () => {
-  const isExpanded = !detailPanel.hidden;
-
-  detailPanel.hidden = isExpanded;
-
-  detailToggle.textContent = isExpanded
-    ? "Lihat Detail"
-    : "Tutup Detail";
-
-  detailToggle.setAttribute(
-    "aria-expanded",
-    String(!isExpanded)
-  );
-});
-
-item.append(detailToggle, detailPanel);
-
-// -----------------------------------------------------
-// 8B. TOMBOL AKSI ARSIP HISTORIS
-// -----------------------------------------------------
-
-if (
-  record.source === "historical" &&
-  hasManagementRole() &&
-  record.original_id
-) {
-  const actionBar = document.createElement("div");
-
-  actionBar.className = "attendance-history-actions";
-  actionBar.style.display = "flex";
-  actionBar.style.flexWrap = "wrap";
-  actionBar.style.gap = "8px";
-  actionBar.style.marginTop = "12px";
-
-  function createHistoryActionButton(label, action, primary = false) {
-    const button = document.createElement("button");
-
-    button.type = "button";
-    button.className = primary
-      ? "attendance-modal__button attendance-modal__button--primary"
-      : "attendance-modal__button attendance-modal__button--secondary";
-
-    button.textContent = label;
-
-    button.addEventListener("click", event => {
-      event.stopPropagation();
-
-      if (action === "correct") {
-        openAttendanceModal(record, "correct");
-        return;
-      }
-
-      runHistoricalArchiveAction(record, action);
+      field.append(heading, content);
+      detailPanel.appendChild(field);
     });
 
-    button.addEventListener("keydown", event => {
+    detailToggle.addEventListener("click", event => {
       event.stopPropagation();
+
+      const isExpanded = !detailPanel.hidden;
+
+      detailPanel.hidden = isExpanded;
+
+      detailToggle.textContent = isExpanded
+        ? "Lihat Detail"
+        : "Tutup Detail";
+
+      detailToggle.setAttribute(
+        "aria-expanded",
+        String(!isExpanded)
+      );
     });
 
-    actionBar.appendChild(button);
+    item.append(detailToggle, detailPanel);
+
+    return item;
   }
 
-  if (canCorrectRecord(record)) {
-    createHistoryActionButton("Koreksi Waktu", "correct", true);
-  }
-
-  createHistoryActionButton("Tangguhkan", "suspend");
-  createHistoryActionButton("Batalkan", "restore");
-  createHistoryActionButton("Hapus", "delete");
-
-  item.appendChild(actionBar);
-}
-
-return item;
-
-  }
   // -----------------------------------------------------
   // 9. RENDER RIWAYAT
   // -----------------------------------------------------
@@ -2499,9 +1984,7 @@ return item;
     }
 
     filtered.forEach(record => {
-      list.appendChild(
-        createRecordCard(record)
-      );
+      list.appendChild(createRecordCard(record));
     });
   }
 
@@ -2523,7 +2006,6 @@ return item;
 
   function addModalField(container, label, value) {
     const field = document.createElement("div");
-
     field.className = "attendance-modal__field";
 
     const heading = document.createElement("label");
@@ -2542,8 +2024,8 @@ return item;
     container.appendChild(field);
   }
 
-  function getHistoricalApi() {
-    return window.TARBIYAH_PRESENSI_API;
+  function getAttendanceApi() {
+    return window.TARBIYAH_PRESENSI_API || null;
   }
 
   function canCorrectRecord(record) {
@@ -2551,7 +2033,7 @@ return item;
       return false;
     }
 
-    const api = getHistoricalApi();
+    const api = getAttendanceApi();
 
     if (record.source === "latest") {
       const method = String(
@@ -2576,9 +2058,69 @@ return item;
     return false;
   }
 
-  
+  function canRestoreRecord(record) {
+    const api = getAttendanceApi();
+
+    return (
+      !!record &&
+      record.source === "latest" &&
+      !!record.attendanceId &&
+      canManageLatest() &&
+      typeof api?.getRestorableAttendanceAudit === "function" &&
+      typeof api?.restoreMemberAttendance === "function"
+    );
+  }
+
   // -----------------------------------------------------
-  // 10.1. TOMBOL PEMULIHAN KONDISI SEBELUMNYA
+  // 11. TOMBOL KOREKSI MODAL
+  // -----------------------------------------------------
+
+  function ensureModalEditButton() {
+    const footer = getModalElement(
+      ".attendance-modal__footer"
+    );
+
+    if (!footer) return null;
+
+    let button = footer.querySelector(
+      "[data-modal-edit]"
+    );
+
+    if (button) return button;
+
+    button = document.createElement("button");
+    button.type = "button";
+
+    button.className =
+      "attendance-modal__button attendance-modal__button--primary";
+
+    button.dataset.modalEdit = "true";
+    button.textContent = "Koreksi Presensi";
+
+    button.addEventListener("click", () => {
+      if (state.modalRecord) {
+        openAttendanceModal(
+          state.modalRecord,
+          "correct"
+        );
+      }
+    });
+
+    const submit = footer.querySelector(
+      "[data-modal-submit]"
+    );
+
+    if (submit) {
+      footer.insertBefore(button, submit);
+    } else {
+      footer.appendChild(button);
+    }
+
+    return button;
+  }
+
+  // -----------------------------------------------------
+  // 11A. TOMBOL PEMULIHAN MODAL
   // -----------------------------------------------------
 
   function ensureModalRestoreButton() {
@@ -2605,14 +2147,13 @@ return item;
     button.hidden = true;
 
     button.addEventListener("click", () => {
+      const record = state.modalRecord;
+
       if (
-        state.modalRecord &&
-        state.modalRecord.restorableAuditId
+        record &&
+        record.restorableAuditId
       ) {
-        openAttendanceModal(
-          state.modalRecord,
-          "restore"
-        );
+        openAttendanceModal(record, "restore");
       }
     });
 
@@ -2630,50 +2171,104 @@ return item;
   }
 
   // -----------------------------------------------------
-  // 10.2. PERIKSA KETERSEDIAAN PEMULIHAN
+  // 11B. INPUT STATUS KOREKSI
+  // Dibuat melalui JavaScript karena modal lama belum
+  // memiliki elemen pilihan status.
+  // -----------------------------------------------------
+
+  function ensureModalStatusField() {
+    const body = getModalElement(
+      ".attendance-modal__body"
+    );
+
+    const reasonWrap = getModalElement(
+      "[data-modal-reason-wrap]"
+    );
+
+    if (!body) return null;
+
+    let wrap = getModalElement(
+      "[data-modal-status-wrap]"
+    );
+
+    if (wrap) return wrap;
+
+    wrap = document.createElement("div");
+    wrap.className = "attendance-modal__form-group";
+    wrap.dataset.modalStatusWrap = "true";
+    wrap.hidden = true;
+
+    const label = document.createElement("label");
+    label.htmlFor = "attendance-modal-status";
+    label.textContent = "Status Kehadiran";
+
+    const select = document.createElement("select");
+    select.id = "attendance-modal-status";
+    select.name = "attendance_status";
+    select.required = false;
+
+    select.style.width = "100%";
+    select.style.minHeight = "46px";
+    select.style.padding = "12px 13px";
+    select.style.border = "1px solid var(--border-color)";
+    select.style.borderRadius = "11px";
+    select.style.background = "var(--bg-primary)";
+    select.style.color = "var(--text-primary)";
+    select.style.font = "inherit";
+
+    VALID_STATUSES.forEach(status => {
+      const option = document.createElement("option");
+      option.value = status;
+      option.textContent = STATUS_LABELS[status];
+      select.appendChild(option);
+    });
+
+    const help = document.createElement("small");
+    help.textContent =
+      "Pilih status presensi yang benar berdasarkan bukti atau catatan.";
+
+    wrap.append(label, select, help);
+
+    if (reasonWrap) {
+      body.insertBefore(wrap, reasonWrap);
+    } else {
+      body.appendChild(wrap);
+    }
+
+    return wrap;
+  }
+
+  // -----------------------------------------------------
+  // 11C. PEMERIKSAAN KETERSEDIAAN PEMULIHAN
   // -----------------------------------------------------
 
   async function checkModalRestorationAvailability(record) {
     const button = ensureModalRestoreButton();
 
-    if (!button) return;
-
-    button.hidden = true;
-
-    if (
-      !record ||
-      record.source !== "latest" ||
-      !record.attendanceId ||
-      !canManageLatest()
-    ) {
-      if (record) record.restorableAuditId = null;
-      return;
+    if (button) {
+      button.hidden = true;
+      button.disabled = true;
     }
 
-    const api = getHistoricalApi();
-
-    if (
-      typeof api?.getRestorableAttendanceAudit !== "function"
-    ) {
-      console.warn(
-        "[TARBIYAH KEHADIRAN] API pemeriksaan pemulihan belum tersedia."
-      );
-      record.restorableAuditId = null;
-      return;
+    if (!canRestoreRecord(record)) {
+      return false;
     }
+
+    const api = getAttendanceApi();
+    const checkToken = ++state.restorationCheckToken;
 
     try {
-      const result =
-        await api.getRestorableAttendanceAudit({
-          attendance_id: record.attendanceId
-        });
+      const result = await api.getRestorableAttendanceAudit({
+        attendance_id: record.attendanceId
+      });
 
-      // Pastikan modal masih menampilkan catatan yang sama.
+      // Abaikan respons lama jika modal sudah berpindah record.
       if (
+        checkToken !== state.restorationCheckToken ||
         state.modalRecord !== record ||
         state.modalMode !== "view"
       ) {
-        return;
+        return false;
       }
 
       const auditId = Number(result?.audit_id);
@@ -2684,73 +2279,45 @@ return item;
         Number.isSafeInteger(auditId) &&
         auditId > 0;
 
-      record.restorableAuditId =
-        available ? auditId : null;
+      if (available) {
+        record.restorableAuditId = auditId;
 
-      button.hidden = !available;
+        if (button) {
+          button.hidden = false;
+          button.disabled = false;
+        }
+
+        return true;
+      }
+
+      record.restorableAuditId = null;
+
+      return false;
 
     } catch (error) {
-      record.restorableAuditId = null;
-      button.hidden = true;
-
-      console.error(
-        "[TARBIYAH KEHADIRAN] Pemeriksaan pemulihan gagal:",
+      console.warn(
+        "[TARBIYAH KEHADIRAN] Pemeriksaan pemulihan tidak berhasil:",
         error
       );
-    }
-  }
 
-  // -----------------------------------------------------
-  // 11. TOMBOL KOREKSI MODAL
-  // -----------------------------------------------------
+      if (
+        checkToken === state.restorationCheckToken &&
+        state.modalRecord === record
+      ) {
+        record.restorableAuditId = null;
 
-  function ensureModalEditButton() {
-    const footer = getModalElement(
-      ".attendance-modal__footer"
-    );
-
-    if (!footer) return null;
-
-    let button = footer.querySelector(
-      "[data-modal-edit]"
-    );
-
-    if (button) return button;
-
-    button = document.createElement("button");
-
-    button.type = "button";
-
-    button.className =
-      "attendance-modal__button attendance-modal__button--primary";
-
-    button.dataset.modalEdit = "true";
-    button.textContent = "Koreksi Waktu";
-
-    button.addEventListener("click", () => {
-      if (state.modalRecord) {
-        openAttendanceModal(
-          state.modalRecord,
-          "correct"
-        );
+        if (button) {
+          button.hidden = true;
+          button.disabled = true;
+        }
       }
-    });
 
-    const submit = footer.querySelector(
-      "[data-modal-submit]"
-    );
-
-    if (submit) {
-      footer.insertBefore(button, submit);
-    } else {
-      footer.appendChild(button);
+      return false;
     }
-
-    return button;
   }
 
   // -----------------------------------------------------
-  // 12. MEMBUKA MODAL DETAIL
+  // 12. MEMBUKA MODAL DETAIL / KOREKSI / PEMULIHAN
   // -----------------------------------------------------
 
   function openAttendanceModal(record, mode = "view") {
@@ -2760,6 +2327,9 @@ return item;
 
     state.modalRecord = record;
     state.modalMode = mode;
+
+    // Membatalkan pemeriksaan audit yang masih berjalan.
+    state.restorationCheckToken++;
 
     const title = $("attendance-modal-title");
 
@@ -2779,175 +2349,90 @@ return item;
       "[data-modal-reason-wrap]"
     );
 
-    
-    const statusWrap = getModalElement(
-      "[data-modal-status-wrap]"
-    );
-
-    const statusInput = $(
-      "attendance-modal-status"
-    );
-
     const submit = getModalElement(
       "[data-modal-submit]"
     );
 
-    const dateInput =
-      $("attendance-modal-datetime");
+    const dateInput = $("attendance-modal-datetime");
+    const reasonInput = $("attendance-modal-reason");
 
-    const reasonInput =
-      $("attendance-modal-reason");
+    const statusWrap = ensureModalStatusField();
+    const statusInput = $("attendance-modal-status");
 
-    const editButton =
-      ensureModalEditButton();
-
-    // -----------------------------------------------------
-    // 12A. INISIALISASI TOMBOL PEMULIHAN
-    // -----------------------------------------------------
+    const editButton = ensureModalEditButton();
     const restoreButton = ensureModalRestoreButton();
-    if (restoreButton) {
-      restoreButton.hidden = true;
-    }
-    
-    const canCorrect =
-      canCorrectRecord(record);
 
-    // -----------------------------------------------------
-    // 12B. VALIDASI HAK PEMULIHAN PRESENSI
-    // -----------------------------------------------------
-    const restoreApi = getHistoricalApi();
+    const canCorrect = canCorrectRecord(record);
+    const canRestore = canRestoreRecord(record);
 
-    const canRestore =
-      mode === "restore" &&
-      record.source === "latest" &&
-      Boolean(record.attendanceId) &&
-      Number.isSafeInteger(Number(record.restorableAuditId)) &&
-      Number(record.restorableAuditId) > 0 &&
-      canManageLatest() &&
-      typeof restoreApi?.restoreMemberAttendance === "function";
+    const isCorrect = mode === "correct";
+    const isRestore = mode === "restore";
 
-   if (title) {
-     title.textContent =
-     mode === "restore"
-       ? "Pulihkan Kondisi Sebelumnya"
-       : mode === "correct"
-       ? "Koreksi Waktu Presensi"
-       : "Detail Riwayat Kehadiran";
+    if (title) {
+      if (isCorrect) {
+        title.textContent = "Koreksi Presensi";
+      } else if (isRestore) {
+        title.textContent = "Pemulihan Kondisi Presensi";
+      } else {
+        title.textContent = "Detail Riwayat Kehadiran";
+      }
     }
 
     if (content) {
       content.replaceChildren();
 
-      addModalField(
-        content,
-        "Kegiatan",
-        record.title
-      );
-
-      addModalField(
-        content,
-        "Tanggal Kegiatan",
-        formatDate(record.date)
-      );
-
-      addModalField(
-        content,
-        "Waktu Kehadiran",
-        formatDateTime(record.attended_at)
-      );
+      addModalField(content, "Kegiatan", record.title);
+      addModalField(content, "Tanggal Kegiatan", formatDate(record.date));
+      addModalField(content, "Waktu Kehadiran", formatDateTime(record.attended_at));
 
       addModalField(
         content,
         "Status",
-        STATUS_LABELS[record.status] ||
-          STATUS_LABELS.unknown
+        STATUS_LABELS[record.status] || STATUS_LABELS.unknown
       );
 
-      addModalField(
-        content,
-        "Sumber Riwayat",
-        record.sourceLabel
-      );
-
-      addModalField(
-        content,
-        "Lokasi",
-        record.location
-      );
-
-      addModalField(
-        content,
-        "Keterangan Kegiatan",
-        record.description
-      );
+      addModalField(content, "Sumber Riwayat", record.sourceLabel);
+      addModalField(content, "Lokasi", record.location);
+      addModalField(content, "Keterangan Kegiatan", record.description);
 
       if (record.speaker) {
-        addModalField(
-          content,
-          "Pemateri",
-          record.speaker
-        );
+        addModalField(content, "Pemateri", record.speaker);
       }
 
       if (record.attendanceMethod) {
         addModalField(
           content,
           "Metode Presensi",
-          record.attendanceMethod === "qr"
-            ? "QR"
-            : "Manual"
+          record.attendanceMethod === "qr" ? "QR" : "Manual"
         );
       }
 
       if (record.note) {
-        addModalField(
-          content,
-          "Catatan Presensi",
-          record.note
-        );
+        addModalField(content, "Catatan Presensi", record.note);
       }
 
       if (record.topics?.length) {
-        const topicField =
-          document.createElement("div");
+        const topicField = document.createElement("div");
+        topicField.className = "attendance-modal__field";
 
-        topicField.className =
-          "attendance-modal__field";
+        const label = document.createElement("label");
+        label.textContent = "Topik Pembelajaran";
 
-        const label =
-          document.createElement("label");
-
-        label.textContent =
-          "Topik Pembelajaran";
-
-        const list =
-          document.createElement("div");
-
+        const list = document.createElement("div");
         list.className = "topic-list";
 
         record.topics.forEach((topic, index) => {
-          const row =
-            document.createElement("div");
-
+          const row = document.createElement("div");
           row.className = "topic-row";
 
-          const name =
-            document.createElement("div");
-
+          const name = document.createElement("div");
           name.className = "topic-name";
+          name.textContent = `${index + 1}. ${topic.title}`;
 
-          name.textContent =
-            `${index + 1}. ${topic.title}`;
-
-          const badge =
-            document.createElement("span");
-
-          badge.className =
-            `topic-state ${topic.status}`;
-
+          const badge = document.createElement("span");
+          badge.className = `topic-state ${topic.status}`;
           badge.textContent =
-            STATUS_LABELS[topic.status] ||
-            STATUS_LABELS.unknown;
+            STATUS_LABELS[topic.status] || STATUS_LABELS.unknown;
 
           row.append(name, badge);
           list.appendChild(row);
@@ -2959,54 +2444,37 @@ return item;
     }
 
     if (dateWrap) {
-      dateWrap.hidden =
-        mode !== "correct";
+      dateWrap.hidden = !isCorrect;
     }
 
     if (reasonWrap) {
-      reasonWrap.hidden =
-        mode !== "correct" && mode !== "restore";
+      reasonWrap.hidden = !(isCorrect || isRestore);
     }
- 
+
     if (statusWrap) {
-      statusWrap.hidden =
-        mode !== "correct";
+      statusWrap.hidden = !(
+        isCorrect &&
+        record.source === "latest"
+      );
     }
 
     if (dateInput) {
-      dateInput.value =
-        formatDateTimeLocal(record.attended_at);
+      dateInput.value = formatDateTimeLocal(record.attended_at);
+      dateInput.required = isCorrect;
+    }
 
-      dateInput.required =
-        mode === "correct";
+    if (statusInput) {
+      statusInput.value = VALID_STATUSES.includes(record.status)
+        ? record.status
+        : "hadir";
+
+      statusInput.required =
+        isCorrect && record.source === "latest";
     }
 
     if (reasonInput) {
       reasonInput.value = "";
-      reasonInput.required =
-        mode === "correct" || mode === "restore";
-    }
-
-    
-    if (statusInput) {
-      const currentStatus = String(
-        record.status || ""
-      ).trim().toLowerCase();
-
-      const validStatuses = [
-        "hadir",
-        "izin",
-        "sakit",
-        "alpa"
-      ];
-
-      statusInput.value =
-        validStatuses.includes(currentStatus)
-          ? currentStatus
-          : "";
-
-      statusInput.required =
-        mode === "correct";
+      reasonInput.required = isCorrect || isRestore;
     }
 
     if (editButton) {
@@ -3014,55 +2482,70 @@ return item;
         mode !== "view" || !canCorrect;
     }
 
-        if (submit) {
+    if (restoreButton) {
+      // Tombol hanya ditampilkan setelah pemeriksaan backend selesai.
+      restoreButton.hidden = true;
+      restoreButton.disabled = true;
+    }
+
+    if (submit) {
       submit.hidden = !(
-        (mode === "correct" && canCorrect) ||
-        (mode === "restore" && canRestore)
+        (isCorrect && canCorrect) ||
+        (isRestore && canRestore && !!record.restorableAuditId)
       );
 
       submit.disabled = false;
 
-      submit.textContent =
-        mode === "restore"
-          ? "Pulihkan Presensi"
-          : "Simpan Koreksi";
+      submit.textContent = isRestore
+        ? "Pulihkan Presensi"
+        : "Simpan Koreksi";
     }
-    
+
     if (notice) {
       notice.hidden = false;
 
-      if (mode === "correct" && !canCorrect) {
+      if (isRestore) {
+        notice.textContent =
+          "Pemulihan akan mengembalikan waktu dan status ke kondisi sebelum koreksi yang dipilih. Catatan audit koreksi tetap dipertahankan dan proses ini dicatat dalam audit pemulihan.";
+
+      } else if (isCorrect && !canCorrect) {
         notice.textContent =
           "Koreksi tidak tersedia untuk data ini. Periksa kewenangan akun dan ketersediaan API resmi.";
+
+      } else if (isCorrect && record.source === "historical") {
+        notice.textContent =
+          "Data ini berasal dari arsip historis. Koreksi dilakukan melalui API arsip historis resmi.";
+
+      } else if (isCorrect) {
+        notice.textContent =
+          "Koreksi waktu dan status diproses melalui API resmi TARBIYAH. Otorisasi akhir dilakukan oleh backend.";
+
       } else if (record.source === "historical") {
         notice.textContent =
-          "Data ini berasal dari arsip historis. Koreksi hanya dapat dilakukan jika API historis resmi tersedia.";
-          } else if (mode === "restore") {
-      notice.textContent =
-        "Pemulihan akan mengembalikan waktu dan status presensi ke kondisi sebelum koreksi terakhir. Catatan audit lama tetap dipertahankan.";
+          "Data ini berasal dari arsip historis. Pemulihan audit tersedia hanya untuk presensi kajian terbaru.";
+
       } else {
         notice.textContent =
-          "Koreksi diproses melalui API resmi TARBIYAH dan otorisasi backend.";
+          "Pemeriksaan ketersediaan pemulihan dilakukan melalui backend. Tombol pemulihan hanya muncul jika audit memenuhi syarat.";
       }
     }
 
     modal.hidden = false;
     document.body.style.overflow = "hidden";
+
+    if (mode === "view" && canRestore) {
+      checkModalRestorationAvailability(record);
+    }
   }
 
-    // -----------------------------------------------------
-    // 12C. CEK KETERSEDIAAN PEMULIHAN AUDIT
-    // -----------------------------------------------------
-    if (mode === "view") {
-      void checkModalRestorationAvailability(record);
-    }
-  
   // -----------------------------------------------------
   // 13. MENUTUP MODAL
   // -----------------------------------------------------
 
   function closeAttendanceModal() {
     const modal = getModal();
+
+    state.restorationCheckToken++;
 
     if (modal) {
       modal.hidden = true;
@@ -3075,14 +2558,13 @@ return item;
   }
 
   // -----------------------------------------------------
-  // 14. MENYIMPAN KOREKSI PRESENSI
+  // 14. MENYIMPAN KOREKSI ATAU PEMULIHAN PRESENSI
   // -----------------------------------------------------
 
   async function submitAttendanceModal(event) {
     event.preventDefault();
 
     const record = state.modalRecord;
-
     const mode = state.modalMode;
 
     if (
@@ -3092,227 +2574,220 @@ return item;
       return;
     }
 
-    const api =
-      window.TARBIYAH_PRESENSI_API;
+    const api = getAttendanceApi();
 
     const submit = getModalElement(
       "[data-modal-submit]"
     );
 
-    const dateInput =
-      $("attendance-modal-datetime");
+    const dateInput = $("attendance-modal-datetime");
+    const reasonInput = $("attendance-modal-reason");
+    const statusInput = $("attendance-modal-status");
 
-    const reasonInput =
-      $("attendance-modal-reason");
+    const reason = reasonInput?.value.trim() || "";
 
-    const dateValue =
-      dateInput?.value || "";
-
-    const reason =
-      reasonInput?.value.trim() || "";
-
-    // Ambil status kehadiran yang dipilih
-const statusInput =
-  $("attendance-modal-status");
-
-const newStatus =
-  statusInput?.value || "";
-
-// Validasi status kehadiran
-const validStatuses = [
-  "hadir",
-  "izin",
-  "sakit",
-  "alpa"
-];
-
-if (!validStatuses.includes(newStatus)) {
-  alert(
-    "Pilih status kehadiran yang benar."
-  );
-  return;
-}
-
-    let parsedDate = null;
-
-    // Validasi tanggal hanya untuk mode koreksi.
-    if (mode === "correct") {
-      if (!dateValue) {
-        alert(
-          "Tanggal dan waktu kehadiran wajib diisi."
-        );
-        return;
-      }
-
-      parsedDate =
-        parseJakartaDateTime(dateValue);
-
-      if (!parsedDate) {
-        alert(
-          "Tanggal atau waktu koreksi tidak valid."
-        );
-        return;
-      }
-    }
-
-    // Alasan wajib untuk koreksi maupun pemulihan.
-    if (!reason) {
-      alert(
-        "Alasan wajib diisi."
-      );
+    if (!api) {
+      showMessage("API presensi TARBIYAH belum tersedia.", true);
       return;
     }
 
     if (reason.length < 5) {
-      alert(
-        "Alasan minimal 5 karakter."
-      );
+      alert("Alasan wajib diisi minimal 5 karakter.");
+      reasonInput?.focus();
       return;
     }
 
     if (reason.length > 1000) {
-      alert(
-        "Alasan maksimal 1000 karakter."
-      );
+      alert("Alasan maksimal 1000 karakter.");
+      reasonInput?.focus();
       return;
     }
 
-    if (!api) {
-      alert(
-        "API presensi TARBIYAH belum tersedia."
-      );
-      return;
-    }
-
-        if (mode === "correct" && !canCorrectRecord(record)) {
-      alert(
-        "Akun ini tidak memiliki akses koreksi atau API koreksi tidak tersedia."
-      );
-      return;
-    }
-
-    if (mode === "restore") {
-      const restoreApi = getHistoricalApi();
-
-      const validRestore =
-        record.source === "latest" &&
-        Boolean(record.attendanceId) &&
-        Number.isSafeInteger(
-          Number(record.restorableAuditId)
-        ) &&
-        Number(record.restorableAuditId) > 0 &&
-        canManageLatest() &&
-        typeof restoreApi?.restoreMemberAttendance === "function";
-
-      if (!validRestore) {
+    if (mode === "correct") {
+      if (!canCorrectRecord(record)) {
         alert(
-          "Pemulihan tidak tersedia atau akses akun tidak memenuhi persyaratan. Tidak ada perubahan data."
+          "Akun ini tidak memiliki akses koreksi atau API koreksi tidak tersedia."
         );
         return;
       }
-    }
 
-        // Konfirmasi khusus sebelum pemulihan dijalankan.
-    if (
-      mode === "restore" &&
-      !confirm(
-        "Pulihkan waktu dan status presensi ke kondisi sebelum koreksi terakhir?\n\nCatatan audit lama tetap dipertahankan."
-      )
-    ) {
+      const dateValue = dateInput?.value || "";
+
+      if (!dateValue) {
+        alert("Tanggal dan waktu kehadiran wajib diisi.");
+        dateInput?.focus();
+        return;
+      }
+
+      const parsedDate = parseJakartaDateTime(dateValue);
+
+      if (!parsedDate) {
+        alert("Tanggal atau waktu koreksi tidak valid.");
+        dateInput?.focus();
+        return;
+      }
+
+      let newStatus = null;
+
+      if (record.source === "latest") {
+        newStatus = String(
+          statusInput?.value || ""
+        ).toLowerCase().trim();
+
+        if (!VALID_STATUSES.includes(newStatus)) {
+          alert("Pilih status kehadiran yang valid.");
+          statusInput?.focus();
+          return;
+        }
+      }
+
+      try {
+        if (submit) {
+          submit.disabled = true;
+          submit.textContent = "Memproses...";
+        }
+
+        if (record.source === "latest") {
+          if (
+            typeof api.correctMemberAttendance !== "function"
+          ) {
+            throw new Error(
+              "API koreksi kajian terbaru belum tersedia."
+            );
+          }
+
+          await api.correctMemberAttendance({
+            agenda_id: record.agendaId,
+            member_id: record.memberId,
+            new_attended_at: parsedDate.toISOString(),
+            new_attendance_status: newStatus,
+            reason
+          });
+
+        } else if (record.source === "historical") {
+          if (
+            typeof api.correctHistoricalMemberAttendance !== "function"
+          ) {
+            throw new Error(
+              "API koreksi arsip historis belum tersedia."
+            );
+          }
+
+          await api.correctHistoricalMemberAttendance({
+            table_name: record.history_table,
+            record_id: record.original_id,
+            new_attended_at: parsedDate.toISOString(),
+            reason
+          });
+
+        } else {
+          throw new Error(
+            "Sumber data presensi tidak dikenali."
+          );
+        }
+
+        closeAttendanceModal();
+
+        showMessage(
+          "Koreksi berhasil diproses. Memuat ulang riwayat..."
+        );
+
+        await loadAttendance();
+
+      } catch (error) {
+        console.error(
+          "[TARBIYAH KEHADIRAN] Koreksi gagal:",
+          error
+        );
+
+        showMessage(
+          error?.message || "Koreksi presensi gagal diproses.",
+          true
+        );
+
+      } finally {
+        if (submit) {
+          submit.disabled = false;
+          submit.textContent = "Simpan Koreksi";
+        }
+      }
+
       return;
     }
+
+    // ---------------------------------------------------
+    // MODE PEMULIHAN
+    // ---------------------------------------------------
+
+    if (!canRestoreRecord(record)) {
+      alert(
+        "Pemulihan tidak tersedia untuk catatan presensi ini."
+      );
+      return;
+    }
+
+    const auditId = Number(record.restorableAuditId);
+
+    if (
+      !Number.isSafeInteger(auditId) ||
+      auditId <= 0
+    ) {
+      alert(
+        "Audit pemulihan tidak valid. Tutup detail dan periksa kembali ketersediaan pemulihan."
+      );
+      return;
+    }
+
+    const confirmed = window.confirm(
+      "Pulihkan kondisi presensi ke data sebelum koreksi terakhir?\n\n" +
+      "Waktu dan status presensi akan dikembalikan berdasarkan audit yang dipilih. " +
+      "Catatan audit lama tidak dihapus. Tindakan pemulihan juga akan dicatat.\n\n" +
+      "Lanjutkan pemulihan?"
+    );
+
+    if (!confirmed) return;
 
     try {
       if (submit) {
         submit.disabled = true;
-        submit.textContent = "Memproses...";
+        submit.textContent = "Memulihkan...";
       }
 
-      if (mode === "restore") {
-        const restoreApi = getHistoricalApi();
+      const result = await api.restoreMemberAttendance({
+        audit_id: auditId,
+        reason
+      });
 
-        if (
-          typeof restoreApi?.restoreMemberAttendance !== "function"
-        ) {
-          throw new Error(
-            "API pemulihan presensi belum tersedia."
-          );
-        }
-
-        await restoreApi.restoreMemberAttendance({
-          audit_id: Number(record.restorableAuditId),
-          reason: reason
-        });
-
-      } else if (record.source === "latest") {
-        if (
-          typeof api.correctMemberAttendance !== "function"
-        ) {
-          throw new Error(
-            "API koreksi kajian terbaru belum tersedia."
-          );
-        }
-
-        await api.correctMemberAttendance({
-          agenda_id: record.agenda_id,
-          member_id: record.member_id,
-          new_attended_at: parsedDate.toISOString(),
-          reason: reason
-        });
-
-      } else if (record.source === "historical") {
-        if (
-          typeof api.correctHistoricalMemberAttendance !== "function"
-        ) {
-          throw new Error(
-            "API koreksi arsip historis belum tersedia. Tidak ada perubahan yang dilakukan."
-          );
-        }
-
-        await api.correctHistoricalMemberAttendance({
-          table_name: record.history_table,
-          record_id: record.original_id,
-          new_attended_at: parsedDate.toISOString(),
-          reason: reason
-        });
-
-      } else {
+      if (!result || result.success !== true) {
         throw new Error(
-          "Sumber data presensi tidak dikenali."
+          result?.message ||
+          "Backend belum mengonfirmasi pemulihan presensi."
         );
       }
 
       closeAttendanceModal();
 
       showMessage(
-        mode === "restore"
-          ? "Pemulihan presensi berhasil. Memuat ulang riwayat..."
-          : "Koreksi berhasil diproses. Memuat ulang riwayat..."
+        "Pemulihan presensi berhasil. Memuat ulang riwayat..."
       );
 
       await loadAttendance();
+
+    } catch (error) {
       console.error(
-        "[TARBIYAH KEHADIRAN] Koreksi gagal:",
+        "[TARBIYAH KEHADIRAN] Pemulihan gagal:",
         error
       );
 
       showMessage(
-        error?.message ||
-          (
-            mode === "restore"
-              ? "Pemulihan presensi gagal diproses."
-              : "Koreksi presensi gagal diproses."
-          ),
+        error?.message || "Pemulihan presensi gagal dilakukan.",
         true
       );
 
     } finally {
       if (submit) {
         submit.disabled = false;
-        submit.textContent =
-        mode === "restore"
-            ? "Pulihkan Presensi"
-            : "Simpan Koreksi";
+        submit.textContent = "Pulihkan Presensi";
       }
     }
   }
@@ -3345,8 +2820,10 @@ if (!validStatuses.includes(newStatus)) {
     clearMessage();
 
     try {
-      const { data: authData, error: authError } =
-        await client.auth.getUser();
+      const {
+        data: authData,
+        error: authError
+      } = await client.auth.getUser();
 
       if (authError) throw authError;
 
@@ -3365,15 +2842,13 @@ if (!validStatuses.includes(newStatus)) {
         user.id
       );
 
-      const api =
-        window.TARBIYAH_PRESENSI_API;
+      const api = getAttendanceApi();
 
       if (
         api &&
         typeof api.getCurrentRoles === "function"
       ) {
-        state.roles =
-          await api.getCurrentRoles();
+        state.roles = await api.getCurrentRoles();
       } else {
         state.roles = [];
       }
@@ -3382,15 +2857,8 @@ if (!validStatuses.includes(newStatus)) {
         historical,
         latest
       ] = await Promise.all([
-        loadHistorical(
-          client,
-          state.member.id
-        ),
-
-        loadLatest(
-          client,
-          state.member.id
-        )
+        loadHistorical(client, state.member.id),
+        loadLatest(client, state.member.id)
       ]);
 
       state.records = [
@@ -3433,7 +2901,7 @@ if (!validStatuses.includes(newStatus)) {
 
       showMessage(
         error?.message ||
-          "Terjadi kesalahan saat memuat riwayat.",
+        "Terjadi kesalahan saat memuat riwayat.",
         true
       );
 
@@ -3487,16 +2955,14 @@ if (!validStatuses.includes(newStatus)) {
       }
     });
 
-    document.addEventListener(
-      "keydown",
-      event => {
-        if (event.key === "Escape") {
-          if (!modal.hidden) {
-            closeAttendanceModal();
-          }
-        }
+    document.addEventListener("keydown", event => {
+      if (
+        event.key === "Escape" &&
+        !modal.hidden
+      ) {
+        closeAttendanceModal();
       }
-    );
+    });
   }
 
   function bindEvents() {
@@ -3559,7 +3025,7 @@ if (!validStatuses.includes(newStatus)) {
 
       showMessage(
         error?.message ||
-          "Halaman riwayat kehadiran gagal diinisialisasi.",
+        "Halaman riwayat kehadiran gagal diinisialisasi.",
         true
       );
     }
@@ -3606,7 +3072,6 @@ if (!validStatuses.includes(newStatus)) {
   }
 
 })();
-  
 </script>
 </body>
 </html>
