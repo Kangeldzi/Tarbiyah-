@@ -759,29 +759,45 @@
     }
 
     function updateSummary() {
-      const historical = records.filter(
-        item => item.source === "historical"
-      );
+  // Gunakan cakupan yang sama dengan halaman kehadiran.
+  const activities = records.filter(record =>
+    ["historical", "latest"].includes(record.source)
+  );
 
-      const total = historical.length;
+  const total = activities.length;
 
-      const present = historical.filter(
-        item => item.status === "hadir"
-      ).length;
+  const present = activities.filter(
+    record => record.status === "hadir"
+  ).length;
 
-      const percentage = total
-        ? Math.round((present / total) * 100)
-        : 0;
+  const percentage = total
+    ? Math.round((present / total) * 100)
+    : 0;
 
-      $("activityTotal").textContent =
-        records.length.toLocaleString("id-ID");
+  const totalElement =
+    document.getElementById("activityTotal");
 
-      $("activityPresent").textContent =
-        present.toLocaleString("id-ID");
+  const presentElement =
+    document.getElementById("activityPresent");
 
-      $("activityPercentage").textContent =
-        percentage + "%";
-    }
+  const percentageElement =
+    document.getElementById("activityPercentage");
+
+  if (totalElement) {
+    totalElement.textContent =
+      total.toLocaleString("id-ID");
+  }
+
+  if (presentElement) {
+    presentElement.textContent =
+      present.toLocaleString("id-ID");
+  }
+
+  if (percentageElement) {
+    percentageElement.textContent =
+      `${percentage}%`;
+  }
+}
 
     function render() {
       const filtered = records
