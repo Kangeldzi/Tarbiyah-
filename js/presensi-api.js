@@ -1,9 +1,8 @@
-
 /**
  * ============================================================
  * TARBIYAH — PRESENSI API
  * File   : js/presensi-api.js
- * Versi  : 1.3.0
+ * Versi  : 1.4.0
  *
  * Fungsi:
  * - Menghubungkan modul presensi dengan Supabase
@@ -34,7 +33,7 @@
     return;
   }
 
-  const VERSION = "1.3.0";
+  const VERSION = "1.4.0";
 
   const EDGE_FUNCTIONS = {
     verifyQR: "member-qr-verify",
@@ -184,6 +183,29 @@
     return reason;
   }
 
+  /* ==========================================================
+     VALIDASI STATUS KOREKSI PRESENSI
+  ========================================================== */
+
+  function validateAttendanceStatus(value) {
+    const status = cleanText(value).toLowerCase();
+
+    const allowedStatuses = [
+      "hadir",
+      "izin",
+      "sakit",
+      "alpa"
+    ];
+
+    if (!allowedStatuses.includes(status)) {
+      throw new Error(
+        "Status presensi harus Hadir, Izin, Sakit, atau Alpa."
+      );
+    }
+
+    return status;
+  }
+  
   /* ==========================================================
      3. PEMERIKSAAN ROLE PENGGUNA
   ========================================================== */
@@ -427,6 +449,7 @@
      Menggunakan RPC yang sudah tersedia.
   ========================================================== */
 
+  
   async function correctMemberAttendance(payload) {
     const supabase = getSupabase();
 
@@ -459,14 +482,41 @@
       "Alasan koreksi wajib diisi minimal 5 karakter."
     );
 
-    const { data, error } = await supabase.rpc(
-      "correct_member_attendance",
-      {
+    // Periksa apakah status baru ikut dikirim.
+    const hasNewStatus =
+      Object.prototype.hasOwnProperty.call(
+        payload,
+        "new_attendance_status"
+      );
+
+    let rpcName = "correct_member_attendance";
+
+    let rpcArgs = {
+      p_agenda_id: agendaId,
+      p_member_id: memberId,
+      p_new_attended_at: attendedAt,
+      p_reason: reason
+    };
+
+    // Jika status ikut dikoreksi, gunakan RPC V2.
+    if (hasNewStatus) {
+      rpcName = "correct_member_attendance_v2";
+
+      rpcArgs = {
         p_agenda_id: agendaId,
         p_member_id: memberId,
         p_new_attended_at: attendedAt,
+        p_new_attendance_status:
+          validateAttendanceStatus(
+            payload.new_attendance_status
+          ),
         p_reason: reason
-      }
+      };
+    }
+
+    const { data, error } = await supabase.rpc(
+      rpcName,
+      rpcArgs
     );
 
     if (error) {
@@ -485,7 +535,8 @@
       )
     ) {
       throw new Error(
-        data?.message || "Koreksi presensi ditolak backend."
+        data?.message ||
+        "Koreksi presensi ditolak backend."
       );
     }
 
@@ -546,14 +597,43 @@
       "Alasan koreksi arsip wajib diisi minimal 5 karakter."
     );
 
-    const { data, error } = await supabase.rpc(
-      "correct_historical_member_attendance",
-      {
+    // Periksa apakah status baru ikut dikirim.
+    const hasNewStatus =
+      Object.prototype.hasOwnProperty.call(
+        payload,
+        "new_attendance_status"
+      );
+
+    let rpcName =
+      "correct_historical_member_attendance";
+
+    let rpcArgs = {
+      p_table_name: tableName,
+      p_record_id: recordId,
+      p_new_attended_at: attendedAt,
+      p_reason: reason
+    };
+
+    // Jika status ikut dikoreksi, gunakan RPC V2.
+    if (hasNewStatus) {
+      rpcName =
+        "correct_historical_member_attendance_v2";
+
+      rpcArgs = {
         p_table_name: tableName,
         p_record_id: recordId,
         p_new_attended_at: attendedAt,
+        p_new_attendance_status:
+          validateAttendanceStatus(
+            payload.new_attendance_status
+          ),
         p_reason: reason
-      }
+      };
+    }
+
+    const { data, error } = await supabase.rpc(
+      rpcName,
+      rpcArgs
     );
 
     if (error) {
@@ -585,6 +665,7 @@
 
     return data;
   }
+
 
   /* ==========================================================
      6C. PEMBATALAN PRESENSI QR / MANUAL
