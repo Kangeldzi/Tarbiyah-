@@ -1244,9 +1244,9 @@ async function loadAttendanceHistory() {
   // 1. FUNGSI STATISTIK PROFIL
   // ==========================================
 
-  const setStats = (total, present) => {
+    const setStats = (total, present) => {
     const percentage = total
-      ? Math.round((present / total) * 100)
+      ? (present / total) * 100
       : 0;
 
     if (totalKajianEl) {
@@ -1261,7 +1261,10 @@ async function loadAttendanceHistory() {
 
     if (percentageEl) {
       percentageEl.textContent =
-        percentage + "%";
+        percentage.toLocaleString("id-ID", {
+          minimumFractionDigits: 1,
+          maximumFractionDigits: 1
+        }) + "%";
     }
   };
 
@@ -1546,25 +1549,49 @@ async function loadAttendanceHistory() {
       };
     });
 
-    // ==========================================
+        // ==========================================
     // 9. HITUNG STATISTIK KEHADIRAN
     // ==========================================
 
-    // Statistik mengikuti halaman kehadiran.html.
-    // Hanya arsip historis yang menjadi dasar
-    // perhitungan persentase.
+    // Gabungkan seluruh kegiatan historis
+    // dan agenda kajian terbaru.
+    const allActivityRecords = [
+      ...historicalRecords,
+      ...latestRecords
+    ];
 
-    const historicalTotal =
-      historicalRecords.length;
+    // Total seluruh kegiatan.
+    const totalActivities =
+      allActivityRecords.length;
 
-    const historicalPresent =
-      historicalRecords.filter(
+    // Hanya status HADIR yang dihitung.
+    const totalPresent =
+      allActivityRecords.filter(
         row => row.status === "hadir"
       ).length;
 
+    // Perbarui statistik profil anggota.
     setStats(
-      historicalTotal,
-      historicalPresent
+      totalActivities,
+      totalPresent
+    );
+
+    console.info(
+      "[TARBIYAH] Statistik kehadiran profil:",
+      {
+        historicalTotal: historicalRecords.length,
+        latestAgendaTotal: latestRecords.length,
+        totalActivities,
+        totalPresent,
+        attendancePercentage: totalActivities
+          ? Number(
+              (
+                totalPresent /
+                totalActivities
+              ) * 100
+            ).toFixed(1)
+          : "0.0"
+      }
     );
 
     // ==========================================
