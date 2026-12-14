@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="id" data-theme="dark">
 <head>
@@ -1798,6 +1797,88 @@
   // 8. KARTU RIWAYAT
   // -----------------------------------------------------
 
+    // -----------------------------------------------------
+  // 8A. AKSI PENGELOLAAN ARSIP HISTORIS
+  // -----------------------------------------------------
+
+  async function runHistoricalArchiveAction(record, action) {
+    if (
+      !record ||
+      record.source !== "historical" ||
+      !record.history_table ||
+      !record.original_id
+    ) {
+      alert("ID arsip historis tidak tersedia.");
+      return;
+    }
+
+    if (!hasManagementRole()) {
+      alert("Aksi ini hanya dapat dilakukan Admin atau Super Admin.");
+      return;
+    }
+
+    const api = getHistoricalApi();
+
+    if (
+      typeof api?.manageHistoricalArchiveState !== "function"
+    ) {
+      alert("API pengelolaan arsip historis belum tersedia.");
+      return;
+    }
+
+    const actionLabels = {
+      suspend: "menangguhkan",
+      restore: "membatalkan penangguhan",
+      delete: "menghapus"
+    };
+
+    const reason = window.prompt(
+      `Masukkan alasan ${actionLabels[action]} arsip historis (minimal 5 karakter):`
+    );
+
+    if (reason === null) return;
+
+    if (reason.trim().length < 5) {
+      alert("Alasan wajib diisi minimal 5 karakter.");
+      return;
+    }
+
+    if (action === "delete") {
+      const confirmed = window.confirm(
+        "Apakah Anda yakin ingin menghapus catatan arsip historis ini? Tindakan akan diproses oleh backend."
+      );
+
+      if (!confirmed) return;
+    }
+
+    try {
+      await api.manageHistoricalArchiveState({
+        table_name: record.history_table,
+        record_id: record.original_id,
+        action: action,
+        reason: reason.trim()
+      });
+
+      showMessage(
+        "Aksi arsip historis berhasil diproses."
+      );
+
+      await loadAttendance();
+
+    } catch (error) {
+      console.error(
+        "[TARBIYAH KEHADIRAN] Aksi arsip historis gagal:",
+        error
+      );
+
+      showMessage(
+        error?.message ||
+          "Aksi arsip historis gagal diproses.",
+        true
+      );
+    }
+  }
+  
   function createRecordCard(record) {
     const item = document.createElement("article");
 
@@ -1907,7 +1988,7 @@
     item.appendChild(top);
 
 // -----------------------------------------------------
-// 8A. DETAIL LENGKAP CATATAN KEHADIRAN
+// 8B. DETAIL LENGKAP CATATAN KEHADIRAN
 // -----------------------------------------------------
 
 const topicDetails = createTopicDetails(record);
@@ -1979,10 +2060,65 @@ detailToggle.addEventListener("click", () => {
 
 item.append(detailToggle, detailPanel);
 
-return item;
-    
+// -----------------------------------------------------
+// 8B. TOMBOL AKSI ARSIP HISTORIS
+// -----------------------------------------------------
+
+if (
+  record.source === "historical" &&
+  hasManagementRole() &&
+  record.original_id
+) {
+  const actionBar = document.createElement("div");
+
+  actionBar.className = "attendance-history-actions";
+  actionBar.style.display = "flex";
+  actionBar.style.flexWrap = "wrap";
+  actionBar.style.gap = "8px";
+  actionBar.style.marginTop = "12px";
+
+  function createHistoryActionButton(label, action, primary = false) {
+    const button = document.createElement("button");
+
+    button.type = "button";
+    button.className = primary
+      ? "attendance-modal__button attendance-modal__button--primary"
+      : "attendance-modal__button attendance-modal__button--secondary";
+
+    button.textContent = label;
+
+    button.addEventListener("click", event => {
+      event.stopPropagation();
+
+      if (action === "correct") {
+        openAttendanceModal(record, "correct");
+        return;
+      }
+
+      runHistoricalArchiveAction(record, action);
+    });
+
+    button.addEventListener("keydown", event => {
+      event.stopPropagation();
+    });
+
+    actionBar.appendChild(button);
   }
 
+  if (canCorrectRecord(record)) {
+    createHistoryActionButton("Koreksi Waktu", "correct", true);
+  }
+
+  createHistoryActionButton("Tangguhkan", "suspend");
+  createHistoryActionButton("Batalkan", "restore");
+  createHistoryActionButton("Hapus", "delete");
+
+  item.appendChild(actionBar);
+}
+
+return item;
+
+  }
   // -----------------------------------------------------
   // 9. RENDER RIWAYAT
   // -----------------------------------------------------
