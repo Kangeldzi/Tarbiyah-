@@ -733,6 +733,139 @@
     return data;
   }
 
+  
+  /* ==========================================================
+     6D-1. PEMERIKSAAN AUDIT PEMULIHAN PRESENSI
+
+     Menggunakan RPC:
+     get_restorable_attendance_audit
+
+     Hanya membaca audit.
+     Tidak mengubah data presensi.
+  ========================================================== */
+
+  async function getRestorableAttendanceAudit(payload) {
+    const supabase = getSupabase();
+
+    await getCurrentUser();
+
+    if (!payload || typeof payload !== "object") {
+      throw new Error(
+        "Data pemeriksaan audit tidak lengkap."
+      );
+    }
+
+    const attendanceId = cleanText(
+      payload.attendance_id
+    );
+
+    if (!isUUID(attendanceId)) {
+      throw new Error(
+        "ID catatan presensi tidak valid."
+      );
+    }
+
+    const { data, error } = await supabase.rpc(
+      "get_restorable_attendance_audit",
+      {
+        p_attendance_id: attendanceId
+      }
+    );
+
+    if (error) {
+      throw normalizeError(
+        error,
+        "Gagal memeriksa audit pemulihan presensi."
+      );
+    }
+
+    if (
+      !data ||
+      typeof data !== "object"
+    ) {
+      throw new Error(
+        "Backend tidak memberikan hasil pemeriksaan audit yang valid."
+      );
+    }
+
+    // available=false adalah hasil pemeriksaan yang sah,
+    // bukan kesalahan pemanggilan RPC.
+    return data;
+  }
+
+  /* ==========================================================
+     6D. PEMULIHAN KONDISI AWAL PRESENSI
+     Menggunakan RPC:
+     restore_member_attendance_from_audit
+
+     Pemulihan hanya untuk satu audit koreksi terbaru.
+     Otorisasi akhir tetap dilakukan di database.
+  ========================================================== */
+
+  async function restoreMemberAttendance(payload) {
+    const supabase = getSupabase();
+
+    await getCurrentUser();
+
+    if (!payload || typeof payload !== "object") {
+      throw new Error(
+        "Data pemulihan presensi tidak lengkap."
+      );
+    }
+
+    const auditId = Number(payload.audit_id);
+
+    if (
+      !Number.isSafeInteger(auditId) ||
+      auditId <= 0
+    ) {
+      throw new Error(
+        "ID audit koreksi tidak valid."
+      );
+    }
+
+    const reason = validateReason(
+      payload.reason,
+      "Alasan pemulihan wajib diisi minimal 5 karakter."
+    );
+
+    const { data, error } = await supabase.rpc(
+      "restore_member_attendance_from_audit",
+      {
+        p_audit_id: auditId,
+        p_reason: reason
+      }
+    );
+
+    if (error) {
+      throw normalizeError(
+        error,
+        "Pemulihan presensi gagal dilakukan."
+      );
+    }
+
+    if (
+      !data ||
+      typeof data !== "object" ||
+      data.success !== true
+    ) {
+      throw new Error(
+        data?.message ||
+        "Backend belum mengonfirmasi pemulihan presensi."
+      );
+    }
+
+    dispatchAttendanceUpdated({
+      auditId,
+      attendanceId: data.attendance_id,
+      agendaId: data.agenda_id,
+      memberId: data.member_id,
+      action: "restored"
+    });
+
+    return data;
+  }
+
   /* ==========================================================
      7. RIWAYAT PRESENSI QR / MANUAL
      Arsip historis dibaca oleh modul dashboard tersendiri.
@@ -1101,6 +1234,10 @@
     // Koreksi presensi.
     correctMemberAttendance,
     correctHistoricalMemberAttendance,
+
+    // Pemulihan kondisi awal presensi.
+    getRestorableAttendanceAudit,
+    restoreMemberAttendance,
 
     // Pembatalan presensi.
     cancelMemberAttendance,
