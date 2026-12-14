@@ -2674,6 +2674,196 @@ this.eventsBound = true;
     },
 
     // -----------------------------------------------------
+    // 26A. STATISTIK PRIBADI ANGGOTA
+    // -----------------------------------------------------
+
+    async getPersonalAttendanceSummary() {
+      const api = this.getAPI();
+      const client = this.getClient();
+
+      // Identitas pengguna yang sedang login.
+      const user = await api.getCurrentUser();
+
+      if (!user || !user.id) {
+        throw new Error(
+          "Identitas pengguna tidak ditemukan."
+        );
+      }
+
+      // Cari ID keanggotaan milik pengguna tersebut.
+      const { data: member, error: memberError } =
+        await client
+          .from("members")
+          .select("id")
+          .eq("user_id", user.id)
+          .maybeSingle();
+
+      if (memberError) throw memberError;
+
+      if (!member) {
+        throw new Error(
+          "Data keanggotaan akun ini tidak ditemukan."
+        );
+      }
+
+      // Ambil seluruh kegiatan dari kedua sumber.
+      const [
+        historicalMeetingIds,
+        latestAgendaIds,
+        historicalRows,
+        latestRows
+      ] = await Promise.all([
+        this.getAllIds(
+          "historical_meetings",
+          "id"
+        ),
+
+        this.getAllIds(
+          "kajian_agenda",
+          "id"
+        ),
+
+        this.fetchAttendanceTable(
+          "historical_meeting_attendance",
+          `
+            id,
+            meeting_id,
+            member_id,
+            attended_at,
+            attendance_status,
+            created_at
+          `,
+          [member.id]
+        ),
+
+        this.fetchAttendanceTable(
+          "kajian_attendance",
+          `
+            id,
+            agenda_id,
+            member_id,
+            attended_at,
+            attendance_status,
+            created_at
+          `,
+          [member.id]
+        )
+      ]);
+
+      // Gabungkan jumlah kegiatan tanpa mencampur ID tabel.
+      const activityKeys = new Set([
+        ...historicalMeetingIds.map(
+          id => "historical:" + id
+        ),
+        ...latestAgendaIds.map(
+          id => "latest:" + id
+        )
+      ]);
+
+      const presentKeys = new Set();
+      const monthlyKeys = new Set();
+
+      // Bulan berjalan berdasarkan Asia/Jakarta.
+      const getJakartaMonth = value => {
+        if (!value) return null;
+
+        const date = new Date(value);
+
+        if (Number.isNaN(date.getTime())) {
+          return null;
+        }
+
+        const parts = new Intl.DateTimeFormat(
+          "en-CA",
+          {
+            timeZone: "Asia/Jakarta",
+            year: "numeric",
+            month: "2-digit"
+          }
+        ).formatToParts(date);
+
+        const year = parts.find(
+          item => item.type === "year"
+        )?.value;
+
+        const month = parts.find(
+          item => item.type === "month"
+        )?.value;
+
+        return year && month
+          ? `${year}-${month}`
+          : null;
+      };
+
+      const currentMonth = getJakartaMonth(
+        new Date()
+      );
+
+      // Hitung hanya kehadiran anggota ini.
+      const collectPresent = (
+        rows,
+        idColumn,
+        source
+      ) => {
+        (rows || []).forEach(row => {
+          const status = String(
+            row.attendance_status ?? ""
+          ).trim().toLowerCase();
+
+          // Status NULL tetap diperlakukan sebagai hadir
+          // untuk kompatibilitas catatan presensi lama.
+          const isPresent = status === "hadir";
+           
+          if (!isPresent || !row[idColumn]) {
+            return;
+          }
+
+          const key =
+            source + ":" + row[idColumn];
+
+          presentKeys.add(key);
+
+          if (
+            getJakartaMonth(row.attended_at) ===
+            currentMonth
+          ) {
+            monthlyKeys.add(key);
+          }
+        });
+      };
+
+      collectPresent(
+        historicalRows,
+        "meeting_id",
+        "historical"
+      );
+
+      collectPresent(
+        latestRows,
+        "agenda_id",
+        "latest"
+      );
+
+      const total = activityKeys.size;
+      const present = presentKeys.size;
+      const monthly = monthlyKeys.size;
+
+      const rate = total
+        ? Math.min(
+            100,
+            (present / total) * 100
+          )
+        : 0;
+
+      return {
+        total,
+        present,
+        monthly,
+        rate
+      };
+    },
+     
+    // -----------------------------------------------------
     // 27. REFRESH DASHBOARD
     // -----------------------------------------------------
 
@@ -2706,63 +2896,55 @@ this.eventsBound = true;
   });
 
 const [
-  rate,
+  summary,
   agendas,
   history
 ] = await Promise.all([
   diagnosticTask(
-    "getAttendanceRate",
-    this.getAttendanceRate()
+    "getPersonalAttendanceSummary",
+    this.getPersonalAttendanceSummary()
   ),
+
   diagnosticTask(
     "getUpcomingAgendas",
     this.getUpcomingAgendas()
   ),
+
   diagnosticTask(
     "loadAttendanceHistory",
     this.loadAttendanceHistory()
+  ),
+
+   diagnosticTask(
+    "getAttendanceRate",
+    this.getAttendanceRate()
   )
 ]);
+  
+  
 
         const attendanceRecords = Array.isArray(history)
           ? history
           : [];
 
-        const now = new Date();
-
-        const monthly = attendanceRecords.filter(record => {
-          const value = this.getAttendanceTimestamp(record);
-
-          if (!value) {
-            return false;
-          }
-
-          const date = new Date(value);
-
-          return (
-            !Number.isNaN(date.getTime()) &&
-            date.getMonth() === now.getMonth() &&
-            date.getFullYear() === now.getFullYear()
-          );
-        }).length;
-
-        const total = attendanceRecords.length;
+        const total = summary.total;
+        const monthly = summary.monthly;
+        const present = summary.present;
+        const rate = summary.rate;
 
         this.setText(
-          "[data-attendance-total]",
-          this.formatNumber(total)
+        "[data-attendance-total]",
+        this.formatNumber(total)
         );
 
         this.setText(
-          "[data-attendance-month]",
-          this.formatNumber(monthly)
+        "[data-attendance-month]",
+        this.formatNumber(monthly)
         );
 
         this.setText(
-          "[data-attendance-rate]",
-          rate === null
-            ? "—"
-            : rate.toFixed(1).replace(".", ",") + "%"
+        "[data-attendance-rate]",
+        rate.toFixed(1).replace(".", ",") + "%"
         );
 
         this.renderAgendas(agendas);
