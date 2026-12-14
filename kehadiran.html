@@ -2255,106 +2255,146 @@
   // 11.4. PEMERIKSAAN KETERSEDIAAN AUDIT PEMULIHAN
   // -----------------------------------------------------
 
-  async function checkModalRestorationAvailability(record) {
-    const button = ensureModalRestoreButton();
+  
+async function checkModalRestorationAvailability(record) {
+  const button = ensureModalRestoreButton();
 
-    // Pastikan state pemulihan tersedia.
-    if (!Number.isSafeInteger(state.restoreAuditToken)) {
-      state.restoreAuditToken = 0;
-    }
-
-    state.restorableAuditId = null;
-
-    if (button) {
-      button.hidden = true;
-      button.disabled = true;
-    }
-
-    // Pemulihan melalui fitur ini hanya untuk
-    // catatan presensi terbaru yang dapat dikelola.
-    if (
-      !record ||
-      record.source !== "latest" ||
-      !record.attendanceId ||
-      !canManageLatest()
-    ) {
-      return false;
-    }
-
-    const token = ++state.restoreAuditToken;
-
-    try {
-      const api = await loadPresensiApi();
-
-      if (
-        typeof api?.getRestorableAttendanceAudit !== "function"
-      ) {
-        throw new Error(
-          "Fungsi pemeriksaan audit pemulihan tidak tersedia."
-        );
-      }
-
-      const result =
-        await api.getRestorableAttendanceAudit({
-          attendance_id: record.attendanceId
-        });
-
-      // Abaikan hasil lama jika pengguna sudah membuka
-      // catatan atau mode modal yang berbeda.
-      if (
-        token !== state.restoreAuditToken ||
-        state.modalRecord?.attendanceId !== record.attendanceId ||
-        state.modalMode !== "view"
-      ) {
-        return false;
-      }
-
-      const auditId = Number(result?.audit_id);
-
-      const available =
-        result?.available === true &&
-        Number.isSafeInteger(auditId) &&
-        auditId > 0;
-
-      if (!available) {
-        state.restorableAuditId = null;
-
-        if (button) {
-          button.hidden = true;
-          button.disabled = true;
-        }
-
-        return false;
-      }
-
-      state.restorableAuditId = auditId;
-
-      if (button) {
-        button.hidden = false;
-        button.disabled = false;
-      }
-
-      return true;
-
-    } catch (error) {
-      console.error(
-        "[TARBIYAH] Pemeriksaan audit pemulihan gagal:",
-        error
-      );
-
-      if (token === state.restoreAuditToken) {
-        state.restorableAuditId = null;
-
-        if (button) {
-          button.hidden = true;
-          button.disabled = true;
-        }
-      }
-
-      return false;
-    }
+  if (!Number.isSafeInteger(state.restoreAuditToken)) {
+    state.restoreAuditToken = 0;
   }
 
+  state.restorableAuditId = null;
+
+  if (button) {
+    button.hidden = true;
+    button.disabled = true;
+  }
+
+  console.group("[TARBIYAH] DIAGNOSTIK PEMULIHAN");
+  console.log("Record:", record);
+  console.log("Source:", record?.source);
+  console.log("Attendance ID:", record?.attendanceId);
+  console.log("Can Manage Latest:", canManageLatest());
+  console.log("Modal Mode:", state.modalMode);
+
+  if (!record) {
+    console.warn("GAGAL: Record tidak ditemukan.");
+    console.groupEnd();
+    return false;
+  }
+
+  if (record.source !== "latest") {
+    console.warn("GAGAL: Source bukan latest.");
+    console.groupEnd();
+    return false;
+  }
+
+  if (!record.attendanceId) {
+    console.warn("GAGAL: Attendance ID kosong.");
+    console.groupEnd();
+    return false;
+  }
+
+  if (!canManageLatest()) {
+    console.warn("GAGAL: Role tidak memenuhi syarat.");
+    console.groupEnd();
+    return false;
+  }
+
+  const token = ++state.restoreAuditToken;
+
+  try {
+    const api = await loadPresensiApi();
+
+    console.log("API Version:", api?.version);
+    console.log(
+      "Audit Function:",
+      typeof api?.getRestorableAttendanceAudit
+    );
+
+    if (
+      typeof api?.getRestorableAttendanceAudit !== "function"
+    ) {
+      throw new Error(
+        "getRestorableAttendanceAudit tidak tersedia pada API aktif."
+      );
+    }
+
+    const result =
+      await api.getRestorableAttendanceAudit({
+        attendance_id: record.attendanceId
+      });
+
+    console.log("HASIL RPC AUDIT:", result);
+
+    if (
+      token !== state.restoreAuditToken ||
+      state.modalRecord?.attendanceId !== record.attendanceId ||
+      state.modalMode !== "view"
+    ) {
+      console.warn("Hasil diabaikan: modal atau record sudah berubah.");
+      console.groupEnd();
+      return false;
+    }
+
+    const auditId = Number(result?.audit_id);
+
+    const available =
+      result?.available === true &&
+      Number.isSafeInteger(auditId) &&
+      auditId > 0;
+
+    console.log("Audit Available:", result?.available);
+    console.log("Audit ID:", auditId);
+    console.log("Layak Dipulihkan:", available);
+
+    if (!available) {
+      state.restorableAuditId = null;
+
+      if (button) {
+        button.hidden = true;
+        button.disabled = true;
+      }
+
+      console.warn(
+        "TOMBOL TIDAK DITAMPILKAN: Audit tidak tersedia atau audit_id tidak valid."
+      );
+
+      console.groupEnd();
+      return false;
+    }
+
+    state.restorableAuditId = auditId;
+
+    if (button) {
+      button.hidden = false;
+      button.disabled = false;
+    }
+
+    console.info("BERHASIL: Tombol pemulihan ditampilkan.");
+    console.groupEnd();
+
+    return true;
+
+  } catch (error) {
+    console.error(
+      "[TARBIYAH] ERROR PEMERIKSAAN AUDIT:",
+      error
+    );
+
+    if (token === state.restoreAuditToken) {
+      state.restorableAuditId = null;
+
+      if (button) {
+        button.hidden = true;
+        button.disabled = true;
+      }
+    }
+
+    console.groupEnd();
+    return false;
+  }
+}
   
   // -----------------------------------------------------
   // 12. MEMBUKA MODAL DETAIL, KOREKSI, DAN PEMULIHAN
