@@ -444,21 +444,19 @@
     return result;
   }
 
+  
   /* ==========================================================
      6A. KOREKSI PRESENSI QR / MANUAL
-     Menggunakan RPC yang sudah tersedia.
+     Menggunakan RPC v2 dengan koreksi waktu dan status.
   ========================================================== */
 
-  
   async function correctMemberAttendance(payload) {
     const supabase = getSupabase();
 
     await getCurrentUser();
 
     if (!payload || typeof payload !== "object") {
-      throw new Error(
-        "Data koreksi presensi tidak lengkap."
-      );
+      throw new Error("Data koreksi presensi tidak lengkap.");
     }
 
     const agendaId = cleanText(payload.agenda_id);
@@ -477,46 +475,29 @@
       "Waktu kehadiran baru tidak valid."
     );
 
+    const validStatuses = ["hadir", "izin", "sakit", "alpa"];
+    const attendanceStatus = cleanText(
+      payload.new_attendance_status
+    ).toLowerCase();
+
+    if (!validStatuses.includes(attendanceStatus)) {
+      throw new Error("Status kehadiran baru tidak valid.");
+    }
+
     const reason = validateReason(
       payload.reason,
       "Alasan koreksi wajib diisi minimal 5 karakter."
     );
 
-    // Periksa apakah status baru ikut dikirim.
-    const hasNewStatus =
-      Object.prototype.hasOwnProperty.call(
-        payload,
-        "new_attendance_status"
-      );
-
-    let rpcName = "correct_member_attendance";
-
-    let rpcArgs = {
-      p_agenda_id: agendaId,
-      p_member_id: memberId,
-      p_new_attended_at: attendedAt,
-      p_reason: reason
-    };
-
-    // Jika status ikut dikoreksi, gunakan RPC V2.
-    if (hasNewStatus) {
-      rpcName = "correct_member_attendance_v2";
-
-      rpcArgs = {
+    const { data, error } = await supabase.rpc(
+      "correct_member_attendance_v2",
+      {
         p_agenda_id: agendaId,
         p_member_id: memberId,
         p_new_attended_at: attendedAt,
-        p_new_attendance_status:
-          validateAttendanceStatus(
-            payload.new_attendance_status
-          ),
+        p_new_attendance_status: attendanceStatus,
         p_reason: reason
-      };
-    }
-
-    const { data, error } = await supabase.rpc(
-      rpcName,
-      rpcArgs
+      }
     );
 
     if (error) {
@@ -526,17 +507,9 @@
       );
     }
 
-    if (
-      data === null ||
-      data === undefined ||
-      (
-        typeof data === "object" &&
-        data.success === false
-      )
-    ) {
+    if (!data || data.success !== true) {
       throw new Error(
-        data?.message ||
-        "Koreksi presensi ditolak backend."
+        data?.message || "Koreksi presensi ditolak backend."
       );
     }
 
