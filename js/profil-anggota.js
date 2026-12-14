@@ -1,4 +1,3 @@
-
 /* ============================================================
    TARBIYAH — PROFIL ANGGOTA
    File       : js/profil-anggota.js
@@ -1243,8 +1242,7 @@ async function loadAttendanceHistory() {
   // ==========================================
   // 1. FUNGSI STATISTIK PROFIL
   // ==========================================
-
-    const setStats = (total, present) => {
+   const setStats = (total, present) => {
     const percentage = total
       ? (present / total) * 100
       : 0;
@@ -1267,7 +1265,7 @@ async function loadAttendanceHistory() {
         }) + "%";
     }
   };
-
+    
   // ==========================================
   // 2. PESAN KOSONG / ERROR
   // ==========================================
@@ -1549,7 +1547,7 @@ async function loadAttendanceHistory() {
       };
     });
 
-        // ==========================================
+    // ==========================================
     // 9. HITUNG STATISTIK KEHADIRAN
     // ==========================================
 
