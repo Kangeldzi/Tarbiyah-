@@ -839,6 +839,142 @@
     return data;
   }
 
+  
+  /* ==========================================================
+     6E-1. PEMERIKSAAN AUDIT PEMULIHAN ARSIP HISTORIS
+
+     Khusus tabel:
+     - historical_meeting_attendance
+     - historical_topic_attendance
+
+     Pemeriksaan berdasarkan nama tabel dan ID catatan.
+     Hanya membaca audit, tidak mengubah data.
+  ========================================================== */
+
+  async function getRestorableHistoricalAttendanceAudit(payload) {
+    const supabase = getSupabase();
+
+    await getCurrentUser();
+
+    if (!payload || typeof payload !== "object") {
+      throw new Error(
+        "Data pemeriksaan audit arsip historis tidak lengkap."
+      );
+    }
+
+    const tableName = cleanText(payload.table_name);
+    const recordId = cleanText(payload.record_id);
+
+    if (!HISTORICAL_ATTENDANCE_TABLES.includes(tableName)) {
+      throw new Error(
+        "Jenis tabel arsip historis tidak diizinkan."
+      );
+    }
+
+    if (!isUUID(recordId)) {
+      throw new Error(
+        "ID catatan arsip historis tidak valid."
+      );
+    }
+
+    const { data, error } = await supabase.rpc(
+      "get_restorable_historical_attendance_audit",
+      {
+        p_table_name: tableName,
+        p_record_id: recordId
+      }
+    );
+
+    if (error) {
+      throw normalizeError(
+        error,
+        "Gagal memeriksa audit pemulihan arsip historis."
+      );
+    }
+
+    if (!data || typeof data !== "object") {
+      throw new Error(
+        "Backend tidak memberikan hasil pemeriksaan audit historis yang valid."
+      );
+    }
+
+    // available=false merupakan hasil pemeriksaan yang sah.
+    return data;
+  }
+
+
+  /* ==========================================================
+     6E-2. PEMULIHAN PRESENSI ARSIP HISTORIS
+
+     Menggunakan ID audit koreksi, bukan ID agenda.
+     Tidak menggunakan RPC pemulihan presensi terbaru.
+
+     Otorisasi dan validasi akhir dilakukan di database.
+  ========================================================== */
+
+  async function restoreHistoricalMemberAttendance(payload) {
+    const supabase = getSupabase();
+
+    await getCurrentUser();
+
+    if (!payload || typeof payload !== "object") {
+      throw new Error(
+        "Data pemulihan arsip historis tidak lengkap."
+      );
+    }
+
+    const auditId = Number(payload.audit_id);
+
+    if (
+      !Number.isSafeInteger(auditId) ||
+      auditId <= 0
+    ) {
+      throw new Error(
+        "ID audit arsip historis tidak valid."
+      );
+    }
+
+    const reason = validateReason(
+      payload.reason,
+      "Alasan pemulihan arsip wajib diisi minimal 5 karakter."
+    );
+
+    const { data, error } = await supabase.rpc(
+      "restore_historical_member_attendance",
+      {
+        p_audit_id: auditId,
+        p_reason: reason
+      }
+    );
+
+    if (error) {
+      throw normalizeError(
+        error,
+        "Pemulihan presensi arsip historis gagal dilakukan."
+      );
+    }
+
+    if (
+      !data ||
+      typeof data !== "object" ||
+      data.success !== true
+    ) {
+      throw new Error(
+        data?.message ||
+        "Backend belum mengonfirmasi pemulihan arsip historis."
+      );
+    }
+
+    dispatchAttendanceUpdated({
+      auditId,
+      tableName: data.table_name,
+      recordId: data.record_id,
+      action: "historical-restored"
+    });
+
+    return data;
+  }
+
   /* ==========================================================
      7. RIWAYAT PRESENSI QR / MANUAL
      Arsip historis dibaca oleh modul dashboard tersendiri.
@@ -1204,9 +1340,15 @@
     getAttendanceHistory,
     getAttendanceSummary,
 
+    
     // Koreksi presensi.
     correctMemberAttendance,
     correctHistoricalMemberAttendance,
+
+    // Pemulihan khusus arsip historis.
+    getRestorableHistoricalAttendanceAudit,
+    restoreHistoricalMemberAttendance,
+
 
     // Pemulihan kondisi awal presensi.
     getRestorableAttendanceAudit,
