@@ -1093,7 +1093,6 @@
     return section;
   };
 
-
   // -------------------------------------------------------
   // 36. MEMBUAT ELEMEN KOMENTAR
   // -------------------------------------------------------
@@ -1108,15 +1107,30 @@
     article.style.borderRadius = "11px";
     article.style.background = "var(--bg-primary)";
 
+    // -----------------------------------------------------
+    // IDENTITAS PENULIS KOMENTAR
+    // -----------------------------------------------------
+
+    const profile = Array.isArray(comment.author_profile)
+      ? comment.author_profile[0]
+      : comment.author_profile;
+
+    const authorName =
+      String(profile?.full_name || "").trim() || "Anggota";
+
     const meta = document.createElement("div");
 
     meta.className = "discussion-comment-meta";
     meta.textContent =
-      "Anggota · " + Diskusi.formatDate(comment.created_at);
+      authorName + " · " + Diskusi.formatDate(comment.created_at);
 
     meta.style.fontSize = "11px";
     meta.style.color = "var(--text-secondary)";
     meta.style.marginBottom = "8px";
+
+    // -----------------------------------------------------
+    // ISI KOMENTAR
+    // -----------------------------------------------------
 
     const body = document.createElement("div");
 
@@ -1127,6 +1141,10 @@
     body.style.lineHeight = "1.7";
     body.style.whiteSpace = "pre-wrap";
     body.style.overflowWrap = "anywhere";
+
+    // -----------------------------------------------------
+    // STATUS EDIT KOMENTAR
+    // -----------------------------------------------------
 
     if (comment.edited_at) {
       const edited = document.createElement("span");
@@ -1143,7 +1161,6 @@
 
     return article;
   };
-
 
   // -------------------------------------------------------
   // 37. MENYUSUN KOMENTAR DAN BALASAN
