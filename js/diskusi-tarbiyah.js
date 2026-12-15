@@ -4593,6 +4593,77 @@ Diskusi.showRestoreConfirmation = function (topicId) {
   }, true);
 })();
 
+  
+// -------------------------------------------------------
+// 74.4 TOMBOL KEMBALI KE DISKUSI
+// Samakan desain dengan tombol Arsip Topik Terhapus
+// -------------------------------------------------------
+
+(function styleBackToDiscussionButton() {
+  const style = document.getElementById(
+    "diskusi-archive-pro-style"
+  );
+
+  if (!style) {
+    console.warn(
+      "[DISKUSI] Style utama Blok 74 tidak ditemukan."
+    );
+    return;
+  }
+
+  style.textContent += `
+
+    /* TOMBOL KEMBALI KE DISKUSI */
+    [data-back-topic-list] {
+      display: inline-flex !important;
+      align-items: center !important;
+      justify-content: center !important;
+      gap: 9px !important;
+      width: fit-content !important;
+      max-width: 100% !important;
+      min-height: 44px !important;
+      margin: 0 0 18px 0 !important;
+      padding: 11px 17px !important;
+      border: 1px solid rgba(16, 185, 129, .35) !important;
+      border-radius: 12px !important;
+      background: linear-gradient(
+        135deg,
+        #047857,
+        #059669
+      ) !important;
+      color: #ffffff !important;
+      font-size: 13px !important;
+      font-weight: 700 !important;
+      letter-spacing: .2px !important;
+      line-height: 1.3 !important;
+      text-decoration: none !important;
+      cursor: pointer !important;
+      box-shadow: 0 5px 16px rgba(5, 150, 105, .20) !important;
+      transition: all .22s ease !important;
+    }
+
+    [data-back-topic-list]::before {
+      content: "←";
+      font-size: 19px;
+      line-height: 1;
+    }
+
+    [data-back-topic-list]:hover {
+      background: linear-gradient(
+        135deg,
+        #065f46,
+        #047857
+      ) !important;
+      color: #ffffff !important;
+      transform: translateY(-2px);
+      box-shadow: 0 8px 20px rgba(5, 150, 105, .28) !important;
+    }
+
+    [data-back-topic-list]:active {
+      transform: scale(.97);
+    }
+  `;
+})();
 
   // Jalankan inisialisasi akhir.
   Diskusi.initializeFinal();
