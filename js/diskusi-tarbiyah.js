@@ -1218,8 +1218,7 @@
       appendCommentTree(comment, list);
     });
   };
-
-
+  
   // -------------------------------------------------------
   // 38. MEMUAT KOMENTAR DARI SUPABASE
   // -------------------------------------------------------
@@ -1256,7 +1255,10 @@
           created_at,
           updated_at,
           edited_at,
-          deleted_at
+          deleted_at,
+          author_profile:profiles!discussion_comments_author_fk(
+            full_name
+          )
         `)
         .eq("topic_id", topicId)
         .eq("status", "visible")
@@ -1307,7 +1309,6 @@
       return false;
     }
   };
-
 
   // -------------------------------------------------------
   // 39. INTEGRASI KOMENTAR DENGAN DETAIL TOPIK
