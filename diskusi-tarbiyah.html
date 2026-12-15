@@ -634,44 +634,11 @@
   <script src="./js/module-shell.js"></script>
   <script src="./js/pwa.js"></script>
 
-  <!-- LOGIC JS DISKUSI -->
-  <script>
-    (() => {
-      const year = document.querySelector("[data-current-year]");
-      if (year) {
-        year.textContent = new Date().getFullYear();
-      }
+<!-- =====================================================
+     TARBIYAH — DISKUSI
+     LOGIC JAVASCRIPT EKSTERNAL
+====================================================== -->
+<script src="./js/diskusi-tarbiyah.js"></script>
 
-      const searchForm = document.querySelector("[data-discussion-search-form]");
-      if (searchForm) {
-        searchForm.addEventListener("submit", event => {
-          event.preventDefault();
-        });
-      }
-
-      const discussionForm = document.querySelector("[data-discussion-form]");
-      const message = document.querySelector("[data-discussion-message]");
-
-      if (discussionForm) {
-        discussionForm.addEventListener("submit", event => {
-          event.preventDefault();
-
-          if (message) {
-            message.textContent =
-              "Topik belum dikirim. Sistem penyimpanan dan autentikasi diskusi perlu diaktifkan terlebih dahulu.";
-          }
-        });
-      }
-
-      const detail = document.querySelector("[data-discussion-detail]");
-      const closeButton = document.querySelector("[data-discussion-close]");
-
-      if (closeButton && detail) {
-        closeButton.addEventListener("click", () => {
-          detail.classList.remove("is-visible");
-        });
-      }
-    })();
-  </script>
 </body>
 </html>
