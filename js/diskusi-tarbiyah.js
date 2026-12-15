@@ -1906,10 +1906,10 @@
 
     return true;
   };
-
-
+  
   // -------------------------------------------------------
   // 52. EVENT EDIT DAN HAPUS KOMENTAR
+  //     MODAL PROFESIONAL EDIT DAN HAPUS KOMENTAR
   // -------------------------------------------------------
 
   Diskusi.bindCommentManagement = function () {
@@ -1923,15 +1923,338 @@
 
     section.dataset.managementBound = "true";
 
+    // -----------------------------------------------------
+    // STYLE MODAL
+    // Menggunakan tampilan yang konsisten dengan Blok 62.
+    // -----------------------------------------------------
+
+    if (!document.getElementById("diskusi-topic-modal-style")) {
+      const style = document.createElement("style");
+
+      style.id = "diskusi-topic-modal-style";
+
+      style.textContent = `
+        .diskusi-topic-overlay {
+          position: fixed;
+          inset: 0;
+          z-index: 99999;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          padding: 16px;
+          background: rgba(0,0,0,.68);
+          backdrop-filter: blur(5px);
+          -webkit-backdrop-filter: blur(5px);
+        }
+
+        .diskusi-topic-modal {
+          box-sizing: border-box;
+          width: 100%;
+          max-width: 520px;
+          max-height: 90vh;
+          overflow-y: auto;
+          padding: 22px;
+          border: 1px solid var(--border-color);
+          border-radius: 18px;
+          background: var(--bg-primary);
+          color: var(--text-primary);
+          box-shadow: 0 24px 70px rgba(0,0,0,.35);
+          animation: diskusiModalIn .22s ease;
+        }
+
+        @keyframes diskusiModalIn {
+          from {
+            opacity: 0;
+            transform: translateY(14px) scale(.98);
+          }
+          to {
+            opacity: 1;
+            transform: translateY(0) scale(1);
+          }
+        }
+
+        .diskusi-modal-header {
+          display: flex;
+          align-items: flex-start;
+          justify-content: space-between;
+          gap: 12px;
+          margin-bottom: 18px;
+        }
+
+        .diskusi-modal-title {
+          margin: 0;
+          font-size: 18px;
+          font-weight: 700;
+        }
+
+        .diskusi-modal-description {
+          margin: 7px 0 0;
+          font-size: 12px;
+          line-height: 1.6;
+          color: var(--text-secondary);
+        }
+
+        .diskusi-modal-close {
+          width: 34px;
+          height: 34px;
+          flex-shrink: 0;
+          border: 1px solid var(--border-color);
+          border-radius: 9px;
+          background: var(--bg-secondary);
+          color: var(--text-primary);
+          font-size: 20px;
+          cursor: pointer;
+        }
+
+        .diskusi-modal-field {
+          display: block;
+          margin-bottom: 15px;
+        }
+
+        .diskusi-modal-field label {
+          display: block;
+          margin-bottom: 7px;
+          font-size: 12px;
+          font-weight: 600;
+        }
+
+        .diskusi-modal-field textarea {
+          box-sizing: border-box;
+          display: block;
+          width: 100%;
+          min-height: 150px;
+          padding: 12px;
+          border: 1px solid var(--border-color);
+          border-radius: 10px;
+          outline: none;
+          resize: vertical;
+          background: var(--bg-secondary);
+          color: var(--text-primary);
+          font: inherit;
+          font-size: 13px;
+          line-height: 1.6;
+        }
+
+        .diskusi-modal-field textarea:focus {
+          border-color: var(--accent-color, #10b981);
+          box-shadow: 0 0 0 3px rgba(16,185,129,.12);
+        }
+
+        .diskusi-modal-actions {
+          display: flex;
+          justify-content: flex-end;
+          flex-wrap: wrap;
+          gap: 9px;
+          margin-top: 20px;
+        }
+
+        .diskusi-modal-button {
+          min-height: 40px;
+          padding: 10px 16px;
+          border: 1px solid var(--border-color);
+          border-radius: 10px;
+          background: var(--bg-secondary);
+          color: var(--text-primary);
+          font: inherit;
+          font-size: 12px;
+          font-weight: 700;
+          cursor: pointer;
+        }
+
+        .diskusi-modal-button:disabled {
+          opacity: .55;
+          cursor: not-allowed;
+        }
+
+        .diskusi-modal-primary {
+          border-color: #059669;
+          background: #059669;
+          color: #fff;
+        }
+
+        .diskusi-modal-danger {
+          border-color: #dc2626;
+          background: #dc2626;
+          color: #fff;
+        }
+
+        .diskusi-modal-error {
+          display: none;
+          margin-top: 12px;
+          padding: 10px 12px;
+          border: 1px solid rgba(220,38,38,.3);
+          border-radius: 9px;
+          background: rgba(220,38,38,.08);
+          color: #ef4444;
+          font-size: 12px;
+          line-height: 1.5;
+        }
+
+        .diskusi-modal-error.show {
+          display: block;
+        }
+
+        .diskusi-modal-warning {
+          padding: 13px;
+          border: 1px solid rgba(245,158,11,.3);
+          border-radius: 11px;
+          background: rgba(245,158,11,.08);
+          font-size: 12px;
+          line-height: 1.7;
+        }
+
+        @media(max-width:480px) {
+          .diskusi-topic-modal {
+            padding: 17px;
+            border-radius: 15px;
+          }
+
+          .diskusi-modal-actions {
+            flex-direction: column-reverse;
+          }
+
+          .diskusi-modal-button {
+            width: 100%;
+          }
+        }
+      `;
+
+      document.head.appendChild(style);
+    }
+
+    // -----------------------------------------------------
+    // HELPER MODAL
+    // -----------------------------------------------------
+
+    function createModal(title, description) {
+      const overlay = document.createElement("div");
+
+      overlay.className = "diskusi-topic-overlay";
+      overlay.setAttribute("role", "presentation");
+
+      const modal = document.createElement("section");
+
+      modal.className = "diskusi-topic-modal";
+      modal.setAttribute("role", "dialog");
+      modal.setAttribute("aria-modal", "true");
+      modal.setAttribute("aria-label", title);
+
+      const header = document.createElement("div");
+      header.className = "diskusi-modal-header";
+
+      const headingWrap = document.createElement("div");
+
+      const heading = document.createElement("h3");
+      heading.className = "diskusi-modal-title";
+      heading.textContent = title;
+
+      const subtitle = document.createElement("p");
+      subtitle.className = "diskusi-modal-description";
+      subtitle.textContent = description;
+
+      headingWrap.append(heading, subtitle);
+
+      const closeButton = document.createElement("button");
+
+      closeButton.type = "button";
+      closeButton.className = "diskusi-modal-close";
+      closeButton.textContent = "×";
+      closeButton.setAttribute("aria-label", "Tutup modal");
+
+      header.append(headingWrap, closeButton);
+
+      const content = document.createElement("div");
+
+      const error = document.createElement("div");
+
+      error.className = "diskusi-modal-error";
+      error.setAttribute("role", "alert");
+
+      const actions = document.createElement("div");
+      actions.className = "diskusi-modal-actions";
+
+      modal.append(header, content, error, actions);
+      overlay.appendChild(modal);
+
+      const previousOverflow = document.body.style.overflow;
+
+      let isClosed = false;
+
+      function close() {
+        if (isClosed) return;
+
+        isClosed = true;
+
+        document.removeEventListener("keydown", handleEscape);
+
+        overlay.remove();
+
+        document.body.style.overflow = previousOverflow;
+      }
+
+      function handleEscape(event) {
+        if (event.key === "Escape") {
+          close();
+        }
+      }
+
+      closeButton.addEventListener("click", close);
+
+      overlay.addEventListener("click", event => {
+        if (event.target === overlay) {
+          close();
+        }
+      });
+
+      document.addEventListener("keydown", handleEscape);
+
+      document.body.appendChild(overlay);
+      document.body.style.overflow = "hidden";
+
+      return {
+        overlay,
+        modal,
+        content,
+        error,
+        actions,
+        close
+      };
+    }
+
+    function createButton(label, extraClass) {
+      const button = document.createElement("button");
+
+      button.type = "button";
+
+      button.className =
+        "diskusi-modal-button " + (extraClass || "");
+
+      button.textContent = label;
+
+      return button;
+    }
+
+    function showModalError(modal, message) {
+      modal.error.textContent = message;
+      modal.error.classList.add("show");
+    }
+
+    // -----------------------------------------------------
+    // EVENT EDIT DAN HAPUS
+    // -----------------------------------------------------
+
     section.addEventListener("click", async event => {
+      const target = event.target;
 
-      // -----------------------------------------------
-      // EDIT KOMENTAR
-      // -----------------------------------------------
+      if (!target || typeof target.closest !== "function") {
+        return;
+      }
 
-      const editButton = event.target.closest(
-        "[data-edit-comment]"
-      );
+      // ===================================================
+      // EDIT KOMENTAR / BALASAN
+      // ===================================================
+
+      const editButton = target.closest("[data-edit-comment]");
 
       if (editButton && section.contains(editButton)) {
         const commentId = editButton.dataset.editComment;
@@ -1944,58 +2267,122 @@
           return;
         }
 
-        const newContent = window.prompt(
-          "Edit isi komentar:",
-          comment.content
+        const modal = createModal(
+          "Edit Komentar",
+          "Perbarui isi komentar atau balasan Anda."
         );
 
-        if (newContent === null) {
-          return;
-        }
+        const form = document.createElement("form");
 
-        editButton.disabled = true;
+        const field = document.createElement("div");
+        field.className = "diskusi-modal-field";
 
-        try {
-          await Diskusi.editComment(
-            commentId,
-            newContent
-          );
+        const label = document.createElement("label");
+        label.textContent = "Isi Komentar";
 
-          Diskusi.showCommentMessage(
-            "Komentar berhasil diperbarui.",
-            "success"
-          );
+        const textarea = document.createElement("textarea");
 
-          await Diskusi.loadComments(
-            Diskusi.state.currentTopic.id
-          );
+        textarea.required = true;
+        textarea.value = comment.content || "";
+        textarea.placeholder = "Tuliskan komentar...";
 
-        } catch (error) {
-          console.error(
-            "[TARBIYAH DISKUSI] Gagal mengedit komentar:",
-            error
-          );
+        field.append(label, textarea);
+        form.appendChild(field);
 
-          Diskusi.showCommentMessage(
-            error.message || "Komentar gagal diperbarui.",
-            "error"
-          );
+        modal.content.appendChild(form);
 
-        } finally {
-          editButton.disabled = false;
-        }
+        const cancelButton = createButton("Batal");
+
+        const saveButton = createButton(
+          "Simpan Perubahan",
+          "diskusi-modal-primary"
+        );
+
+        saveButton.type = "submit";
+
+        modal.actions.append(cancelButton, saveButton);
+
+        // PENTING:
+        // Tombol submit harus berada di dalam elemen form.
+        form.appendChild(modal.actions);
+
+        cancelButton.addEventListener("click", modal.close);
+
+        form.addEventListener("submit", async submitEvent => {
+          submitEvent.preventDefault();
+
+          if (!Diskusi.canManageComment(comment)) {
+            modal.close();
+            return;
+          }
+
+          const newContent = textarea.value.trim();
+
+          if (!newContent) {
+            showModalError(
+              modal,
+              "Isi komentar wajib diisi."
+            );
+
+            textarea.focus();
+            return;
+          }
+
+          saveButton.disabled = true;
+          cancelButton.disabled = true;
+
+          saveButton.textContent = "Menyimpan...";
+
+          try {
+            await Diskusi.editComment(
+              commentId,
+              newContent
+            );
+
+            modal.close();
+
+            Diskusi.showCommentMessage(
+              "Komentar berhasil diperbarui.",
+              "success"
+            );
+
+            await Diskusi.loadComments(
+              Diskusi.state.currentTopic.id
+            );
+
+          } catch (error) {
+            console.error(
+              "[TARBIYAH DISKUSI] Gagal mengedit komentar:",
+              error
+            );
+
+            showModalError(
+              modal,
+              error.message || "Komentar gagal diperbarui."
+            );
+
+            Diskusi.showCommentMessage(
+              error.message || "Komentar gagal diperbarui.",
+              "error"
+            );
+
+            saveButton.disabled = false;
+            cancelButton.disabled = false;
+
+            saveButton.textContent = "Simpan Perubahan";
+          }
+        });
+
+        textarea.focus();
 
         return;
       }
 
+      // ===================================================
+      // HAPUS KOMENTAR / BALASAN
+      // ===================================================
 
-      // -----------------------------------------------
-      // HAPUS KOMENTAR
-      // -----------------------------------------------
-
-      const deleteButton = event.target.closest(
-        "[data-delete-comment]"
-      );
+      const deleteButton = target.closest("[data-delete-comment]");
 
       if (deleteButton && section.contains(deleteButton)) {
         const commentId = deleteButton.dataset.deleteComment;
@@ -2008,42 +2395,88 @@
           return;
         }
 
-        const confirmed = window.confirm(
-          "Hapus komentar ini? Data tetap tersimpan sebagai arsip historis."
+        const modal = createModal(
+          "Hapus Komentar?",
+          "Periksa kembali sebelum melanjutkan."
         );
 
-        if (!confirmed) {
-          return;
-        }
+        const warning = document.createElement("div");
 
-        deleteButton.disabled = true;
+        warning.className = "diskusi-modal-warning";
 
-        try {
-          await Diskusi.deleteComment(commentId);
+        const warningTitle = document.createElement("strong");
+        warningTitle.textContent = "Konfirmasi Penghapusan";
 
-          Diskusi.showCommentMessage(
-            "Komentar berhasil dihapus.",
-            "success"
-          );
+        const warningText = document.createElement("p");
 
-          await Diskusi.loadComments(
-            Diskusi.state.currentTopic.id
-          );
+        warningText.style.margin = "8px 0 0";
 
-        } catch (error) {
-          console.error(
-            "[TARBIYAH DISKUSI] Gagal menghapus komentar:",
-            error
-          );
+        warningText.textContent =
+          "Komentar ini akan disembunyikan dari diskusi. " +
+          "Data tetap tersimpan sebagai arsip historis dan tidak dihapus permanen.";
 
-          Diskusi.showCommentMessage(
-            error.message || "Komentar gagal dihapus.",
-            "error"
-          );
+        warning.append(warningTitle, warningText);
 
-        } finally {
-          deleteButton.disabled = false;
-        }
+        modal.content.appendChild(warning);
+
+        const cancelButton = createButton("Batal");
+
+        const confirmButton = createButton(
+          "Ya, Hapus Komentar",
+          "diskusi-modal-danger"
+        );
+
+        modal.actions.append(cancelButton, confirmButton);
+
+        cancelButton.addEventListener("click", modal.close);
+
+        confirmButton.addEventListener("click", async () => {
+          if (!Diskusi.canManageComment(comment)) {
+            modal.close();
+            return;
+          }
+
+          confirmButton.disabled = true;
+          cancelButton.disabled = true;
+
+          confirmButton.textContent = "Menghapus...";
+
+          try {
+            await Diskusi.deleteComment(commentId);
+
+            modal.close();
+
+            Diskusi.showCommentMessage(
+              "Komentar berhasil dihapus.",
+              "success"
+            );
+
+            await Diskusi.loadComments(
+              Diskusi.state.currentTopic.id
+            );
+
+          } catch (error) {
+            console.error(
+              "[TARBIYAH DISKUSI] Gagal menghapus komentar:",
+              error
+            );
+
+            showModalError(
+              modal,
+              error.message || "Komentar gagal dihapus."
+            );
+
+            Diskusi.showCommentMessage(
+              error.message || "Komentar gagal dihapus.",
+              "error"
+            );
+
+            confirmButton.disabled = false;
+            cancelButton.disabled = false;
+
+            confirmButton.textContent = "Ya, Hapus Komentar";
+          }
+        });
       }
     });
   };
