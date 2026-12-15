@@ -403,45 +403,15 @@
     }
   };
 
-
   // -------------------------------------------------------
-  // 17. PEMANTAUAN PERUBAHAN SESI
+  // 17–18. AUTENTIKASI AWAL
   // -------------------------------------------------------
+  // Pemantauan sesi dan inisialisasi akhir ditangani
+  // oleh Blok 70–72.
+  // Jangan memasang listener autentikasi kedua di sini.
 
-  const authClient = Diskusi.getClient();
-
-  if (authClient) {
-    authClient.auth.onAuthStateChange((event, session) => {
-      if (event === "SIGNED_OUT") {
-        Diskusi.state.user = null;
-        Diskusi.state.session = null;
-        Diskusi.state.isAuthenticated = false;
-        Diskusi.state.roles = [];
-        Diskusi.state.primaryRole = null;
-        Diskusi.state.isModerator = false;
-        Diskusi.state.currentTopic = null;
-        Diskusi.state.topics = [];
-        Diskusi.state.comments = [];
-
-        console.info(
-          "[TARBIYAH DISKUSI] Sesi pengguna berakhir."
-        );
-      }
-
-      if (event === "SIGNED_IN" && session?.user) {
-        Diskusi.initializeAuth();
-      }
-    });
-  }
-
-
+  
   // -------------------------------------------------------
-  // 18. JALANKAN INISIALISASI AUTENTIKASI
-  // -------------------------------------------------------
-
-  Diskusi.initializeAuth();
-   
-   // -------------------------------------------------------
   // 19. HELPER — LABEL KATEGORI DISKUSI
   // -------------------------------------------------------
 
@@ -657,14 +627,9 @@
 
 
   // -------------------------------------------------------
-  // 23. MENYIAPKAN PEMUATAN TOPIK SETELAH AUTENTIKASI
+  // 23. PEMUATAN TOPIK
   // -------------------------------------------------------
-
-  Diskusi.initializeAuth().then(isAuthenticated => {
-    if (isAuthenticated) {
-      Diskusi.loadTopics();
-    }
-  });
+  // Pemuatan awal ditangani oleh Blok 71–72.
 
    // -------------------------------------------------------
   // 24. HELPER — MENGAMBIL NILAI FORM TOPIK
@@ -2657,158 +2622,170 @@
     { once: true }
   );
 
-    // -------------------------------------------------------
-  // 69. INISIALISASI ULANG SETELAH AUTENTIKASI
+ 
+  // -------------------------------------------------------
+  // 69. SINKRONISASI ELEMEN DOM
   // -------------------------------------------------------
 
-  Diskusi.originalInitializeAuthFinal =
-    Diskusi.initializeAuth;
+  // Menyamakan nama properti DOM yang digunakan oleh
+  // blok-blok sebelumnya.
+  Diskusi.dom.list = Diskusi.dom.discussionList;
+  Diskusi.dom.detail = Diskusi.dom.discussionDetail;
 
-  Diskusi.initializeAuth = async function () {
-    const isAuthenticated =
-      await Diskusi.originalInitializeAuthFinal();
 
-    if (!isAuthenticated) {
-      await Diskusi.stopRealtime();
+  // -------------------------------------------------------
+  // 70. PEMULIHAN DETAIL DISKUSI
+  // -------------------------------------------------------
 
-      Diskusi.state.topics = [];
-      Diskusi.state.comments = [];
-      Diskusi.state.currentTopic = null;
+  // Pastikan panel detail dapat dibuka kembali setelah
+  // sebelumnya disembunyikan ketika topik dihapus/logout.
+  Diskusi.originalShowTopicDetailFinal =
+    Diskusi.showTopicDetail;
 
-      if (Diskusi.dom.list) {
-        Diskusi.dom.list.innerHTML = "";
-      }
+  Diskusi.showTopicDetail = function (topic) {
+    const detail = Diskusi.dom.discussionDetail;
 
-      if (Diskusi.dom.detail) {
-        Diskusi.dom.detail.hidden = true;
-      }
-
-      return false;
+    if (detail) {
+      detail.hidden = false;
     }
 
-    Diskusi.startRealtime();
-
-    return true;
+    if (typeof Diskusi.originalShowTopicDetailFinal === "function") {
+      return Diskusi.originalShowTopicDetailFinal(topic);
+    }
   };
 
 
   // -------------------------------------------------------
-  // 70. TANGANI PERUBAHAN STATUS LOGIN
+  // 71. PEMBERSIHAN STATE SAAT LOGOUT
   // -------------------------------------------------------
 
-  Diskusi.bindFinalAuthListener = function () {
-    const client = Diskusi.getClient();
+  Diskusi.clearPrivateState = async function () {
+    Diskusi.state.isAuthenticated = false;
+    Diskusi.state.user = null;
+    Diskusi.state.session = null;
+    Diskusi.state.roles = [];
+    Diskusi.state.primaryRole = null;
+    Diskusi.state.isModerator = false;
 
-    if (!client || !client.auth) {
-      console.warn(
-        "[TARBIYAH DISKUSI] Auth client tidak tersedia."
-      );
+    Diskusi.state.topics = [];
+    Diskusi.state.comments = [];
+    Diskusi.state.currentTopic = null;
+
+    await Diskusi.stopRealtime();
+
+    if (Diskusi.dom.discussionList) {
+      Diskusi.dom.discussionList.replaceChildren();
+    }
+
+    if (Diskusi.dom.discussionDetail) {
+      Diskusi.dom.discussionDetail.classList.remove("is-visible");
+      Diskusi.dom.discussionDetail.hidden = true;
+    }
+  };
+
+
+  // -------------------------------------------------------
+  // 72. AUTENTIKASI FINAL DAN REALTIME
+  // -------------------------------------------------------
+
+  // Mencegah proses autentikasi berjalan bersamaan.
+  Diskusi.state.authRefreshPromise = null;
+
+  Diskusi.refreshAuthentication = function () {
+    if (Diskusi.state.authRefreshPromise) {
+      return Diskusi.state.authRefreshPromise;
+    }
+
+    Diskusi.state.authRefreshPromise = (async function () {
+      try {
+        const isAuthenticated = await Diskusi.initializeAuth();
+
+        if (!isAuthenticated) {
+          await Diskusi.clearPrivateState();
+          return false;
+        }
+
+        await Diskusi.loadTopics();
+        Diskusi.startRealtime();
+
+        return true;
+
+      } catch (error) {
+        console.error(
+          "[Diskusi] Gagal menyegarkan autentikasi:",
+          error
+        );
+
+        await Diskusi.clearPrivateState();
+        return false;
+      }
+    })().finally(function () {
+      Diskusi.state.authRefreshPromise = null;
+    });
+
+    return Diskusi.state.authRefreshPromise;
+  };
+
+
+  // Menangani perubahan sesi setelah callback Supabase selesai.
+  Diskusi.handleFinalAuthChange = async function (event) {
+    if (event === "SIGNED_OUT") {
+      await Diskusi.clearPrivateState();
       return;
     }
 
+    if (
+      event === "SIGNED_IN" ||
+      event === "USER_UPDATED"
+    ) {
+      await Diskusi.refreshAuthentication();
+    }
+  };
+
+
+  // Pasang satu listener autentikasi saja.
+  Diskusi.bindFinalAuthListener = function () {
     if (Diskusi.state.finalAuthListenerBound) {
+      return;
+    }
+
+    const client = Diskusi.getClient();
+
+    if (!client || !client.auth) {
+      console.error(
+        "[Diskusi] Supabase Auth belum tersedia."
+      );
       return;
     }
 
     Diskusi.state.finalAuthListenerBound = true;
 
-    client.auth.onAuthStateChange(
-      async (event, session) => {
-        if (
-          event === "SIGNED_OUT" ||
-          !session?.user
-        ) {
-          Diskusi.state.isAuthenticated = false;
-          Diskusi.state.user = null;
-          Diskusi.state.session = null;
-          Diskusi.state.roles = [];
-          Diskusi.state.primaryRole = null;
-          Diskusi.state.isModerator = false;
-          Diskusi.state.topics = [];
-          Diskusi.state.comments = [];
-          Diskusi.state.currentTopic = null;
-
-          await Diskusi.stopRealtime();
-
-          if (Diskusi.dom.list) {
-            Diskusi.dom.list.innerHTML = "";
-          }
-
-          if (Diskusi.dom.detail) {
-            Diskusi.dom.detail.hidden = true;
-          }
-
-          return;
-        }
-
-        if (
-          event === "SIGNED_IN" ||
-          event === "TOKEN_REFRESHED" ||
-          event === "USER_UPDATED"
-        ) {
-          const isAuthenticated =
-            await Diskusi.initializeAuth();
-
-          if (isAuthenticated) {
-            await Diskusi.loadTopics();
-            Diskusi.startRealtime();
-          }
-        }
-      }
-    );
+    client.auth.onAuthStateChange(function (event) {
+      // Jangan menjalankan operasi Supabase Auth langsung
+      // di dalam callback onAuthStateChange.
+      setTimeout(function () {
+        Diskusi.handleFinalAuthChange(event);
+      }, 0);
+    });
   };
 
 
-  // -------------------------------------------------------
-  // 71. INISIALISASI AKHIR MODUL DISKUSI
-  // -------------------------------------------------------
-
-  Diskusi.initializeFinal = async function () {
-    try {
-      Diskusi.bindFinalAuthListener();
-
-      const isAuthenticated =
-        await Diskusi.initializeAuth();
-
-      if (!isAuthenticated) {
-        Diskusi.showMessage(
-          "Silakan masuk untuk menggunakan fitur diskusi.",
-          "warning"
-        );
-
-        return false;
-      }
-
-      await Diskusi.loadTopics();
-
-      Diskusi.startRealtime();
-
-      console.info(
-        "[TARBIYAH DISKUSI] Inisialisasi berhasil."
-      );
-
-      return true;
-
-    } catch (error) {
-      console.error(
-        "[TARBIYAH DISKUSI] Inisialisasi gagal:",
-        error
-      );
-
-      Diskusi.showMessage(
-        "Diskusi belum dapat dimuat. Silakan muat ulang halaman.",
-        "error"
-      );
-
-      return false;
+  // Inisialisasi akhir hanya satu kali.
+  Diskusi.initializeFinal = function () {
+    if (Diskusi.state.finalInitialized) {
+      return;
     }
+
+    Diskusi.state.finalInitialized = true;
+
+    Diskusi.bindFinalAuthListener();
+
+    Diskusi.refreshAuthentication();
   };
 
 
-  // -------------------------------------------------------
-  // 72. JALANKAN INISIALISASI AKHIR
-  // -------------------------------------------------------
-
+  // Jalankan inisialisasi akhir.
   Diskusi.initializeFinal();
+
 
 })();
