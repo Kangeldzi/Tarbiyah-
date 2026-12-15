@@ -3687,6 +3687,486 @@
     Diskusi.refreshAuthentication();
   };
 
+  
+  // -------------------------------------------------------
+  // 73. SISTEM ARSIP DAN PEMULIHAN TOPIK
+  // -------------------------------------------------------
+
+  // -------------------------------------------------------
+  // 73.1 STATE ARSIP
+  // -------------------------------------------------------
+
+  Diskusi.state.archivedTopics = [];
+  Diskusi.state.isArchiveView = false;
+  Diskusi.state.isLoadingArchive = false;
+  Diskusi.state.isRestoringTopic = false;
+
+
+  // -------------------------------------------------------
+  // 73.2 MEMUAT DAFTAR TOPIK TERHAPUS
+  // -------------------------------------------------------
+
+  Diskusi.loadArchivedTopics = async function () {
+    const client = Diskusi.getClient();
+    const container = Diskusi.dom.discussionList;
+
+    if (
+      !client ||
+      !Diskusi.state.isAuthenticated ||
+      !Diskusi.state.isModerator
+    ) {
+      Diskusi.showMessage(
+        "Anda tidak memiliki akses ke arsip topik.",
+        "warning"
+      );
+
+      return false;
+    }
+
+    if (Diskusi.state.isLoadingArchive) {
+      return false;
+    }
+
+    Diskusi.state.isLoadingArchive = true;
+
+    if (container) {
+      container.innerHTML = `
+        <div class="discussion-empty">
+          Memuat arsip topik...
+        </div>
+      `;
+    }
+
+    try {
+      const { data, error } = await client
+        .from(Diskusi.config.topicTable)
+        .select(`
+          id,
+          author_id,
+          title,
+          category,
+          content,
+          status,
+          created_at,
+          updated_at,
+          edited_at,
+          deleted_at
+        `)
+        .not("deleted_at", "is", null)
+        .order("deleted_at", {
+          ascending: false
+        })
+        .limit(100);
+
+      if (error) {
+        throw error;
+      }
+
+      Diskusi.state.archivedTopics = data || [];
+
+      Diskusi.renderArchivedTopics();
+
+      console.info(
+        "[TARBIYAH DISKUSI] Arsip berhasil dimuat:",
+        Diskusi.state.archivedTopics.length
+      );
+
+      return true;
+
+    } catch (error) {
+      console.error(
+        "[TARBIYAH DISKUSI] Gagal memuat arsip:",
+        error
+      );
+
+      if (container) {
+        container.innerHTML = `
+          <div class="discussion-empty">
+            Arsip gagal dimuat.
+            Silakan periksa hak akses dan koneksi.
+          </div>
+        `;
+      }
+
+      Diskusi.showMessage(
+        "Gagal memuat arsip: " +
+        (error.message || "Terjadi kesalahan."),
+        "error"
+      );
+
+      return false;
+
+    } finally {
+      Diskusi.state.isLoadingArchive = false;
+    }
+  };
+
+
+  // -------------------------------------------------------
+  // 73.3 RENDER DAFTAR ARSIP
+  // -------------------------------------------------------
+
+  Diskusi.renderArchivedTopics = function () {
+    const container = Diskusi.dom.discussionList;
+
+    if (!container) {
+      return;
+    }
+
+    if (!Diskusi.state.isModerator) {
+      container.innerHTML = `
+        <div class="discussion-empty">
+          Akses arsip tidak diizinkan.
+        </div>
+      `;
+
+      return;
+    }
+
+    const topics = Diskusi.state.archivedTopics || [];
+
+    let content = `
+      <div class="discussion-archive-toolbar">
+        <h3>Arsip Topik Terhapus</h3>
+
+        <button
+          type="button"
+          class="discussion-open"
+          data-back-topic-list
+        >
+          ← Kembali ke Diskusi
+        </button>
+      </div>
+    `;
+
+    if (!topics.length) {
+      content += `
+        <div class="discussion-empty">
+          Belum ada topik yang diarsipkan.
+        </div>
+      `;
+
+      container.innerHTML = content;
+      return;
+    }
+
+    content += topics.map(topic => {
+      const id = Diskusi.escapeHTML(topic.id);
+
+      const title = Diskusi.escapeHTML(
+        topic.title || "Tanpa Judul"
+      );
+
+      const excerpt = Diskusi.escapeHTML(
+        String(topic.content || "").slice(0, 220)
+      );
+
+      const category = Diskusi.escapeHTML(
+        Diskusi.getCategoryLabel(topic.category)
+      );
+
+      const createdDate = Diskusi.escapeHTML(
+        Diskusi.formatDate(topic.created_at)
+      );
+
+      const deletedDate = Diskusi.escapeHTML(
+        Diskusi.formatDate(topic.deleted_at)
+      );
+
+      const status = Diskusi.escapeHTML(
+        topic.status || "-"
+      );
+
+      return `
+        <article class="discussion-card">
+
+          <h4>${title}</h4>
+
+          <p>
+            ${excerpt}
+            ${String(topic.content || "").length > 220 ? "..." : ""}
+          </p>
+
+          <div class="discussion-meta">
+            <span class="discussion-tag">
+              ${category}
+            </span>
+
+            <span>
+              Dibuat: ${createdDate}
+            </span>
+
+            <span>
+              Dihapus: ${deletedDate}
+            </span>
+
+            <span>
+              Status: ${status}
+            </span>
+          </div>
+
+          <button
+            type="button"
+            class="discussion-open"
+            data-restore-topic="${id}"
+          >
+            Pulihkan Topik
+          </button>
+
+        </article>
+      `;
+    }).join("");
+
+    container.innerHTML = content;
+  };
+
+
+  // -------------------------------------------------------
+  // 73.4 MEMULIHKAN TOPIK
+  // -------------------------------------------------------
+
+  Diskusi.restoreTopic = async function (topicId) {
+    const client = Diskusi.getClient();
+
+    if (
+      !client ||
+      !Diskusi.state.isAuthenticated ||
+      !Diskusi.state.isModerator
+    ) {
+      throw new Error(
+        "Anda tidak memiliki hak akses untuk memulihkan topik."
+      );
+    }
+
+    if (!topicId) {
+      throw new Error("ID topik tidak valid.");
+    }
+
+    if (Diskusi.state.isRestoringTopic) {
+      return false;
+    }
+
+    Diskusi.state.isRestoringTopic = true;
+
+    try {
+      const { data, error } = await client
+        .from(Diskusi.config.topicTable)
+        .update({
+          deleted_at: null
+        })
+        .eq("id", topicId)
+        .not("deleted_at", "is", null)
+        .select("id")
+        .maybeSingle();
+
+      if (error) {
+        throw error;
+      }
+
+      if (!data) {
+        throw new Error(
+          "Topik tidak ditemukan atau tidak dapat dipulihkan. Periksa hak akses Anda."
+        );
+      }
+
+      console.info(
+        "[TARBIYAH DISKUSI] Topik berhasil dipulihkan:",
+        topicId
+      );
+
+      return true;
+
+    } finally {
+      Diskusi.state.isRestoringTopic = false;
+    }
+  };
+
+
+  // -------------------------------------------------------
+  // 73.5 INTEGRASI TAMPILAN ARSIP
+  // -------------------------------------------------------
+
+  Diskusi.originalRenderTopicsArchive =
+    Diskusi.renderTopics;
+
+  Diskusi.renderTopics = function () {
+
+    // Jika sedang membuka arsip,
+    // tampilkan daftar arsip.
+    if (Diskusi.state.isArchiveView) {
+      Diskusi.renderArchivedTopics();
+      return;
+    }
+
+    // Tampilkan daftar topik aktif seperti sebelumnya.
+    Diskusi.originalRenderTopicsArchive();
+
+    // Tombol arsip hanya untuk Admin dan Super Admin.
+    if (
+      !Diskusi.state.isModerator ||
+      !Diskusi.dom.discussionList
+    ) {
+      return;
+    }
+
+    // Hindari pemasangan tombol berulang.
+    if (
+      Diskusi.dom.discussionList.querySelector(
+        "[data-toggle-topic-archive]"
+      )
+    ) {
+      return;
+    }
+
+    Diskusi.dom.discussionList.insertAdjacentHTML(
+      "afterbegin",
+      `
+        <div class="discussion-archive-toolbar">
+
+          <button
+            type="button"
+            class="discussion-open"
+            data-toggle-topic-archive
+          >
+            Arsip Topik Terhapus
+          </button>
+
+        </div>
+      `
+    );
+  };
+
+
+  // -------------------------------------------------------
+  // 73.6 EVENT TOMBOL ARSIP DAN PEMULIHAN
+  // -------------------------------------------------------
+
+  Diskusi.bindArchiveEvents = function () {
+    const container = Diskusi.dom.discussionList;
+
+    if (
+      !container ||
+      container.dataset.archiveEventsBound === "true"
+    ) {
+      return;
+    }
+
+    container.dataset.archiveEventsBound = "true";
+
+    container.addEventListener("click", async function (event) {
+
+      // Buka arsip.
+      const archiveButton = event.target.closest(
+        "[data-toggle-topic-archive]"
+      );
+
+      if (archiveButton) {
+        event.preventDefault();
+        event.stopPropagation();
+
+        if (!Diskusi.state.isModerator) {
+          return;
+        }
+
+        Diskusi.state.isArchiveView = true;
+
+        await Diskusi.loadArchivedTopics();
+
+        return;
+      }
+
+
+      // Kembali ke daftar diskusi aktif.
+      const backButton = event.target.closest(
+        "[data-back-topic-list]"
+      );
+
+      if (backButton) {
+        event.preventDefault();
+        event.stopPropagation();
+
+        Diskusi.state.isArchiveView = false;
+
+        await Diskusi.loadTopics();
+
+        return;
+      }
+
+
+      // Pulihkan topik.
+      const restoreButton = event.target.closest(
+        "[data-restore-topic]"
+      );
+
+      if (restoreButton) {
+        event.preventDefault();
+        event.stopPropagation();
+
+        if (
+          !Diskusi.state.isModerator ||
+          Diskusi.state.isRestoringTopic
+        ) {
+          return;
+        }
+
+        const topicId =
+          restoreButton.getAttribute("data-restore-topic");
+
+        const confirmed = window.confirm(
+          "Pulihkan topik ini ke daftar diskusi?"
+        );
+
+        if (!confirmed) {
+          return;
+        }
+
+        restoreButton.disabled = true;
+
+        restoreButton.textContent = "Memulihkan...";
+
+        try {
+          await Diskusi.restoreTopic(topicId);
+
+          Diskusi.showMessage(
+            "Topik berhasil dipulihkan.",
+            "success"
+          );
+
+          // Perbarui daftar topik aktif.
+          await Diskusi.loadTopics();
+
+          // Kembali ke tampilan arsip.
+          Diskusi.state.isArchiveView = true;
+
+          // Perbarui daftar arsip.
+          await Diskusi.loadArchivedTopics();
+
+        } catch (error) {
+          console.error(
+            "[TARBIYAH DISKUSI] Gagal memulihkan topik:",
+            error
+          );
+
+          Diskusi.showMessage(
+            error.message || "Topik gagal dipulihkan.",
+            "error"
+          );
+
+          restoreButton.disabled = false;
+
+          restoreButton.textContent = "Pulihkan Topik";
+        }
+      }
+
+    });
+  };
+
+
+  // -------------------------------------------------------
+  // 73.7 PEMASANGAN EVENT ARSIP
+  // -------------------------------------------------------
+
+  Diskusi.bindArchiveEvents();
 
   // Jalankan inisialisasi akhir.
   Diskusi.initializeFinal();
