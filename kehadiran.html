@@ -3249,8 +3249,13 @@
     }
   }
 
+
   // -----------------------------------------------------
   // 16. EVENT HANDLER
+  // -----------------------------------------------------
+
+  // -----------------------------------------------------
+  // 16.1. EVENT MODAL
   // -----------------------------------------------------
 
   function bindModalEvents() {
@@ -3263,6 +3268,7 @@
       return;
     }
 
+    // Pengaitan form untuk proses koreksi presensi.
     const form = getModalElement(
       "[data-attendance-modal-form]"
     );
@@ -3274,6 +3280,7 @@
       );
     }
 
+    // Tombol tutup dan klik area luar modal.
     modal.addEventListener("click", event => {
       const closeButton =
         event.target.closest
@@ -3288,6 +3295,7 @@
       }
     });
 
+    // Penutupan modal menggunakan tombol Escape.
     document.addEventListener("keydown", event => {
       if (
         event.key === "Escape" &&
@@ -3298,22 +3306,31 @@
     });
   }
 
+  // -----------------------------------------------------
+  // 16.2. EVENT HALAMAN RIWAYAT
+  // -----------------------------------------------------
+
   function bindEvents() {
+
+    // Tombol muat ulang riwayat.
     $("refreshAttendance").addEventListener(
       "click",
       loadAttendance
     );
 
+    // Pencarian riwayat.
     $("attendanceSearch").addEventListener(
       "input",
       renderRecords
     );
 
+    // Filter riwayat.
     $("attendanceFilter").addEventListener(
       "change",
       renderRecords
     );
 
+    // Navigasi tab sumber riwayat.
     document
       .querySelectorAll(".attendance-tab")
       .forEach(button => {
@@ -3335,8 +3352,10 @@
         });
       });
 
+    // Aktifkan seluruh event modal.
     bindModalEvents();
   }
+
 
   // -----------------------------------------------------
   // 17. INISIALISASI
@@ -3344,10 +3363,13 @@
 
   async function init() {
     try {
+      // Pastikan API presensi tersedia.
       await loadPresensiApi();
 
+      // Aktifkan seluruh event halaman dan modal.
       bindEvents();
 
+      // Muat seluruh riwayat kehadiran.
       await loadAttendance();
 
     } catch (error) {
@@ -3369,18 +3391,24 @@
   // -----------------------------------------------------
 
   window.TARBIYAH_ATTENDANCE = {
+
+    // Muat ulang seluruh riwayat.
     refresh: loadAttendance,
 
+    // Ambil seluruh data riwayat.
     getRecords: () => [
       ...state.records
     ],
 
+    // Ambil identitas anggota aktif.
     getMember: () => state.member,
 
+    // Ambil daftar role pengguna.
     getRoles: () => [
       ...state.roles
     ],
 
+    // Buka detail riwayat berdasarkan ID.
     openDetail: recordId => {
       const record = state.records.find(
         item => item.id === recordId
@@ -3391,20 +3419,30 @@
       }
     },
 
+    // Tutup modal.
     closeModal: closeAttendanceModal
   };
 
+  // -----------------------------------------------------
+  // 19. AUTO INITIALIZATION
+  // -----------------------------------------------------
+
   if (document.readyState === "loading") {
+
     document.addEventListener(
       "DOMContentLoaded",
       init,
       { once: true }
     );
+
   } else {
+
     init();
+
   }
 
 })();
+
 </script>
 </body>
 </html>
