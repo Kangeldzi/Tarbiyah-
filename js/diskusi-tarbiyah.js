@@ -3834,7 +3834,7 @@
           class="discussion-open"
           data-back-topic-list
         >
-          ← Kembali ke Diskusi
+          Kembali ke Diskusi
         </button>
       </div>
     `;
