@@ -613,7 +613,7 @@
 
       <!-- FOOTER -->
       <footer class="app-footer">
-        <p>© <span data-current-year></span> TARBIYAH — Pembelajaran Muslim</p>
+        <p>© <span data-current-year></span> TARBIYAH TAUHID — Pembelajaran Muslim</p>
       </footer>
 
     </main>
@@ -634,11 +634,19 @@
   <script src="./js/module-shell.js"></script>
   <script src="./js/pwa.js"></script>
 
-<!-- =====================================================
-     TARBIYAH — DISKUSI
-     LOGIC JAVASCRIPT EKSTERNAL
-====================================================== -->
-<script src="./js/diskusi-tarbiyah.js"></script>
+  <!-- LOGIC JAVASCRIPT DISKUSI -->
+  <script src="./js/diskusi-tarbiyah.js"></script>
 
+<!-- LOGIC TAHUN FOOTER -->
+<script>
+  (() => {
+    const year = document.querySelector("[data-current-year]");
+
+    if (year) {
+      year.textContent = new Date().getFullYear();
+    }
+  })();
+
+</script>
 </body>
 </html>
