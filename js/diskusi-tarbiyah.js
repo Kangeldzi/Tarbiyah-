@@ -2720,7 +2720,9 @@
         saveButton.type = "submit";
 
         modal.actions.append(cancelButton, saveButton);
-
+        // Pastikan tombol aksi menjadi bagian dari form.
+        form.appendChild(modal.actions);
+         
         cancelButton.addEventListener("click", modal.close);
 
         form.addEventListener("submit", async submitEvent => {
