@@ -637,7 +637,10 @@
   <!-- LOGIC JAVASCRIPT DISKUSI -->
   <script src="./js/diskusi-tarbiyah.js"></script>
 
-<!-- LOGIC TAHUN FOOTER -->
+
+<!-- =====================================================
+     LOGIC TAHUN FOOTER
+===================================================== -->
 <script>
   (() => {
     const year = document.querySelector("[data-current-year]");
@@ -646,18 +649,30 @@
       year.textContent = new Date().getFullYear();
     }
   })();
-
+</script>
 
 <!-- =====================================================
      ERUDA CONSOLE - DEBUG TARBIYAH
-     Hapus atau nonaktifkan setelah proses pengujian selesai.
 ===================================================== -->
-<script src="https://cdn.jsdelivr.net/npm/eruda"></script>
+<script src="https://cdn.jsdelivr.net/npm/eruda/eruda.js"></script>
+
 <script>
-  if (typeof eruda !== "undefined") {
-    eruda.init();
-    console.log("[TARBIYAH] Eruda Console berhasil diaktifkan.");
-  }
+  window.addEventListener("load", function () {
+    if (typeof eruda !== "undefined") {
+      eruda.init();
+      console.log(
+        "[TARBIYAH] Eruda Console berhasil diaktifkan."
+      );
+    } else {
+      console.error(
+        "[TARBIYAH] Eruda gagal dimuat dari CDN."
+      );
+    }
+  });
 </script>
+
+</body>
+</html>
+
 </body>
 </html>
