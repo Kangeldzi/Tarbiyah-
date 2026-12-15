@@ -4168,6 +4168,432 @@
 
   Diskusi.bindArchiveEvents();
 
+  
+// =======================================================
+// BLOK 74 — UI PROFESIONAL ARSIP & KONFIRMASI PEMULIHAN
+// =======================================================
+
+
+// -------------------------------------------------------
+// 74.1 STYLE TOMBOL ARSIP DAN PEMULIHAN
+// -------------------------------------------------------
+
+(function injectArchiveProfessionalStyles() {
+  if (document.getElementById("diskusi-archive-pro-style")) {
+    return;
+  }
+
+  const style = document.createElement("style");
+  style.id = "diskusi-archive-pro-style";
+
+  style.textContent = `
+    /* TOMBOL ARSIP TOPIK */
+    [data-toggle-topic-archive] {
+      display: inline-flex !important;
+      align-items: center !important;
+      justify-content: center !important;
+      gap: 9px !important;
+      width: fit-content !important;
+      max-width: 100% !important;
+      min-height: 44px !important;
+      margin: 0 0 18px 0 !important;
+      padding: 11px 17px !important;
+      border: 1px solid rgba(16, 185, 129, .35) !important;
+      border-radius: 12px !important;
+      background: linear-gradient(
+        135deg,
+        #047857,
+        #059669
+      ) !important;
+      color: #ffffff !important;
+      font-size: 13px !important;
+      font-weight: 700 !important;
+      letter-spacing: .2px !important;
+      line-height: 1.3 !important;
+      text-decoration: none !important;
+      cursor: pointer !important;
+      box-shadow: 0 5px 16px rgba(5, 150, 105, .20) !important;
+      transition: all .22s ease !important;
+    }
+
+    [data-toggle-topic-archive]::before {
+      content: "▣";
+      font-size: 17px;
+      line-height: 1;
+    }
+
+    [data-toggle-topic-archive]:hover {
+      background: linear-gradient(
+        135deg,
+        #065f46,
+        #047857
+      ) !important;
+      transform: translateY(-2px);
+      box-shadow: 0 8px 20px rgba(5, 150, 105, .28) !important;
+    }
+
+    [data-toggle-topic-archive]:active {
+      transform: scale(.97);
+    }
+
+
+    /* TOMBOL PULIHKAN TOPIK */
+    [data-restore-topic] {
+      display: inline-flex !important;
+      align-items: center !important;
+      justify-content: center !important;
+      gap: 8px !important;
+      min-height: 38px !important;
+      margin-top: 12px !important;
+      padding: 9px 15px !important;
+      border: 1px solid rgba(16, 185, 129, .35) !important;
+      border-radius: 10px !important;
+      background: rgba(16, 185, 129, .12) !important;
+      color: #059669 !important;
+      font-size: 12px !important;
+      font-weight: 700 !important;
+      cursor: pointer !important;
+      transition: all .2s ease !important;
+    }
+
+    [data-restore-topic]::before {
+      content: "↶";
+      font-size: 17px;
+      line-height: 1;
+    }
+
+    [data-restore-topic]:hover {
+      background: #059669 !important;
+      color: #ffffff !important;
+      border-color: #059669 !important;
+      transform: translateY(-1px);
+      box-shadow: 0 5px 13px rgba(5, 150, 105, .18);
+    }
+
+    [data-restore-topic]:disabled {
+      opacity: .55 !important;
+      cursor: not-allowed !important;
+      transform: none !important;
+    }
+
+
+    /* MODAL KONFIRMASI PEMULIHAN */
+    .tarbiyah-restore-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 99999;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      background: rgba(2, 6, 23, .72);
+      backdrop-filter: blur(7px);
+      -webkit-backdrop-filter: blur(7px);
+      animation: tarbiyahRestoreFade .2s ease;
+    }
+
+    .tarbiyah-restore-modal {
+      width: 100%;
+      max-width: 410px;
+      padding: 26px 23px 22px;
+      border: 1px solid rgba(148, 163, 184, .22);
+      border-radius: 20px;
+      background: var(--card-bg, #111827);
+      color: var(--text-primary, #f8fafc);
+      box-shadow: 0 24px 70px rgba(0, 0, 0, .35);
+      text-align: center;
+      animation: tarbiyahRestorePop .24s ease;
+    }
+
+    .tarbiyah-restore-icon {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 62px;
+      height: 62px;
+      margin: 0 auto 17px;
+      border: 1px solid rgba(16, 185, 129, .25);
+      border-radius: 18px;
+      background: rgba(16, 185, 129, .12);
+      color: #10b981;
+      font-size: 29px;
+    }
+
+    .tarbiyah-restore-modal h3 {
+      margin: 0 0 10px;
+      font-size: 19px;
+      font-weight: 800;
+      color: var(--text-primary, #f8fafc);
+    }
+
+    .tarbiyah-restore-modal p {
+      margin: 0;
+      color: var(--text-secondary, #94a3b8);
+      font-size: 13px;
+      line-height: 1.7;
+    }
+
+    .tarbiyah-restore-actions {
+      display: flex;
+      gap: 10px;
+      margin-top: 24px;
+    }
+
+    .tarbiyah-restore-actions button {
+      flex: 1;
+      min-height: 43px;
+      padding: 10px 12px;
+      border-radius: 11px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all .2s ease;
+    }
+
+    .tarbiyah-restore-cancel {
+      border: 1px solid var(--border-color, #334155);
+      background: transparent;
+      color: var(--text-primary, #e2e8f0);
+    }
+
+    .tarbiyah-restore-cancel:hover {
+      background: rgba(148, 163, 184, .12);
+    }
+
+    .tarbiyah-restore-confirm {
+      border: 1px solid #059669;
+      background: linear-gradient(135deg, #047857, #059669);
+      color: #ffffff;
+      box-shadow: 0 4px 12px rgba(5, 150, 105, .2);
+    }
+
+    .tarbiyah-restore-confirm:hover {
+      background: #047857;
+      transform: translateY(-1px);
+    }
+
+    .tarbiyah-restore-confirm:disabled,
+    .tarbiyah-restore-cancel:disabled {
+      opacity: .55;
+      cursor: not-allowed;
+      transform: none;
+    }
+
+    @keyframes tarbiyahRestoreFade {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+
+    @keyframes tarbiyahRestorePop {
+      from {
+        opacity: 0;
+        transform: translateY(12px) scale(.97);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+      }
+    }
+
+    @media (max-width: 420px) {
+      .tarbiyah-restore-modal {
+        padding: 23px 17px 18px;
+      }
+
+      .tarbiyah-restore-actions {
+        flex-direction: column-reverse;
+      }
+
+      .tarbiyah-restore-actions button {
+        width: 100%;
+      }
+    }
+  `;
+
+  document.head.appendChild(style);
+})();
+
+
+// -------------------------------------------------------
+// 74.2 MODAL KONFIRMASI PEMULIHAN TOPIK
+// -------------------------------------------------------
+
+Diskusi.showRestoreConfirmation = function (topicId) {
+  return new Promise(resolve => {
+    const oldModal = document.querySelector(
+      ".tarbiyah-restore-overlay"
+    );
+
+    if (oldModal) oldModal.remove();
+
+    const overlay = document.createElement("div");
+    overlay.className = "tarbiyah-restore-overlay";
+
+    overlay.innerHTML = `
+      <div
+        class="tarbiyah-restore-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="tarbiyah-restore-title"
+      >
+        <div class="tarbiyah-restore-icon">↶</div>
+
+        <h3 id="tarbiyah-restore-title">
+          Pulihkan Topik?
+        </h3>
+
+        <p>
+          Topik yang dipulihkan akan dikeluarkan dari daftar arsip.
+          Tindakan ini tidak menghapus isi maupun riwayat topik.
+          Anda yakin ingin melanjutkan?
+        </p>
+
+        <div class="tarbiyah-restore-actions">
+          <button
+            type="button"
+            class="tarbiyah-restore-cancel"
+            data-restore-cancel
+          >
+            Batal
+          </button>
+
+          <button
+            type="button"
+            class="tarbiyah-restore-confirm"
+            data-restore-confirm
+          >
+            Ya, Pulihkan Topik
+          </button>
+        </div>
+      </div>
+    `;
+
+    document.body.appendChild(overlay);
+
+    const cancelButton = overlay.querySelector(
+      "[data-restore-cancel]"
+    );
+
+    const confirmButton = overlay.querySelector(
+      "[data-restore-confirm]"
+    );
+
+    let finished = false;
+
+    const finish = value => {
+      if (finished) return;
+      finished = true;
+      overlay.remove();
+      resolve(value);
+    };
+
+    cancelButton.addEventListener("click", () => {
+      finish(false);
+    });
+
+    overlay.addEventListener("click", event => {
+      if (event.target === overlay) {
+        finish(false);
+      }
+    });
+
+    confirmButton.addEventListener("click", async () => {
+      confirmButton.disabled = true;
+      cancelButton.disabled = true;
+      confirmButton.textContent = "Memulihkan...";
+
+      try {
+        await Diskusi.restoreTopic(topicId);
+
+        finish(true);
+
+        Diskusi.state.isArchiveView = true;
+
+        await Diskusi.loadArchivedTopics();
+
+        if (typeof Diskusi.loadTopics === "function") {
+          await Diskusi.loadTopics();
+        }
+
+        Diskusi.renderArchivedTopics();
+
+      } catch (error) {
+        console.error(
+          "[DISKUSI] Gagal memulihkan topik:",
+          error
+        );
+
+        confirmButton.disabled = false;
+        cancelButton.disabled = false;
+        confirmButton.textContent = "Coba Lagi";
+
+        const message = overlay.querySelector("p");
+
+        if (message) {
+          message.textContent =
+            "Topik belum berhasil dipulihkan. Silakan coba kembali.";
+          message.style.color = "#ef4444";
+        }
+      }
+    });
+
+    cancelButton.focus();
+  });
+};
+
+
+// -------------------------------------------------------
+// 74.3 INTERCEPT TOMBOL PULIHKAN
+// Menggantikan konfirmasi bawaan browser tanpa mengubah
+// fungsi restoreTopic() dan tanpa memasang ulang listener
+// lama dari Blok 73.
+// -------------------------------------------------------
+
+(function bindProfessionalRestoreConfirmation() {
+  const list = Diskusi.dom.discussionList;
+
+  if (!list || list.dataset.proRestoreBound === "true") {
+    return;
+  }
+
+  list.dataset.proRestoreBound = "true";
+
+  list.addEventListener("click", async event => {
+    const target =
+      event.target instanceof Element
+        ? event.target
+        : null;
+
+    if (!target) return;
+
+    const restoreButton = target.closest(
+      "[data-restore-topic]"
+    );
+
+    if (!restoreButton) return;
+
+    const topicId = restoreButton.dataset.restoreTopic;
+
+    if (!topicId) return;
+
+    // Hentikan listener lama yang menggunakan window.confirm.
+    event.preventDefault();
+    event.stopPropagation();
+    event.stopImmediatePropagation();
+
+    if (
+      !Diskusi.state.isAuthenticated ||
+      !Diskusi.state.isModerator
+    ) {
+      return;
+    }
+
+    await Diskusi.showRestoreConfirmation(topicId);
+
+  }, true);
+})();
+
+
   // Jalankan inisialisasi akhir.
   Diskusi.initializeFinal();
 
