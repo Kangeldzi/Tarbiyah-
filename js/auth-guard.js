@@ -746,39 +746,55 @@
     handleWindowFocus
   );
 
-  // ---------------------------------------------------------
-  // 20. LISTENER PERUBAHAN AUTH SUPABASE
-  // ---------------------------------------------------------
+// ---------------------------------------------------------
+// 20. LISTENER PERUBAHAN AUTH SUPABASE
+// ---------------------------------------------------------
 
-  function subscribeToAuthChanges(auth) {
-    if (
-      authSubscription ||
-      typeof auth.onAuthStateChange !== "function"
-    ) {
-      return;
-    }
-
-    authSubscription = auth.onAuthStateChange(
-      (event, session) => {
-        if (event === "SIGNED_OUT") {
-          handleUnauthenticated(event);
-          return;
-        }
-
-        if (
-          event === "SIGNED_IN" ||
-          event === "TOKEN_REFRESHED" ||
-          event === "USER_UPDATED" ||
-          event === "INITIAL_SESSION"
-        ) {
-          void verifyAndApplySession(
-            session,
-            event
-          );
-        }
-      }
-    );
+function subscribeToAuthChanges(auth) {
+  if (
+    authSubscription ||
+    typeof auth.onAuthStateChange !== "function"
+  ) {
+    return;
   }
+
+  authSubscription = auth.onAuthStateChange(
+    (event, session) => {
+
+      // SIGNED_OUT tetap diproses secara normal.
+      if (event === "SIGNED_OUT") {
+        handleUnauthenticated(event);
+        return;
+      }
+
+      // INITIAL_SESSION kosong tidak boleh langsung
+      // dianggap logout sebelum getSession() selesai.
+      if (
+        event === "INITIAL_SESSION" &&
+        (!session || !session.user)
+      ) {
+        console.info(
+          "[TARBIYAH] INITIAL_SESSION kosong diterima. " +
+          "Menunggu hasil pemeriksaan getSession()."
+        );
+
+        return;
+      }
+
+      if (
+        event === "SIGNED_IN" ||
+        event === "TOKEN_REFRESHED" ||
+        event === "USER_UPDATED" ||
+        event === "INITIAL_SESSION"
+      ) {
+        void verifyAndApplySession(
+          session,
+          event
+        );
+      }
+    }
+  );
+}
 
   // ---------------------------------------------------------
   // 21. INISIALISASI AUTH GUARD
