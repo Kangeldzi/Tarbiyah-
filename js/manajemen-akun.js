@@ -125,16 +125,29 @@
   }
 
   
+// ---------------------------------------------------------
+// VERIFIKASI SESI SUPER ADMIN
+// Otorisasi halaman dan data tetap diperiksa oleh backend.
+// ---------------------------------------------------------
+
 async function verifySuperAdmin() {
   state.client = getClient();
 
   const guarded = window.TARBIYAH_SESSION;
 
-  if (guarded?.ready !== true || !guarded.user) {
+  if (
+    guarded?.ready !== true ||
+    !guarded.user
+  ) {
     throw new Error(
-      "Sesi belum siap. Silakan muat ulang halaman setelah login."
+      "Sesi belum siap. Silakan login ulang."
     );
   }
+
+  state.user = guarded.user;
+
+  return true;
+}
 
   state.user = guarded.user;
 
