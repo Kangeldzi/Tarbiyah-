@@ -1,0 +1,163 @@
+
+<!DOCTYPE html>
+<html lang="id" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#071b16">
+  <title>Manajemen Akun | TARBIYAH</title>
+
+  <link rel="stylesheet" href="./css/manajemen-akun.css">
+</head>
+
+<body class="auth-pending">
+  <div class="account-app">
+
+    <header class="account-header">
+      <a href="./dashboard.html" class="account-brand">
+        <img src="./assets/icons/icon-192.png" alt="TARBIYAH">
+        <span>TARBIYAH</span>
+      </a>
+
+      <div class="header-actions">
+        <button type="button" id="btnTheme" class="icon-button"
+          aria-label="Ubah tema">◐</button>
+        <a href="./dashboard-admin.html" class="back-button">
+          ← Administrasi
+        </a>
+      </div>
+    </header>
+
+    <main class="account-main">
+      <section class="page-heading">
+        <span class="eyebrow">PUSAT KONTROL SUPER ADMIN</span>
+        <h1>Manajemen Akun</h1>
+        <p>
+          Pengelolaan status akun dan pemantauan riwayat tindakan
+          keamanan pengguna TARBIYAH.
+        </p>
+        <div class="security-note">
+          <strong>Perlindungan data aktif</strong>
+          <span>
+            Penonaktifan akun tidak menghapus profil, presensi,
+            riwayat, maupun data pembelajaran.
+          </span>
+        </div>
+      </section>
+
+      <section class="summary-grid" aria-label="Ringkasan akun">
+        <article class="summary-card">
+          <span>Total akun</span>
+          <strong id="totalAccounts">—</strong>
+        </article>
+        <article class="summary-card">
+          <span>Akun aktif</span>
+          <strong id="activeAccounts">—</strong>
+        </article>
+        <article class="summary-card">
+          <span>Akun nonaktif</span>
+          <strong id="inactiveAccounts">—</strong>
+        </article>
+        <article class="summary-card">
+          <span>Super Admin</span>
+          <strong id="superAdminAccounts">—</strong>
+        </article>
+      </section>
+
+      <section class="account-panel">
+        <div class="panel-heading">
+          <div>
+            <h2>Daftar Akun</h2>
+            <p>Identitas akun diverifikasi menggunakan UUID.</p>
+          </div>
+          <button id="refreshAccounts" class="primary-button"
+            type="button">↻ Muat ulang</button>
+        </div>
+
+        <div class="toolbar">
+          <input id="accountSearch" type="search"
+            placeholder="Cari nama, email, atau UUID..."
+            aria-label="Cari akun">
+
+          <select id="statusFilter" aria-label="Filter status">
+            <option value="all">Semua status</option>
+            <option value="active">Aktif</option>
+            <option value="inactive">Nonaktif</option>
+          </select>
+
+          <select id="roleFilter" aria-label="Filter role">
+            <option value="all">Semua role</option>
+            <option value="super_admin">Super Admin</option>
+            <option value="admin">Admin</option>
+            <option value="mentor">Mentor</option>
+            <option value="member">Anggota</option>
+            <option value="registered_user">Pengguna Terdaftar</option>
+          </select>
+        </div>
+
+        <div id="accountMessage" class="message" role="status">
+          Memeriksa otorisasi Super Admin...
+        </div>
+
+        <div id="accountList" class="account-list"></div>
+      </section>
+
+      <section class="account-panel audit-panel">
+        <div class="panel-heading">
+          <div>
+            <h2>Riwayat Aktivitas Akun</h2>
+            <p>Catatan penonaktifan dan aktivasi kembali.</p>
+          </div>
+          <button id="refreshAudit" class="secondary-button"
+            type="button">Muat audit</button>
+        </div>
+        <div id="auditList" class="audit-list">
+          Pilih “Muat audit” untuk melihat riwayat.
+        </div>
+      </section>
+
+      <footer class="account-footer">
+        TARBIYAH — Pembelajaran Muslim<br>
+        Belajar, Bertumbuh, dan Berukhuwah.
+      </footer>
+    </main>
+  </div>
+
+  <dialog id="statusDialog" class="status-dialog">
+    <form id="statusForm">
+      <div class="dialog-heading">
+        <span class="eyebrow">KONFIRMASI TINDAKAN</span>
+        <h2 id="dialogTitle">Ubah Status Akun</h2>
+      </div>
+
+      <p id="dialogAccount" class="dialog-account"></p>
+
+      <label for="statusReason">Alasan tindakan</label>
+      <textarea id="statusReason" minlength="5" maxlength="500"
+        required
+        placeholder="Tuliskan alasan yang jelas (minimal 5 karakter)..."></textarea>
+
+      <p class="dialog-warning">
+        Tindakan ini akan dicatat ke dalam audit keamanan.
+        Data historis pengguna tidak dihapus.
+      </p>
+
+      <div class="dialog-actions">
+        <button type="button" id="cancelStatus"
+          class="secondary-button">Batal</button>
+        <button type="submit" id="confirmStatus"
+          class="primary-button">Konfirmasi</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toastRegion" class="toast-region" aria-live="polite"></div>
+
+  <script src="./js/config.js"></script>
+  <script src="./js/supabase-client.js"></script>
+  <script src="./js/auth.js"></script>
+  <script src="./js/auth-guard.js"></script>
+  <script src="./js/tarbiyah-theme.js"></script>
+  <script src="./js/manajemen-akun.js"></script>
+</body>
+</html>
