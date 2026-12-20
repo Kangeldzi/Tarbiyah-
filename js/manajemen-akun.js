@@ -124,16 +124,24 @@
     return node;
   }
 
-  async function verifySuperAdmin() {
-    state.client = getClient();
+  
+async function verifySuperAdmin() {
+  state.client = getClient();
 
-    const guarded = window.TARBIYAH_SESSION;
+  const guarded = window.TARBIYAH_SESSION;
 
-    if (guarded?.ready !== true || !guarded.user) {
-      throw new Error(
-        "Sesi belum siap. Silakan login kembali."
-      );
-    }
+  if (guarded?.ready !== true || !guarded.user) {
+    throw new Error(
+      "Sesi belum siap. Silakan muat ulang halaman setelah login."
+    );
+  }
+
+  state.user = guarded.user;
+
+  // Pemeriksaan hak akses Super Admin dilakukan
+  // kembali oleh Edge Function di sisi backend.
+  return true;
+}
 
     state.user = guarded.user;
 
@@ -628,13 +636,6 @@
 
       notify(error.message, "error");
 
-      if (
-        error.message.toLowerCase().includes("akses ditolak")
-      ) {
-        window.setTimeout(() => {
-          window.location.replace("./dashboard.html");
-        }, 1800);
-      }
 
       return;
     }
