@@ -157,6 +157,60 @@
   <script src="./js/supabase-client.js"></script>
   <script src="./js/auth.js"></script>
   <script src="./js/auth-guard.js"></script>
+  <script>
+(() => {
+  const KEY = "TARBIYAH_AUTH_AUDIT_LOG";
+
+  const save = (type, args) => {
+    const details = Array.from(args).map(item => {
+      if (item instanceof Error) {
+        return {
+          name: item.name,
+          message: item.message,
+          stack: item.stack
+        };
+      }
+
+      if (item && typeof item === "object") {
+        try {
+          return JSON.stringify(item);
+        } catch (_) {
+          return String(item);
+        }
+      }
+
+      return String(item);
+    });
+
+    const logs = JSON.parse(
+      sessionStorage.getItem(KEY) || "[]"
+    );
+
+    logs.push({
+      time: new Date().toISOString(),
+      page: location.href,
+      type,
+      details
+    });
+
+    sessionStorage.setItem(KEY, JSON.stringify(logs));
+  };
+
+  ["error", "warn"].forEach(type => {
+    const original = console[type];
+
+    console[type] = function (...args) {
+      if (String(args[0] ?? "").includes("[TARBIYAH]")) {
+        save(type, args);
+      }
+
+      return original.apply(console, args);
+    };
+  });
+
+  console.log("[TARBIYAH AUDIT] Perekam aktif.");
+})();
+</script>
   <script src="./js/tarbiyah-theme.js"></script>
   <script src="./js/manajemen-akun.js"></script>
 
