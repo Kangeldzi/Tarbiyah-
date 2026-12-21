@@ -209,8 +209,40 @@
   });
 
   console.log("[TARBIYAH AUDIT] Perekam aktif.");
+  console.log("=== AUDIT KONFIGURASI SUPABASE ===");
+
+console.log("TARBIYAH_CONFIG:", {
+  tersedia: !!window.TARBIYAH_CONFIG,
+  properti: Object.keys(window.TARBIYAH_CONFIG || {})
+});
+
+console.log(
+  "BACKEND_READY:",
+  window.TARBIYAH_BACKEND_READY
+);
+
+console.log(
+  "SUPABASE CLIENT:",
+  !!window.tarbiyahSupabase
+);
+
+console.log(
+  "TARBIYAH AUTH:",
+  !!window.TARBIYAH_AUTH
+);
+
+console.log(
+  "AUTH METHODS:",
+  Object.keys(window.TARBIYAH_AUTH || {})
+);
+
+console.log(
+  "CONFIG ERROR:",
+  window.TARBIYAH_CONFIG_ERROR || null
+);
 })();
 </script>
+  
   <script src="./js/tarbiyah-theme.js"></script>
   <script src="./js/manajemen-akun.js"></script>
 
