@@ -156,7 +156,6 @@
   <script src="./js/config.js"></script>
   <script src="./js/supabase-client.js"></script>
   <script src="./js/auth.js"></script>
-  <script src="./js/auth-guard.js"></script>
   <script>
 (() => {
   const KEY = "TARBIYAH_AUTH_AUDIT_LOG";
@@ -240,9 +239,42 @@ console.log(
   "CONFIG ERROR:",
   window.TARBIYAH_CONFIG_ERROR || null
 );
+
+// -----------------------------------------------------
+// AUDIT KONFIGURASI SUPABASE — SIMPAN HASIL
+// -----------------------------------------------------
+
+(() => {
+  const audit = {
+    page: location.href,
+    time: new Date().toISOString(),
+
+    config: {
+      tersedia: !!window.TARBIYAH_CONFIG,
+      properti: Object.keys(window.TARBIYAH_CONFIG || {})
+    },
+
+    backendReady: window.TARBIYAH_BACKEND_READY,
+
+    supabaseClient: !!window.tarbiyahSupabase,
+
+    tarbiyahAuth: !!window.TARBIYAH_AUTH,
+
+    authMethods: Object.keys(window.TARBIYAH_AUTH || {}),
+
+    configError: window.TARBIYAH_CONFIG_ERROR || null
+  };
+
+  sessionStorage.setItem(
+    "TARBIYAH_CONFIG_AUDIT",
+    JSON.stringify(audit)
+  );
+
+  console.log("AUDIT KONFIGURASI TERSIMPAN:", audit);
 })();
+
 </script>
-  
+  <script src="./js/auth-guard.js"></script>
   <script src="./js/tarbiyah-theme.js"></script>
   <script src="./js/manajemen-akun.js"></script>
 
