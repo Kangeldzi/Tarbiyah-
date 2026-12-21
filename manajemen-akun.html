@@ -155,44 +155,54 @@
 
   <script src="./js/config.js"></script>
   <script src="./js/supabase-client.js"></script>
-  <script src="./js/auth.js"></script>
-  <script>
+  
+<script>
 (() => {
+  "use strict";
+
+  // -----------------------------------------------------
+  // 1. AUDIT ERROR DAN WARNING
+  // -----------------------------------------------------
+
   const KEY = "TARBIYAH_AUTH_AUDIT_LOG";
 
   const save = (type, args) => {
-    const details = Array.from(args).map(item => {
-      if (item instanceof Error) {
-        return {
-          name: item.name,
-          message: item.message,
-          stack: item.stack
-        };
-      }
+    try {
+      const logs = JSON.parse(
+        sessionStorage.getItem(KEY) || "[]"
+      );
 
-      if (item && typeof item === "object") {
-        try {
-          return JSON.stringify(item);
-        } catch (_) {
-          return String(item);
+      const details = Array.from(args).map(item => {
+        if (item instanceof Error) {
+          return {
+            name: item.name,
+            message: item.message,
+            stack: item.stack
+          };
         }
-      }
 
-      return String(item);
-    });
+        if (typeof item === "object" && item !== null) {
+          try {
+            return JSON.parse(JSON.stringify(item));
+          } catch {
+            return String(item);
+          }
+        }
 
-    const logs = JSON.parse(
-      sessionStorage.getItem(KEY) || "[]"
-    );
+        return String(item);
+      });
 
-    logs.push({
-      time: new Date().toISOString(),
-      page: location.href,
-      type,
-      details
-    });
+      logs.push({
+        page: location.href,
+        time: new Date().toISOString(),
+        type,
+        details
+      });
 
-    sessionStorage.setItem(KEY, JSON.stringify(logs));
+      sessionStorage.setItem(KEY, JSON.stringify(logs));
+    } catch (error) {
+      console.error("Gagal menyimpan audit:", error);
+    }
   };
 
   ["error", "warn"].forEach(type => {
@@ -207,44 +217,10 @@
     };
   });
 
-  console.log("[TARBIYAH AUDIT] Perekam aktif.");
-  console.log("=== AUDIT KONFIGURASI SUPABASE ===");
+  // -----------------------------------------------------
+  // 2. AUDIT KONFIGURASI SUPABASE
+  // -----------------------------------------------------
 
-console.log("TARBIYAH_CONFIG:", {
-  tersedia: !!window.TARBIYAH_CONFIG,
-  properti: Object.keys(window.TARBIYAH_CONFIG || {})
-});
-
-console.log(
-  "BACKEND_READY:",
-  window.TARBIYAH_BACKEND_READY
-);
-
-console.log(
-  "SUPABASE CLIENT:",
-  !!window.tarbiyahSupabase
-);
-
-console.log(
-  "TARBIYAH AUTH:",
-  !!window.TARBIYAH_AUTH
-);
-
-console.log(
-  "AUTH METHODS:",
-  Object.keys(window.TARBIYAH_AUTH || {})
-);
-
-console.log(
-  "CONFIG ERROR:",
-  window.TARBIYAH_CONFIG_ERROR || null
-);
-
-// -----------------------------------------------------
-// AUDIT KONFIGURASI SUPABASE — SIMPAN HASIL
-// -----------------------------------------------------
-
-(() => {
   const audit = {
     page: location.href,
     time: new Date().toISOString(),
@@ -255,9 +231,7 @@ console.log(
     },
 
     backendReady: window.TARBIYAH_BACKEND_READY,
-
     supabaseClient: !!window.tarbiyahSupabase,
-
     tarbiyahAuth: !!window.TARBIYAH_AUTH,
 
     authMethods: Object.keys(window.TARBIYAH_AUTH || {}),
@@ -270,10 +244,13 @@ console.log(
     JSON.stringify(audit)
   );
 
+  console.log("[TARBIYAH AUDIT] Perekam aktif.");
   console.log("AUDIT KONFIGURASI TERSIMPAN:", audit);
-})();
 
+})();
 </script>
+
+  <script src="./js/auth.js"></script>
   <script src="./js/auth-guard.js"></script>
   <script src="./js/tarbiyah-theme.js"></script>
   <script src="./js/manajemen-akun.js"></script>
