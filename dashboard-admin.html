@@ -871,12 +871,9 @@
      Blok 2 — HTML Modal Konfirmasi Bersama
      Tidak menggantikan modal #memberDialog.
 ====================================================== -->
-
-<div
-  class="admin-confirm-backdrop"
-  id="adminConfirmModal"
-  hidden
->
+ 
+<!-- TARBIYAH — SHARED ADMIN CONFIRMATION MODAL -->
+<div class="admin-confirm-backdrop" id="adminConfirmModal" hidden>
   <section
     class="admin-confirm-dialog"
     role="dialog"
@@ -884,102 +881,65 @@
     aria-labelledby="adminConfirmTitle"
     aria-describedby="adminConfirmMessage"
   >
-
-    <!-- TOMBOL TUTUP -->
     <button
       type="button"
       class="admin-confirm-close"
       id="adminConfirmClose"
       aria-label="Tutup dialog"
-    >
-      ×
-    </button>
+    >×</button>
 
-    <!-- IKON TINDAKAN -->
     <div
       class="admin-confirm-icon"
       id="adminConfirmIcon"
       aria-hidden="true"
-    >
-      ?
-    </div>
+    >?</div>
 
-    <!-- LABEL -->
     <span class="admin-confirm-eyebrow" id="adminConfirmEyebrow">
       KONFIRMASI ADMINISTRASI
     </span>
 
-    <!-- JUDUL -->
     <h3 class="admin-confirm-title" id="adminConfirmTitle">
       Konfirmasi Tindakan
     </h3>
 
-    <!-- DESKRIPSI -->
     <p class="admin-confirm-message" id="adminConfirmMessage">
-      Periksa kembali tindakan yang akan dilakukan sebelum melanjutkan.
+      Periksa kembali tindakan sebelum melanjutkan.
     </p>
 
-    <!-- INFORMASI TARGET -->
     <div class="admin-confirm-target" id="adminConfirmTarget">
-      <span class="admin-confirm-target-label" id="adminConfirmTargetLabel">
-        Pengguna
-      </span>
+      <span
+        class="admin-confirm-target-label"
+        id="adminConfirmTargetLabel"
+      >Pengguna</span>
 
-      <strong class="admin-confirm-target-name" id="adminConfirmTargetName">
-        —
-      </strong>
+      <strong
+        class="admin-confirm-target-name"
+        id="adminConfirmTargetName"
+      >—</strong>
     </div>
 
-    <!-- CATATAN / PERINGATAN -->
     <div
       class="admin-confirm-notice"
       id="adminConfirmNotice"
       hidden
     ></div>
 
-    <!-- TOMBOL AKSI -->
     <div class="admin-confirm-actions">
-
       <button
         type="button"
         class="admin-confirm-cancel"
         id="adminConfirmCancel"
-      >
-        Batal
-      </button>
+      >Batal</button>
 
       <button
         type="button"
         class="admin-confirm-submit"
         id="adminConfirmSubmit"
-      >
-        Ya, Lanjutkan
-      </button>
-
+      >Ya, Lanjutkan</button>
     </div>
-
   </section>
 </div>
 
-<!-- AKHIR SHARED ADMIN CONFIRMATION MODAL -->
-
-  <div class="member-dialog-backdrop" id="memberDialog" hidden>
-    <section class="member-dialog" role="dialog" aria-modal="true" aria-labelledby="memberDialogTitle">
-      <button type="button" class="member-dialog-close" id="memberDialogClose" aria-label="Tutup">×</button>
-
-      <span class="section-kicker">TINDAKAN ADMINISTRASI</span>
-      <h3 id="memberDialogTitle">Tinjau Permohonan</h3>
-      <p id="memberDialogDescription">Periksa kembali keputusan sebelum melanjutkan.</p>
-
-      <label for="memberDecisionNote">Catatan administrator (opsional)</label>
-      <textarea id="memberDecisionNote" rows="3" maxlength="1000" placeholder="Tuliskan catatan untuk pengguna..."></textarea>
-
-      <div class="member-dialog-actions">
-        <button type="button" class="member-cancel" id="memberDialogCancel">Batal</button>
-        <button type="button" class="member-confirm" id="memberDialogConfirm">Konfirmasi</button>
-      </div>
-    </section>
-  </div>
 
   <script src="./js/dashboard-admin.js" defer></script>
   <script src="./js/admin-confirmation.js"></script>
