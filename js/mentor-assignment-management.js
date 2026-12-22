@@ -512,6 +512,10 @@
     el.next.disabled = page + 1 >= pages;
   }
 
+  
+  // -----------------------------------------------------
+  // BLOK 6A — TETAPKAN ANGGOTA BINAAN
+  // -----------------------------------------------------
   async function assignMember() {
     if (busy) return;
 
@@ -523,7 +527,59 @@
       return;
     }
 
-    if (!confirm('Tetapkan anggota kepada Mentor ini?')) return;
+    const confirmation = window.TARBIYAH_ADMIN_CONFIRM;
+
+    if (
+      !confirmation ||
+      typeof confirmation.show !== 'function'
+    ) {
+      console.error(
+        '[TARBIYAH MENTOR] Modal konfirmasi belum tersedia.'
+      );
+
+      alert(
+        'Modal konfirmasi belum siap. Silakan muat ulang halaman.'
+      );
+
+      return;
+    }
+
+    const mentorName =
+      el.mentor.options[el.mentor.selectedIndex]?.textContent?.trim()
+      || 'Mentor terpilih';
+
+    const memberName =
+      el.member.options[el.member.selectedIndex]?.textContent?.trim()
+      || 'Anggota terpilih';
+
+    let confirmed = false;
+
+    try {
+      confirmed = await confirmation.show({
+        eyebrow: 'PENGELOLAAN PEMBINAAN',
+        title: 'Tetapkan Anggota Binaan',
+        message:
+          'Anda akan menetapkan anggota ini kepada Mentor yang dipilih. ' +
+          'Periksa kembali informasi penugasan sebelum melanjutkan.',
+        targetLabel: 'Anggota Binaan',
+        targetName: memberName,
+        notice: `Mentor tujuan: ${mentorName}.`,
+        icon: '+',
+        variant: 'normal',
+        confirmText: 'Ya, Tetapkan Anggota',
+        cancelText: 'Batal'
+      });
+    } catch (error) {
+      console.error(
+        '[TARBIYAH MENTOR] Confirmation:',
+        error
+      );
+
+      alert('Dialog konfirmasi gagal dibuka.');
+      return;
+    }
+
+    if (!confirmed) return;
 
     setBusy(true);
 
@@ -556,75 +612,153 @@
     }
   }
 
-  async function changeAssignment(id, action) {
-    if (busy) return;
 
-    const isDeactivate = action === 'deactivate';
+  
+async function changeAssignment(id, action) {
+  if (busy) return;
 
-    const confirmation = isDeactivate
-      ? 'Nonaktifkan penugasan ini? Riwayat tetap disimpan.'
-      : 'Buat penugasan baru berdasarkan riwayat ini?';
+  const isDeactivate = action === 'deactivate';
 
-    if (!confirm(confirmation)) return;
+  // -----------------------------------------------------
+  // KONFIRMASI TINDAKAN ADMIN
+  // -----------------------------------------------------
 
-    setBusy(true);
+  const confirmation = window.TARBIYAH_ADMIN_CONFIRM;
 
-    try {
-      await authorize();
+  if (!confirmation || typeof confirmation.show !== 'function') {
+    alert(
+      'Modal konfirmasi TARBIYAH belum tersedia. ' +
+      'Tindakan dibatalkan untuk menjaga keamanan data.'
+    );
+    return;
+  }
 
-      if (isDeactivate) {
-        const { data, error } = await sb
-          .from('mentor_assignments')
-          .update({
-            is_active: false,
-            updated_at: new Date().toISOString()
-          })
-          .eq('id', id)
-          .eq('is_active', true)
-          .select('id');
+  let confirmed = false;
 
-        if (error) throw error;
-        if (!data?.length) {
-          throw new Error('Penugasan tidak ditemukan atau sudah berubah.');
-        }
-      } else {
-        const { data: oldRow, error: readError } = await sb
-          .from('mentor_assignments')
-          .select('mentor_user_id, member_id, notes')
-          .eq('id', id)
-          .eq('is_active', false)
-          .maybeSingle();
+  try {
+    confirmed = await confirmation.show({
+      eyebrow: 'PENGELOLAAN PEMBINAAN',
 
-        if (readError) throw readError;
-        if (!oldRow) throw new Error('Riwayat penugasan tidak ditemukan.');
+      title: isDeactivate
+        ? 'Nonaktifkan Penugasan'
+        : 'Buat Penugasan Baru',
 
-        const { error } = await sb
-          .from('mentor_assignments')
-          .insert({
-            mentor_user_id: oldRow.mentor_user_id,
-            member_id: oldRow.member_id,
-            notes: oldRow.notes
-          });
+      message: isDeactivate
+        ? 'Anda akan menonaktifkan penugasan anggota binaan ini. Riwayat penugasan tetap tersimpan dan tidak dihapus.'
+        : 'Anda akan membuat penugasan baru berdasarkan riwayat penugasan yang dipilih. Data riwayat sebelumnya tetap dipertahankan.',
 
-        if (error) throw error;
+      targetLabel: 'Data Penugasan',
+
+      targetName: 'Riwayat penugasan terpilih',
+
+      notice: isDeactivate
+        ? 'Pastikan penugasan yang dipilih sudah benar sebelum dinonaktifkan.'
+        : 'Tindakan ini membuat catatan penugasan baru, bukan mengaktifkan kembali catatan lama.',
+
+      icon: isDeactivate ? '!' : '+',
+
+      variant: isDeactivate ? 'danger' : 'warning',
+
+      confirmText: isDeactivate
+        ? 'Ya, Nonaktifkan'
+        : 'Ya, Buat Penugasan',
+
+      cancelText: 'Batal'
+    });
+  } catch (error) {
+    console.error(
+      '[TARBIYAH MENTOR] Confirmation:',
+      error
+    );
+
+    alert('Modal konfirmasi gagal dijalankan. Tindakan dibatalkan.');
+    return;
+  }
+
+  if (!confirmed) return;
+
+  // -----------------------------------------------------
+  // PROSES PENUGASAN — LOGIKA ASLI DIPERTAHANKAN
+  // -----------------------------------------------------
+
+  setBusy(true);
+
+  try {
+    await authorize();
+
+    if (isDeactivate) {
+      const { data, error } = await sb
+        .from('mentor_assignments')
+        .update({
+          is_active: false,
+          updated_at: new Date().toISOString()
+        })
+        .eq('id', id)
+        .eq('is_active', true)
+        .select('id');
+
+      if (error) throw error;
+
+      if (!data?.length) {
+        throw new Error(
+          'Penugasan tidak ditemukan atau sudah berubah.'
+        );
       }
 
-      page = 0;
+    } else {
+      const { data: oldRow, error: readError } = await sb
+        .from('mentor_assignments')
+        .select('mentor_user_id, member_id, notes')
+        .eq('id', id)
+        .eq('is_active', false)
+        .maybeSingle();
 
-      setBusy(false);
-      await loadPage();
-      await renderMemberOptions();
-       
-      alert(isDeactivate
-        ? 'Penugasan berhasil dinonaktifkan.'
-        : 'Penugasan baru berhasil dibuat.');
-    } catch (error) {
-      console.error('[TARBIYAH MENTOR] Action:', error);
-      alert(error.message || 'Tindakan gagal dilakukan.');
-    } finally {
-      setBusy(false);
+      if (readError) throw readError;
+
+      if (!oldRow) {
+        throw new Error(
+          'Riwayat penugasan tidak ditemukan.'
+        );
+      }
+
+      const { error } = await sb
+        .from('mentor_assignments')
+        .insert({
+          mentor_user_id: oldRow.mentor_user_id,
+          member_id: oldRow.member_id,
+          notes: oldRow.notes
+        });
+
+      if (error) throw error;
     }
+
+    page = 0;
+
+    setBusy(false);
+
+    await loadPage();
+    await renderMemberOptions();
+
+    alert(
+      isDeactivate
+        ? 'Penugasan berhasil dinonaktifkan.'
+        : 'Penugasan baru berhasil dibuat.'
+    );
+
+  } catch (error) {
+    console.error(
+      '[TARBIYAH MENTOR] Action:',
+      error
+    );
+
+    alert(
+      error.message || 'Tindakan gagal dilakukan.'
+    );
+
+  } finally {
+    setBusy(false);
   }
+}
 
   function bindEvents() {
     el.mentor.addEventListener('change', renderMemberOptions);
