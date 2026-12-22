@@ -580,149 +580,118 @@
      10. ROLE ACTION — SHARED CONFIRMATION MODAL
   ========================================================== */
 
-async function handleListClick(event) {
-  const button = event.target.closest(
-    "button[data-action]"
-  );
-
-  if (!button) return;
-
-  if (!state.isSuperAdmin) return;
-
-  const action = button.dataset.action;
-  const userId = button.dataset.userId;
-
-  if (!["assign", "revoke"].includes(action)) return;
-
-  const card = button.closest(".tarbiyah-role-user");
-
-  let roleName = button.dataset.roleName;
-
   // -----------------------------------------------------
-  // 1. AMBIL ROLE YANG DIPILIH
+  // BLOK 7A — KONFIRMASI TAMBAH / CABUT ROLE
   // -----------------------------------------------------
 
-  if (action === "assign") {
-    roleName = card?.querySelector(
-      '[data-action="select-role"]'
-    )?.value;
-  }
-
-  if (!roleName) {
-    alert("Silakan pilih Role terlebih dahulu.");
-    return;
-  }
-
-  // -----------------------------------------------------
-  // 2. IDENTITAS PENGGUNA DAN ROLE
-  // -----------------------------------------------------
-
-  const userName =
-    card?.querySelector(
-      ".tarbiyah-role-user-info strong"
-    )?.textContent?.trim() || "Pengguna terpilih";
-
-  const roleLabel =
-    ROLE_LABELS[roleName] || roleName;
-
-  const isAssign = action === "assign";
-
-  // -----------------------------------------------------
-  // 3. MODAL KONFIRMASI TARBIYAH
-  // -----------------------------------------------------
-
-  const confirmation = window.TARBIYAH_ADMIN_CONFIRM;
-
-  if (!confirmation || typeof confirmation.show !== "function") {
-    alert(
-      "Modal konfirmasi TARBIYAH belum tersedia. " +
-      "Tindakan dibatalkan untuk menjaga keamanan data."
+  async function handleListClick(event) {
+    const button = event.target.closest(
+      "button[data-action]"
     );
-    return;
-  }
 
-  let confirmed = false;
+    if (!button) return;
 
-  try {
-    confirmed = await confirmation.show({
-      eyebrow: "PENGELOLAAN HAK AKSES",
+    if (!state.isSuperAdmin) return;
 
-      title: isAssign
-        ? "Tambahkan Role"
-        : `Cabut Role ${roleLabel}`,
+    const action = button.dataset.action;
+    const userId = button.dataset.userId;
 
+    if (!["assign", "revoke"].includes(action)) return;
+
+    const card = button.closest(".tarbiyah-role-user");
+
+    if (!card || !userId) {
+      alert("Data pengguna tidak ditemukan.");
+      return;
+    }
+
+    let roleName = button.dataset.roleName;
+
+    if (action === "assign") {
+      const roleSelect = card.querySelector(
+        'select[data-action="select-role"]'
+      );
+
+      roleName = roleSelect?.value || "";
+    }
+
+    if (!roleName) {
+      alert("Silakan pilih Role terlebih dahulu.");
+      return;
+    }
+
+    const confirmModal = window.TARBIYAH_ADMIN_CONFIRM;
+
+    if (
+      !confirmModal ||
+      typeof confirmModal.show !== "function"
+    ) {
+      alert(
+        "Modal konfirmasi belum tersedia. " +
+        "Periksa admin-confirmation.js."
+      );
+      return;
+    }
+
+    const userName =
+      card.querySelector(
+        ".tarbiyah-role-user-info strong"
+      )?.textContent?.trim() || "Pengguna terpilih";
+
+    const roleLabel =
+      ROLE_LABELS[roleName] || roleName;
+
+    const isAssign = action === "assign";
+
+    const confirmed = await confirmModal.show({
+      eyebrow: "MANAJEMEN HAK AKSES",
+      title: isAssign ? "Tambah Role" : "Cabut Role",
       message: isAssign
-        ? `Anda akan menambahkan Role ${roleLabel} kepada pengguna ini. Pastikan Role yang dipilih sudah benar.`
-        : `Anda akan mencabut Role ${roleLabel} dari pengguna ini. Pastikan kembali tindakan yang akan dilakukan.`,
-
+        ? "Anda akan menambahkan Role ini kepada pengguna yang dipilih. Pastikan Role dan identitas pengguna sudah benar."
+        : "Anda akan mencabut Role dari pengguna yang dipilih. Pastikan tindakan ini memang diperlukan.",
       targetLabel: "Nama Pengguna",
-
       targetName: userName,
-
-      notice: isAssign
-        ? `Role yang akan ditambahkan: ${roleLabel}.`
-        : `Role yang akan dicabut: ${roleLabel}.`,
-
-      icon: isAssign ? "+" : "!",
-
+      notice: "Role yang diproses: " + roleLabel,
+      icon: isAssign ? "+" : "−",
       variant: isAssign ? "normal" : "danger",
-
       confirmText: isAssign
-        ? "Ya, Tambahkan Role"
+        ? "Ya, Tambah Role"
         : "Ya, Cabut Role",
-
       cancelText: "Batal"
     });
 
-  } catch (error) {
-    errorLog(
-      "Modal konfirmasi Role gagal:",
-      error
-    );
+    if (!confirmed) return;
 
-    alert(
-      "Konfirmasi gagal dijalankan. " +
-      "Tindakan dibatalkan."
-    );
+    button.disabled = true;
 
-    return;
+    try {
+      // RPC dan pemeriksaan otorisasi tetap menggunakan
+      // executeRoleAction() yang sudah ada.
+      await executeRoleAction(
+        action,
+        userId,
+        roleName
+      );
+
+      alert(
+        isAssign
+          ? "Role berhasil ditambahkan."
+          : "Role berhasil dicabut."
+      );
+
+    } catch (error) {
+      errorLog("Operasi Role gagal:", error);
+
+      alert(
+        "Gagal memproses Role:\n" +
+        (error.message || "Kesalahan tidak diketahui.")
+      );
+
+      if (button.isConnected) {
+        button.disabled = false;
+      }
+    }
   }
-
-  if (!confirmed) return;
-
-  // -----------------------------------------------------
-  // 4. EKSEKUSI RPC ASLI — TIDAK DIUBAH
-  // -----------------------------------------------------
-
-  button.disabled = true;
-
-  try {
-    await executeRoleAction(
-      action,
-      userId,
-      roleName
-    );
-
-    alert(
-      isAssign
-        ? `Role ${roleLabel} berhasil ditambahkan.`
-        : `Role ${roleLabel} berhasil dicabut.`
-    );
-
-  } catch (error) {
-    errorLog(
-      "Operasi Role gagal:",
-      error
-    );
-
-    alert(
-      "Gagal memproses Role:\n" +
-      (error.message || "Kesalahan tidak diketahui.")
-    );
-
-    button.disabled = false;
-  }
-}
 
 
   function bindEvents() {
