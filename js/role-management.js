@@ -576,6 +576,11 @@
     await refresh();
   }
 
+  
+  /* ==========================================================
+     10. ROLE ACTION — SHARED CONFIRMATION MODAL
+  ========================================================== */
+
   async function handleListClick(event) {
     const button = event.target.closest(
       "button[data-action]"
@@ -605,28 +610,148 @@
       return;
     }
 
-    const actionLabel = action === "assign"
-      ? "menambahkan"
-      : "mencabut";
+    const roleLabel =
+      ROLE_LABELS[roleName] || roleName;
 
-    const confirmed = window.confirm(
-      `Apakah kamu yakin ingin ${actionLabel} Role ` +
-      `"${ROLE_LABELS[roleName] || roleName}"?`
-    );
+    const targetName =
+      card?.querySelector(
+        ".tarbiyah-role-user-info strong"
+      )?.textContent?.trim() || "Pengguna TARBIYAH";
+
+    const isAssign = action === "assign";
+
+    let confirmOptions;
+
+    if (isAssign) {
+      confirmOptions = {
+        eyebrow: "PENGELOLAAN HAK AKSES",
+        title: "Tambahkan Role",
+        message:
+          "Anda akan memberikan Role baru kepada pengguna ini. " +
+          "Pastikan Role yang dipilih sudah benar.",
+        targetLabel: "Pengguna",
+        targetName: targetName,
+        notice:
+          "Role yang ditambahkan akan mengikuti kewenangan " +
+          "dan aturan akses yang berlaku di TARBIYAH.",
+        icon: "+",
+        variant: "normal",
+        confirmText: "Ya, Tambahkan Role",
+        cancelText: "Batal"
+      };
+
+    } else {
+      const revokeTitles = {
+        admin: "Cabut Akses Admin",
+        mentor: "Cabut Hak Mentor",
+        member: "Cabut Role Anggota"
+      };
+
+      const revokeMessages = {
+        admin:
+          "Anda akan mencabut Role Admin dari pengguna ini.",
+        mentor:
+          "Anda akan mencabut Role Mentor dari pengguna ini.",
+        member:
+          "Anda akan mencabut Role Anggota dari pengguna ini."
+      };
+
+      confirmOptions = {
+        eyebrow: "PENCABUTAN HAK AKSES",
+        title:
+          revokeTitles[roleName] || "Cabut Role",
+        message:
+          revokeMessages[roleName] ||
+          `Anda akan mencabut Role ${roleLabel} dari pengguna ini.`,
+        targetLabel: "Pengguna",
+        targetName: targetName,
+        notice:
+          "Pastikan tindakan ini benar. Perubahan hanya akan " +
+          "diproses setelah dikonfirmasi dan disetujui oleh server.",
+        icon: "!",
+        variant: "danger",
+        confirmText:
+          roleName === "admin"
+            ? "Ya, Cabut Admin"
+            : roleName === "mentor"
+              ? "Ya, Cabut Mentor"
+              : roleName === "member"
+                ? "Ya, Cabut Anggota"
+                : "Ya, Cabut Role",
+        cancelText: "Batal"
+      };
+    }
+
+    const confirmation =
+      window.TARBIYAH_ADMIN_CONFIRM;
+
+    if (
+      !confirmation ||
+      typeof confirmation.show !== "function"
+    ) {
+      errorLog(
+        "Modal konfirmasi belum tersedia. " +
+        "Periksa pemuatan admin-confirmation.js."
+      );
+
+      alert(
+        "Modal konfirmasi belum siap. " +
+        "Silakan muat ulang halaman."
+      );
+
+      return;
+    }
+
+    let confirmed = false;
+
+    try {
+      confirmed = await confirmation.show(
+        confirmOptions
+      );
+
+    } catch (error) {
+      errorLog(
+        "Modal konfirmasi gagal dibuka:",
+        error
+      );
+
+      alert(
+        "Dialog konfirmasi gagal dibuka. " +
+        "Silakan muat ulang halaman."
+      );
+
+      return;
+    }
 
     if (!confirmed) return;
 
     button.disabled = true;
 
     try {
-      await executeRoleAction(action, userId, roleName);
-      alert("Permintaan perubahan Role berhasil diproses.");
+      await executeRoleAction(
+        action,
+        userId,
+        roleName
+      );
+
+      alert(
+        isAssign
+          ? "Permintaan penambahan Role berhasil diproses."
+          : "Permintaan pencabutan Role berhasil diproses."
+      );
+
     } catch (error) {
-      errorLog("Operasi Role gagal:", error);
+      errorLog(
+        "Operasi Role gagal:",
+        error
+      );
+
       alert(
         "Gagal memproses Role:\n" +
-        (error.message || "Kesalahan tidak diketahui.")
+        (error.message ||
+          "Kesalahan tidak diketahui.")
       );
+
       button.disabled = false;
     }
   }
