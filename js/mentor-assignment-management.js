@@ -512,108 +512,105 @@
     el.next.disabled = page + 1 >= pages;
   }
 
-  
-  // -----------------------------------------------------
-  // BLOK 6A — TETAPKAN ANGGOTA BINAAN
-  // -----------------------------------------------------
-  async function assignMember() {
-    if (busy) return;
+// -----------------------------------------------------
+// BLOK 7B — TETAPKAN ANGGOTA BINAAN
+// Integrasi Modal Konfirmasi TARBIYAH
+// -----------------------------------------------------
 
-    const mentorId = el.mentor.value;
-    const memberId = el.member.value;
+async function assignMember() {
+  const confirmation = window.TARBIYAH_ADMIN_CONFIRM;
 
-    if (!mentorId || !memberId) {
-      alert('Pilih Mentor dan Anggota Binaan terlebih dahulu.');
-      return;
-    }
-
-    const confirmation = window.TARBIYAH_ADMIN_CONFIRM;
-
-    if (
-      !confirmation ||
-      typeof confirmation.show !== 'function'
-    ) {
-      console.error(
-        '[TARBIYAH MENTOR] Modal konfirmasi belum tersedia.'
-      );
-
-      alert(
-        'Modal konfirmasi belum siap. Silakan muat ulang halaman.'
-      );
-
-      return;
-    }
-
-    const mentorName =
-      el.mentor.options[el.mentor.selectedIndex]?.textContent?.trim()
-      || 'Mentor terpilih';
-
-    const memberName =
-      el.member.options[el.member.selectedIndex]?.textContent?.trim()
-      || 'Anggota terpilih';
-
-    let confirmed = false;
-
-    try {
-      confirmed = await confirmation.show({
-        eyebrow: 'PENGELOLAAN PEMBINAAN',
-        title: 'Tetapkan Anggota Binaan',
-        message:
-          'Anda akan menetapkan anggota ini kepada Mentor yang dipilih. ' +
-          'Periksa kembali informasi penugasan sebelum melanjutkan.',
-        targetLabel: 'Anggota Binaan',
-        targetName: memberName,
-        notice: `Mentor tujuan: ${mentorName}.`,
-        icon: '+',
-        variant: 'normal',
-        confirmText: 'Ya, Tetapkan Anggota',
-        cancelText: 'Batal'
-      });
-    } catch (error) {
-      console.error(
-        '[TARBIYAH MENTOR] Confirmation:',
-        error
-      );
-
-      alert('Dialog konfirmasi gagal dibuka.');
-      return;
-    }
-
-    if (!confirmed) return;
-
-    setBusy(true);
-
-    try {
-      await authorize();
-
-      const { error } = await sb
-        .from('mentor_assignments')
-        .insert({
-          mentor_user_id: mentorId,
-          member_id: memberId,
-          notes: el.notes.value.trim() || null
-        });
-
-      if (error) throw error;
-
-      el.notes.value = '';
-      page = 0;
-
-      setBusy(false);
-      await renderMemberOptions();
-      await loadPage();
-
-      alert('Penugasan berhasil disimpan.');
-    } catch (error) {
-      console.error('[TARBIYAH MENTOR] Assign:', error);
-      alert(error.message || 'Gagal menyimpan penugasan.');
-    } finally {
-      setBusy(false);
-    }
+  // Modal wajib tersedia sebelum tindakan dijalankan.
+  if (
+    !confirmation ||
+    typeof confirmation.show !== "function"
+  ) {
+    alert(
+      "Komponen konfirmasi belum tersedia. " +
+      "Pastikan admin-confirmation.js sudah dimuat."
+    );
+    return;
   }
 
+  const mentorId = el.mentor.value;
+  const memberId = el.member.value;
+  const notes = el.notes.value.trim();
 
-  
+  if (!mentorId || !memberId) {
+    alert("Silakan pilih Mentor dan Anggota terlebih dahulu.");
+    return;
+  }
+
+  const mentorName =
+    el.mentor.options[el.mentor.selectedIndex]
+      ?.textContent?.trim() || "Mentor terpilih";
+
+  const memberName =
+    el.member.options[el.member.selectedIndex]
+      ?.textContent?.trim() || "Anggota terpilih";
+
+  // Konfirmasi dilakukan sebelum proses database.
+  const confirmed = await confirmation.show({
+    eyebrow: "PENGELOLAAN PEMBINAAN",
+    title: "Tetapkan Anggota Binaan",
+    message:
+      "Apakah Anda yakin ingin menetapkan anggota ini " +
+      "kepada Mentor yang dipilih?",
+    targetLabel: "Anggota Binaan",
+    targetName: memberName,
+    notice: "Mentor tujuan: " + mentorName,
+    icon: "+",
+    variant: "normal",
+    confirmText: "Ya, Tetapkan Anggota",
+    cancelText: "Batal"
+  });
+
+  if (!confirmed) return;
+
+  setBusy(true);
+
+  try {
+    // Pertahankan pemeriksaan kewenangan yang sudah ada.
+    await authorize();
+
+    const { error } = await window.tarbiyahSupabase
+      .from("mentor_assignments")
+      .insert({
+        mentor_user_id: mentorId,
+        member_id: memberId,
+        notes: notes || null
+      });
+
+    if (error) throw error;
+
+    // Bersihkan catatan setelah penyimpanan berhasil.
+    el.notes.value = "";
+
+    // Muat ulang daftar dan pilihan anggota.
+    page = 0;
+
+    await renderMemberOptions();
+    await loadPage();
+
+    alert("Anggota binaan berhasil ditetapkan.");
+
+  } catch (error) {
+    console.error(
+      "[TARBIYAH] Gagal menetapkan anggota binaan:",
+      error
+    );
+
+    alert(
+      "Gagal menetapkan anggota binaan: " +
+      (error?.message || "Terjadi kesalahan.")
+    );
+
+  } finally {
+    setBusy(false);
+  }
+}
+
+   
 async function changeAssignment(id, action) {
   if (busy) return;
 
