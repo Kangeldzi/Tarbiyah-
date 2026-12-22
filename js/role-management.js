@@ -1,4 +1,3 @@
-
 /* ============================================================
    TARBIYAH — ROLE MANAGEMENT
    Version : 2.0.0
@@ -581,180 +580,150 @@
      10. ROLE ACTION — SHARED CONFIRMATION MODAL
   ========================================================== */
 
-  async function handleListClick(event) {
-    const button = event.target.closest(
-      "button[data-action]"
+async function handleListClick(event) {
+  const button = event.target.closest(
+    "button[data-action]"
+  );
+
+  if (!button) return;
+
+  if (!state.isSuperAdmin) return;
+
+  const action = button.dataset.action;
+  const userId = button.dataset.userId;
+
+  if (!["assign", "revoke"].includes(action)) return;
+
+  const card = button.closest(".tarbiyah-role-user");
+
+  let roleName = button.dataset.roleName;
+
+  // -----------------------------------------------------
+  // 1. AMBIL ROLE YANG DIPILIH
+  // -----------------------------------------------------
+
+  if (action === "assign") {
+    roleName = card?.querySelector(
+      '[data-action="select-role"]'
+    )?.value;
+  }
+
+  if (!roleName) {
+    alert("Silakan pilih Role terlebih dahulu.");
+    return;
+  }
+
+  // -----------------------------------------------------
+  // 2. IDENTITAS PENGGUNA DAN ROLE
+  // -----------------------------------------------------
+
+  const userName =
+    card?.querySelector(
+      ".tarbiyah-role-user-info strong"
+    )?.textContent?.trim() || "Pengguna terpilih";
+
+  const roleLabel =
+    ROLE_LABELS[roleName] || roleName;
+
+  const isAssign = action === "assign";
+
+  // -----------------------------------------------------
+  // 3. MODAL KONFIRMASI TARBIYAH
+  // -----------------------------------------------------
+
+  const confirmation = window.TARBIYAH_ADMIN_CONFIRM;
+
+  if (!confirmation || typeof confirmation.show !== "function") {
+    alert(
+      "Modal konfirmasi TARBIYAH belum tersedia. " +
+      "Tindakan dibatalkan untuk menjaga keamanan data."
+    );
+    return;
+  }
+
+  let confirmed = false;
+
+  try {
+    confirmed = await confirmation.show({
+      eyebrow: "PENGELOLAAN HAK AKSES",
+
+      title: isAssign
+        ? "Tambahkan Role"
+        : `Cabut Role ${roleLabel}`,
+
+      message: isAssign
+        ? `Anda akan menambahkan Role ${roleLabel} kepada pengguna ini. Pastikan Role yang dipilih sudah benar.`
+        : `Anda akan mencabut Role ${roleLabel} dari pengguna ini. Pastikan kembali tindakan yang akan dilakukan.`,
+
+      targetLabel: "Nama Pengguna",
+
+      targetName: userName,
+
+      notice: isAssign
+        ? `Role yang akan ditambahkan: ${roleLabel}.`
+        : `Role yang akan dicabut: ${roleLabel}.`,
+
+      icon: isAssign ? "+" : "!",
+
+      variant: isAssign ? "normal" : "danger",
+
+      confirmText: isAssign
+        ? "Ya, Tambahkan Role"
+        : "Ya, Cabut Role",
+
+      cancelText: "Batal"
+    });
+
+  } catch (error) {
+    errorLog(
+      "Modal konfirmasi Role gagal:",
+      error
     );
 
-    if (!button) return;
+    alert(
+      "Konfirmasi gagal dijalankan. " +
+      "Tindakan dibatalkan."
+    );
 
-    if (!state.isSuperAdmin) return;
-
-    const action = button.dataset.action;
-    const userId = button.dataset.userId;
-
-    if (!["assign", "revoke"].includes(action)) return;
-
-    const card = button.closest(".tarbiyah-role-user");
-
-    let roleName = button.dataset.roleName;
-
-    if (action === "assign") {
-      roleName = card?.querySelector(
-        '[data-action="select-role"]'
-      )?.value;
-    }
-
-    if (!roleName) {
-      alert("Silakan pilih Role terlebih dahulu.");
-      return;
-    }
-
-    const roleLabel =
-      ROLE_LABELS[roleName] || roleName;
-
-    const targetName =
-      card?.querySelector(
-        ".tarbiyah-role-user-info strong"
-      )?.textContent?.trim() || "Pengguna TARBIYAH";
-
-    const isAssign = action === "assign";
-
-    let confirmOptions;
-
-    if (isAssign) {
-      confirmOptions = {
-        eyebrow: "PENGELOLAAN HAK AKSES",
-        title: "Tambahkan Role",
-        message:
-          "Anda akan memberikan Role baru kepada pengguna ini. " +
-          "Pastikan Role yang dipilih sudah benar.",
-        targetLabel: "Pengguna",
-        targetName: targetName,
-        notice:
-          "Role yang ditambahkan akan mengikuti kewenangan " +
-          "dan aturan akses yang berlaku di TARBIYAH.",
-        icon: "+",
-        variant: "normal",
-        confirmText: "Ya, Tambahkan Role",
-        cancelText: "Batal"
-      };
-
-    } else {
-      const revokeTitles = {
-        admin: "Cabut Akses Admin",
-        mentor: "Cabut Hak Mentor",
-        member: "Cabut Role Anggota"
-      };
-
-      const revokeMessages = {
-        admin:
-          "Anda akan mencabut Role Admin dari pengguna ini.",
-        mentor:
-          "Anda akan mencabut Role Mentor dari pengguna ini.",
-        member:
-          "Anda akan mencabut Role Anggota dari pengguna ini."
-      };
-
-      confirmOptions = {
-        eyebrow: "PENCABUTAN HAK AKSES",
-        title:
-          revokeTitles[roleName] || "Cabut Role",
-        message:
-          revokeMessages[roleName] ||
-          `Anda akan mencabut Role ${roleLabel} dari pengguna ini.`,
-        targetLabel: "Pengguna",
-        targetName: targetName,
-        notice:
-          "Pastikan tindakan ini benar. Perubahan hanya akan " +
-          "diproses setelah dikonfirmasi dan disetujui oleh server.",
-        icon: "!",
-        variant: "danger",
-        confirmText:
-          roleName === "admin"
-            ? "Ya, Cabut Admin"
-            : roleName === "mentor"
-              ? "Ya, Cabut Mentor"
-              : roleName === "member"
-                ? "Ya, Cabut Anggota"
-                : "Ya, Cabut Role",
-        cancelText: "Batal"
-      };
-    }
-
-    const confirmation =
-      window.TARBIYAH_ADMIN_CONFIRM;
-
-    if (
-      !confirmation ||
-      typeof confirmation.show !== "function"
-    ) {
-      errorLog(
-        "Modal konfirmasi belum tersedia. " +
-        "Periksa pemuatan admin-confirmation.js."
-      );
-
-      alert(
-        "Modal konfirmasi belum siap. " +
-        "Silakan muat ulang halaman."
-      );
-
-      return;
-    }
-
-    let confirmed = false;
-
-    try {
-      confirmed = await confirmation.show(
-        confirmOptions
-      );
-
-    } catch (error) {
-      errorLog(
-        "Modal konfirmasi gagal dibuka:",
-        error
-      );
-
-      alert(
-        "Dialog konfirmasi gagal dibuka. " +
-        "Silakan muat ulang halaman."
-      );
-
-      return;
-    }
-
-    if (!confirmed) return;
-
-    button.disabled = true;
-
-    try {
-      await executeRoleAction(
-        action,
-        userId,
-        roleName
-      );
-
-      alert(
-        isAssign
-          ? "Permintaan penambahan Role berhasil diproses."
-          : "Permintaan pencabutan Role berhasil diproses."
-      );
-
-    } catch (error) {
-      errorLog(
-        "Operasi Role gagal:",
-        error
-      );
-
-      alert(
-        "Gagal memproses Role:\n" +
-        (error.message ||
-          "Kesalahan tidak diketahui.")
-      );
-
-      button.disabled = false;
-    }
+    return;
   }
+
+  if (!confirmed) return;
+
+  // -----------------------------------------------------
+  // 4. EKSEKUSI RPC ASLI — TIDAK DIUBAH
+  // -----------------------------------------------------
+
+  button.disabled = true;
+
+  try {
+    await executeRoleAction(
+      action,
+      userId,
+      roleName
+    );
+
+    alert(
+      isAssign
+        ? `Role ${roleLabel} berhasil ditambahkan.`
+        : `Role ${roleLabel} berhasil dicabut.`
+    );
+
+  } catch (error) {
+    errorLog(
+      "Operasi Role gagal:",
+      error
+    );
+
+    alert(
+      "Gagal memproses Role:\n" +
+      (error.message || "Kesalahan tidak diketahui.")
+    );
+
+    button.disabled = false;
+  }
+}
+
 
   function bindEvents() {
     const { list } = getElements();
