@@ -1432,3 +1432,354 @@ html[data-theme="light"] .member-number-badge {
 }
 
 
+/* =========================================================
+   TARBIYAH — SHARED ADMIN CONFIRMATION MODAL
+   Blok 1 — CSS Modal Konfirmasi Bersama
+   Dark • Light • System • Responsive
+   Tidak mengubah CSS .member-dialog yang sudah ada.
+========================================================= */
+
+/* 1. BACKDROP / LAPISAN LATAR */
+.admin-confirm-backdrop {
+  position: fixed;
+  z-index: 350;
+  inset: 0;
+  padding: 18px;
+  display: grid;
+  place-items: center;
+
+  background: rgba(3, 12, 8, .68);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+
+  opacity: 1;
+  visibility: visible;
+  transition:
+    opacity .22s ease,
+    visibility .22s ease;
+}
+
+.admin-confirm-backdrop[hidden] {
+  display: none !important;
+}
+
+/* 2. PANEL UTAMA MODAL */
+.admin-confirm-dialog {
+  position: relative;
+  width: min(440px, 100%);
+  max-height: min(88vh, 680px);
+  overflow-y: auto;
+
+  padding: 27px 25px 23px;
+
+  color: var(--dash-text, var(--admin-text));
+  background: var(--dash-surface, var(--admin-surface));
+
+  border: 1px solid var(--dash-line, var(--admin-border));
+  border-radius: 20px;
+
+  box-shadow:
+    0 24px 70px rgba(0, 0, 0, .30),
+    0 5px 18px rgba(0, 0, 0, .12);
+
+  animation: adminConfirmEnter .22s ease both;
+}
+
+/* 3. ANIMASI MODAL */
+@keyframes adminConfirmEnter {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(.975);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* 4. TOMBOL TUTUP */
+.admin-confirm-close {
+  position: absolute;
+  top: 13px;
+  right: 14px;
+
+  width: 34px;
+  height: 34px;
+
+  display: grid;
+  place-items: center;
+
+  color: var(--dash-muted, var(--admin-muted));
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 10px;
+
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+
+  transition:
+    color .2s ease,
+    background .2s ease,
+    border-color .2s ease;
+}
+
+.admin-confirm-close:hover {
+  color: var(--dash-text, var(--admin-text));
+  background: var(--dash-bg, var(--admin-bg));
+  border-color: var(--dash-line, var(--admin-border));
+}
+
+/* 5. IKON / ILUSTRASI KONFIRMASI */
+.admin-confirm-icon {
+  width: 54px;
+  height: 54px;
+  margin-bottom: 17px;
+
+  display: grid;
+  place-items: center;
+
+  color: #087a55;
+  background: rgba(16, 185, 129, .13);
+  border: 1px solid rgba(16, 185, 129, .22);
+  border-radius: 16px;
+
+  font-size: 25px;
+  line-height: 1;
+}
+
+/* Variasi ikon tindakan berisiko */
+.admin-confirm-icon.danger {
+  color: #dc5555;
+  background: rgba(220, 85, 85, .12);
+  border-color: rgba(220, 85, 85, .24);
+}
+
+.admin-confirm-icon.warning {
+  color: #c58a27;
+  background: rgba(197, 138, 39, .13);
+  border-color: rgba(197, 138, 39, .24);
+}
+
+/* 6. LABEL KECIL MODAL */
+.admin-confirm-eyebrow {
+  display: block;
+  margin-bottom: 7px;
+
+  color: var(--dash-green, var(--admin-green));
+
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+}
+
+/* 7. JUDUL DAN DESKRIPSI */
+.admin-confirm-title {
+  margin: 0 35px 9px 0;
+
+  color: var(--dash-text, var(--admin-text));
+
+  font-family: Poppins, Inter, sans-serif;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.admin-confirm-message {
+  margin: 0 0 17px;
+
+  color: var(--dash-muted, var(--admin-muted));
+
+  font-size: 11px;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+
+/* 8. INFORMASI PENGGUNA / TARGET TINDAKAN */
+.admin-confirm-target {
+  margin: 15px 0;
+  padding: 13px 14px;
+
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+
+  background: var(--dash-bg, var(--admin-bg));
+  border: 1px solid var(--dash-line, var(--admin-border));
+  border-radius: 12px;
+}
+
+.admin-confirm-target-label {
+  color: var(--dash-muted, var(--admin-muted));
+
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: .5px;
+  text-transform: uppercase;
+}
+
+.admin-confirm-target-name {
+  color: var(--dash-text, var(--admin-text));
+
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+/* 9. CATATAN PERINGATAN */
+.admin-confirm-notice {
+  margin-top: 13px;
+  padding: 11px 12px;
+
+  color: var(--dash-muted, var(--admin-muted));
+  background: rgba(197, 138, 39, .08);
+
+  border: 1px solid rgba(197, 138, 39, .20);
+  border-radius: 10px;
+
+  font-size: 10px;
+  line-height: 1.7;
+}
+
+.admin-confirm-notice.danger {
+  color: #d96b6b;
+  background: rgba(220, 85, 85, .08);
+  border-color: rgba(220, 85, 85, .20);
+}
+
+/* 10. AREA TOMBOL */
+.admin-confirm-actions {
+  margin-top: 22px;
+
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+
+.admin-confirm-actions button {
+  min-height: 40px;
+  padding: 10px 16px;
+
+  border: 1px solid transparent;
+  border-radius: 10px;
+
+  font-family: Inter, sans-serif;
+  font-size: 10px;
+  font-weight: 800;
+
+  cursor: pointer;
+
+  transition:
+    transform .18s ease,
+    background .18s ease,
+    border-color .18s ease,
+    opacity .18s ease;
+}
+
+.admin-confirm-actions button:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+.admin-confirm-actions button:disabled {
+  opacity: .55;
+  cursor: wait;
+  transform: none;
+}
+
+/* 11. TOMBOL BATAL */
+.admin-confirm-cancel {
+  color: var(--dash-text, var(--admin-text));
+  background: var(--dash-bg, var(--admin-bg));
+  border-color: var(--dash-line, var(--admin-border)) !important;
+}
+
+.admin-confirm-cancel:hover:not(:disabled) {
+  background: var(--dash-line, var(--admin-border));
+}
+
+/* 12. TOMBOL KONFIRMASI NORMAL */
+.admin-confirm-submit {
+  color: #ffffff;
+  background: #087a55;
+  border-color: #087a55 !important;
+}
+
+.admin-confirm-submit:hover:not(:disabled) {
+  background: #066343;
+}
+
+/* 13. TOMBOL KONFIRMASI BERBAHAYA */
+.admin-confirm-submit.danger {
+  color: #ffffff;
+  background: #c44747;
+  border-color: #c44747 !important;
+}
+
+.admin-confirm-submit.danger:hover:not(:disabled) {
+  background: #a93636;
+}
+
+/* 14. FOKUS KEYBOARD */
+.admin-confirm-dialog button:focus-visible {
+  outline: 2px solid var(--dash-green, var(--admin-green));
+  outline-offset: 3px;
+}
+
+/* 15. RESPONSIVE — LAYAR HP */
+@media (max-width: 480px) {
+  .admin-confirm-backdrop {
+    padding: 13px;
+  }
+
+  .admin-confirm-dialog {
+    width: 100%;
+    max-height: 90vh;
+    padding: 23px 19px 19px;
+    border-radius: 17px;
+  }
+
+  .admin-confirm-icon {
+    width: 49px;
+    height: 49px;
+    margin-bottom: 14px;
+    border-radius: 14px;
+    font-size: 23px;
+  }
+
+  .admin-confirm-title {
+    font-size: 16px;
+  }
+
+  .admin-confirm-message {
+    font-size: 10px;
+  }
+
+  .admin-confirm-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  .admin-confirm-actions button {
+    width: 100%;
+    min-height: 42px;
+    padding: 10px 8px;
+  }
+}
+
+/* 16. AKSESIBILITAS — KURANGI ANIMASI */
+@media (prefers-reduced-motion: reduce) {
+  .admin-confirm-backdrop,
+  .admin-confirm-dialog,
+  .admin-confirm-close,
+  .admin-confirm-actions button {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
