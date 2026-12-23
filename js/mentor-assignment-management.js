@@ -515,66 +515,154 @@
 // -----------------------------------------------------
 // BLOK 7B — TETAPKAN ANGGOTA BINAAN
 // Integrasi Modal Konfirmasi TARBIYAH
+// Validasi dan notifikasi tanpa browser alert()
 // -----------------------------------------------------
 
 async function assignMember() {
+  if (busy) return;
+
   const confirmation = window.TARBIYAH_ADMIN_CONFIRM;
 
-  // Modal wajib tersedia sebelum tindakan dijalankan.
+  // -----------------------------------------------------
+  // 1. PERIKSA KOMPONEN MODAL
+  // -----------------------------------------------------
+
   if (
     !confirmation ||
-    typeof confirmation.show !== "function"
+    typeof confirmation.show !== 'function'
   ) {
-    alert(
-      "Komponen konfirmasi belum tersedia. " +
-      "Pastikan admin-confirmation.js sudah dimuat."
+    status(
+      'Komponen konfirmasi belum tersedia. Periksa admin-confirmation.js.',
+      'error'
     );
+
+    message('Penetapan anggota binaan dibatalkan.');
+
     return;
   }
+
+  // -----------------------------------------------------
+  // 2. AMBIL DATA FORM
+  // -----------------------------------------------------
 
   const mentorId = el.mentor.value;
   const memberId = el.member.value;
   const notes = el.notes.value.trim();
 
-  if (!mentorId || !memberId) {
-    alert("Silakan pilih Mentor dan Anggota terlebih dahulu.");
+  // -----------------------------------------------------
+  // 3. VALIDASI PILIHAN MENTOR
+  // -----------------------------------------------------
+
+  if (!mentorId) {
+    status(
+      'Silakan pilih Mentor terlebih dahulu.',
+      'warning'
+    );
+
+    message('Penetapan belum dapat diproses.');
+
+    el.mentor.focus();
+
     return;
   }
 
+  // -----------------------------------------------------
+  // 4. VALIDASI PILIHAN ANGGOTA BINAAN
+  // -----------------------------------------------------
+
+  if (!memberId) {
+    status(
+      'Silakan pilih Anggota Binaan terlebih dahulu.',
+      'warning'
+    );
+
+    message('Penetapan belum dapat diproses.');
+
+    el.member.focus();
+
+    return;
+  }
+
+  // -----------------------------------------------------
+  // 5. AMBIL NAMA MENTOR DAN ANGGOTA
+  // -----------------------------------------------------
+
   const mentorName =
     el.mentor.options[el.mentor.selectedIndex]
-      ?.textContent?.trim() || "Mentor terpilih";
+      ?.textContent?.trim() || 'Mentor terpilih';
 
   const memberName =
     el.member.options[el.member.selectedIndex]
-      ?.textContent?.trim() || "Anggota terpilih";
+      ?.textContent?.trim() || 'Anggota terpilih';
 
-  // Konfirmasi dilakukan sebelum proses database.
-  const confirmed = await confirmation.show({
-    eyebrow: "PENGELOLAAN PEMBINAAN",
-    title: "Tetapkan Anggota Binaan",
-    message:
-      "Apakah Anda yakin ingin menetapkan anggota ini " +
-      "kepada Mentor yang dipilih?",
-    targetLabel: "Anggota Binaan",
-    targetName: memberName,
-    notice: "Mentor tujuan: " + mentorName,
-    icon: "+",
-    variant: "normal",
-    confirmText: "Ya, Tetapkan Anggota",
-    cancelText: "Batal"
-  });
+  // -----------------------------------------------------
+  // 6. TAMPILKAN MODAL KONFIRMASI TARBIYAH
+  // -----------------------------------------------------
 
-  if (!confirmed) return;
+  let confirmed = false;
+
+  try {
+    confirmed = await confirmation.show({
+      eyebrow: 'PENGELOLAAN PEMBINAAN',
+
+      title: 'Tetapkan Anggota Binaan',
+
+      message:
+        'Apakah Anda yakin ingin menetapkan anggota ini ' +
+        'kepada Mentor yang dipilih?',
+
+      targetLabel: 'Anggota Binaan',
+
+      targetName: memberName,
+
+      notice: 'Mentor tujuan: ' + mentorName,
+
+      icon: '+',
+
+      variant: 'normal',
+
+      confirmText: 'Ya, Tetapkan Anggota',
+
+      cancelText: 'Batal'
+    });
+
+  } catch (error) {
+    console.error(
+      '[TARBIYAH MENTOR] Modal konfirmasi:',
+      error
+    );
+
+    status(
+      'Modal konfirmasi gagal dijalankan. Tindakan dibatalkan.',
+      'error'
+    );
+
+    message('Tidak ada perubahan data yang dilakukan.');
+
+    return;
+  }
+
+  if (!confirmed) {
+    status('Penetapan anggota dibatalkan.', 'info');
+    return;
+  }
+
+  // -----------------------------------------------------
+  // 7. PROSES PENETAPAN KE SUPABASE
+  // -----------------------------------------------------
 
   setBusy(true);
 
+  status('Sedang menetapkan anggota binaan...', 'info');
+
+  message('Mohon tunggu, data sedang diproses.');
+
   try {
-    // Pertahankan pemeriksaan kewenangan yang sudah ada.
+    // Pemeriksaan kewenangan tetap dipertahankan.
     await authorize();
 
-    const { error } = await window.tarbiyahSupabase
-      .from("mentor_assignments")
+    const { error } = await sb
+      .from('mentor_assignments')
       .insert({
         mentor_user_id: mentorId,
         member_id: memberId,
@@ -583,26 +671,53 @@ async function assignMember() {
 
     if (error) throw error;
 
-    // Bersihkan catatan setelah penyimpanan berhasil.
-    el.notes.value = "";
+    // -----------------------------------------------------
+    // 8. BERSIHKAN FORM SETELAH BERHASIL
+    // -----------------------------------------------------
 
-    // Muat ulang daftar dan pilihan anggota.
+    el.notes.value = '';
+
     page = 0;
 
+    // Lepaskan busy sebelum loadPage().
+    // loadPage() memiliki pemeriksaan busy di awal fungsi.
+    setBusy(false);
+
+    // Perbarui pilihan anggota dan daftar penugasan.
     await renderMemberOptions();
+
     await loadPage();
 
-    alert("Anggota binaan berhasil ditetapkan.");
+    // -----------------------------------------------------
+    // 9. NOTIFIKASI BERHASIL
+    // -----------------------------------------------------
+
+    status(
+      'Anggota binaan berhasil ditetapkan.',
+      'success'
+    );
+
+    message(
+      'Penetapan berhasil: ' +
+      memberName +
+      ' kepada ' +
+      mentorName
+    );
 
   } catch (error) {
     console.error(
-      "[TARBIYAH] Gagal menetapkan anggota binaan:",
+      '[TARBIYAH MENTOR] Gagal menetapkan anggota binaan:',
       error
     );
 
-    alert(
-      "Gagal menetapkan anggota binaan: " +
-      (error?.message || "Terjadi kesalahan.")
+    status(
+      'Gagal menetapkan anggota binaan.',
+      'error'
+    );
+
+    message(
+      error?.message ||
+      'Terjadi kesalahan saat menyimpan penugasan.'
     );
 
   } finally {
@@ -611,10 +726,232 @@ async function assignMember() {
 }
 
    
+// -----------------------------------------------------
+// BLOK 7C — UBAH STATUS PENUGASAN MENTOR
+// Integrasi Modal Konfirmasi TARBIYAH
+// Nonaktifkan dan Tugaskan Kembali
+// -----------------------------------------------------
+
 async function changeAssignment(id, action) {
   if (busy) return;
 
   const isDeactivate = action === 'deactivate';
+
+  // -----------------------------------------------------
+  // 1. PERIKSA KOMPONEN MODAL KONFIRMASI
+  // -----------------------------------------------------
+
+  const confirmation = window.TARBIYAH_ADMIN_CONFIRM;
+
+  if (
+    !confirmation ||
+    typeof confirmation.show !== 'function'
+  ) {
+    status(
+      'Modal konfirmasi TARBIYAH belum tersedia. Tindakan dibatalkan.',
+      'error'
+    );
+
+    message('Tidak ada perubahan data yang dilakukan.');
+
+    return;
+  }
+
+  // -----------------------------------------------------
+  // 2. TAMPILKAN MODAL KONFIRMASI
+  // -----------------------------------------------------
+
+  let confirmed = false;
+
+  try {
+    confirmed = await confirmation.show({
+      eyebrow: 'PENGELOLAAN PEMBINAAN',
+
+      title: isDeactivate
+        ? 'Nonaktifkan Penugasan'
+        : 'Buat Penugasan Baru',
+
+      message: isDeactivate
+        ? 'Anda akan menonaktifkan penugasan anggota binaan ini. Riwayat penugasan tetap tersimpan dan tidak dihapus.'
+        : 'Anda akan membuat penugasan baru berdasarkan riwayat penugasan yang dipilih. Data riwayat sebelumnya tetap dipertahankan.',
+
+      targetLabel: 'Data Penugasan',
+
+      targetName: 'Riwayat penugasan terpilih',
+
+      notice: isDeactivate
+        ? 'Pastikan penugasan yang dipilih sudah benar sebelum dinonaktifkan.'
+        : 'Tindakan ini membuat catatan penugasan baru, bukan mengaktifkan kembali catatan lama.',
+
+      icon: isDeactivate ? '!' : '+',
+
+      variant: isDeactivate ? 'danger' : 'warning',
+
+      confirmText: isDeactivate
+        ? 'Ya, Nonaktifkan'
+        : 'Ya, Buat Penugasan',
+
+      cancelText: 'Batal'
+    });
+
+  } catch (error) {
+    console.error(
+      '[TARBIYAH MENTOR] Modal konfirmasi:',
+      error
+    );
+
+    status(
+      'Modal konfirmasi gagal dijalankan. Tindakan dibatalkan.',
+      'error'
+    );
+
+    message('Tidak ada perubahan data yang dilakukan.');
+
+    return;
+  }
+
+  if (!confirmed) {
+    status('Tindakan dibatalkan.', 'info');
+    return;
+  }
+
+  // -----------------------------------------------------
+  // 3. PROSES PENUGASAN
+  // -----------------------------------------------------
+
+  setBusy(true);
+
+  status(
+    isDeactivate
+      ? 'Sedang menonaktifkan penugasan...'
+      : 'Sedang membuat penugasan baru...',
+    'info'
+  );
+
+  message('Mohon tunggu, data sedang diproses.');
+
+  try {
+    // Pemeriksaan kewenangan tetap dipertahankan.
+    await authorize();
+
+    if (isDeactivate) {
+
+      // -------------------------------------------------
+      // 4A. NONAKTIFKAN PENUGASAN AKTIF
+      // Riwayat tidak dihapus.
+      // -------------------------------------------------
+
+      const { data, error } = await sb
+        .from('mentor_assignments')
+        .update({
+          is_active: false,
+          updated_at: new Date().toISOString()
+        })
+        .eq('id', id)
+        .eq('is_active', true)
+        .select('id');
+
+      if (error) throw error;
+
+      if (!data?.length) {
+        throw new Error(
+          'Penugasan tidak ditemukan atau sudah berubah.'
+        );
+      }
+
+    } else {
+
+      // -------------------------------------------------
+      // 4B. BUAT PENUGASAN BARU DARI RIWAYAT
+      // Catatan lama tetap dipertahankan.
+      // -------------------------------------------------
+
+      const { data: oldRow, error: readError } = await sb
+        .from('mentor_assignments')
+        .select('mentor_user_id, member_id, notes')
+        .eq('id', id)
+        .eq('is_active', false)
+        .maybeSingle();
+
+      if (readError) throw readError;
+
+      if (!oldRow) {
+        throw new Error(
+          'Riwayat penugasan tidak ditemukan.'
+        );
+      }
+
+      const { error } = await sb
+        .from('mentor_assignments')
+        .insert({
+          mentor_user_id: oldRow.mentor_user_id,
+          member_id: oldRow.member_id,
+          notes: oldRow.notes
+        });
+
+      if (error) throw error;
+    }
+
+    // -----------------------------------------------------
+    // 5. MUAT ULANG DATA
+    // -----------------------------------------------------
+
+    page = 0;
+
+    // Lepaskan busy sebelum memanggil loadPage().
+    setBusy(false);
+
+    await loadPage();
+
+    await renderMemberOptions();
+
+    // -----------------------------------------------------
+    // 6. NOTIFIKASI BERHASIL
+    // -----------------------------------------------------
+
+    if (isDeactivate) {
+      status(
+        'Penugasan berhasil dinonaktifkan.',
+        'success'
+      );
+
+      message(
+        'Penugasan dinonaktifkan. Riwayat tetap tersimpan.'
+      );
+
+    } else {
+      status(
+        'Penugasan baru berhasil dibuat.',
+        'success'
+      );
+
+      message(
+        'Penugasan baru berhasil dibuat dari riwayat sebelumnya.'
+      );
+    }
+
+  } catch (error) {
+    console.error(
+      '[TARBIYAH MENTOR] Action:',
+      error
+    );
+
+    status(
+      isDeactivate
+        ? 'Gagal menonaktifkan penugasan.'
+        : 'Gagal membuat penugasan baru.',
+      'error'
+    );
+
+    message(
+      error?.message ||
+      'Terjadi kesalahan saat memproses penugasan.'
+    );
+
+  } finally {
+    setBusy(false);
+  }
+}
 
   // -----------------------------------------------------
   // KONFIRMASI TINDAKAN ADMIN
