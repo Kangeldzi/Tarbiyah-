@@ -596,6 +596,9 @@ async function handleListClick(event) {
 
   if (!["assign", "revoke"].includes(action)) return;
 
+if (button.dataset.processing === "true") return;
+button.dataset.processing = "true";
+   
   // -----------------------------------------------------
   // 1. VALIDASI DATA PENGGUNA
   // -----------------------------------------------------
