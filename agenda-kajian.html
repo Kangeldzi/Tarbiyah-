@@ -16,8 +16,6 @@
   <link rel="stylesheet" href="./css/theme.css">
   <link rel="stylesheet" href="./css/brand-logo.css">
   <link rel="stylesheet" href="./css/module-shell.css">
-  
-  <!-- WAJIB: CSS Navigasi untuk tombol Back -->
   <link rel="stylesheet" href="./css/page-navigation.css">
 
   <style>
@@ -67,7 +65,7 @@
     .header-brand-text h1 { margin: 0; font-size: 1.15rem; font-weight: 800; color: var(--color-primary); line-height: 1.1; }
     .header-brand-text span { display: block; font-size: .75rem; color: var(--text-secondary); margin-top: 2px; }
     .header-right { display: flex; align-items: center; gap: 10px; }
-    
+
     .icon-button {
       display: inline-flex; align-items: center; justify-content: center;
       width: 42px; height: 42px; border: 1px solid var(--border-color);
@@ -134,7 +132,7 @@
        MAIN CONTENT
     ========================================== */
     .agenda-main { width: min(1120px, 100%); margin: 0 auto; padding: 24px 18px 40px; }
-    
+
     .page-header-nav { margin-bottom: 24px; }
 
     .connection-card, .role-information, .agenda-panel {
@@ -151,7 +149,7 @@
     .agenda-form { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; }
     .form-field.full { grid-column: 1 / -1; }
     .form-control { width: 100%; min-height: 44px; padding: 11px; border: 1px solid var(--border-color); border-radius: 11px; background: var(--bg-tertiary); color: var(--text-primary); }
-    
+
     /* Tabs */
     .agenda-tabs { display: flex; gap: 7px; margin-bottom: 15px; }
     .agenda-tab { padding: 9px 13px; border: 1px solid var(--border-color); border-radius: 10px; background: transparent; color: var(--text-secondary); cursor: pointer; }
@@ -160,7 +158,7 @@
     /* Card Agenda */
     .agenda-card { padding: 16px; border: 1px solid var(--border-color); border-radius: 15px; background: var(--bg-tertiary); margin-bottom: 13px; }
     .agenda-card-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 11px; gap: 10px; }
-    
+
     /* PERBAIKAN BORDER DITERBITKAN */
     .agenda-status {
       display: inline-flex; align-items: center; justify-content: center;
@@ -176,14 +174,14 @@
     .agenda-address {
       font-size: 11px;
       color: var(--text-secondary);
-      word-break: break-all; /* Memaksa link panjang turun ke bawah */
+      word-break: break-all;
       margin-top: 5px;
       margin-bottom: 10px;
     }
 
-    .agenda-map-link { 
-      display: inline-flex; align-items: center; gap: 5px; margin-top: 10px; 
-      font-weight: 700; color: var(--color-primary); text-decoration: none; font-size: 12px; 
+    .agenda-map-link {
+      display: inline-flex; align-items: center; gap: 5px; margin-top: 10px;
+      font-weight: 700; color: var(--color-primary); text-decoration: none; font-size: 12px;
     }
 
     /* PERBAIKAN TOMBOL AKSI (Edit, Arsipkan, dll) */
@@ -201,12 +199,206 @@
     .agenda-archive { background: rgba(245, 158, 11, .1); color: #fbbf24; border-color: rgba(245, 158, 11, .3); }
     .agenda-restore { background: rgba(16, 185, 129, .1); color: #34d399; border-color: rgba(16, 185, 129, .3); }
     .agenda-delete { background: rgba(239, 68, 68, .1); color: #f87171; border-color: rgba(239, 68, 68, .3); }
-    
+
     .agenda-action:hover { opacity: 0.8; }
+
+    /* =========================================
+       BARU: MODAL KONFIRMASI ADMIN (adminConfirmModal)
+       Serasi dengan dashboard-admin.css
+    ========================================= */
+    .admin-confirm-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      background: rgba(0, 0, 0, .65);
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+    }
+
+    .admin-confirm-backdrop[hidden] {
+      display: none !important;
+    }
+
+    .admin-confirm-dialog {
+      position: relative;
+      width: 100%;
+      max-width: 440px;
+      padding: 28px 24px 22px;
+      background: var(--bg-secondary);
+      border: 1px solid var(--border-color);
+      border-radius: 20px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, .35);
+      text-align: center;
+      color: var(--text-primary);
+      animation: adminConfirmIn .18s ease-out;
+    }
+
+    @keyframes adminConfirmIn {
+      from { opacity: 0; transform: translateY(8px) scale(.98); }
+      to   { opacity: 1; transform: translateY(0) scale(1); }
+    }
+
+    .admin-confirm-close {
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      width: 34px;
+      height: 34px;
+      display: grid;
+      place-items: center;
+      border: 1px solid var(--border-color);
+      border-radius: 10px;
+      background: transparent;
+      color: var(--text-secondary);
+      font-size: 18px;
+      cursor: pointer;
+      transition: all .2s ease;
+    }
+    .admin-confirm-close:hover {
+      color: var(--text-primary);
+      border-color: var(--color-primary);
+      background: var(--bg-tertiary);
+    }
+
+    .admin-confirm-icon {
+      display: grid;
+      place-items: center;
+      width: 58px;
+      height: 58px;
+      margin: 0 auto 14px;
+      border-radius: 16px;
+      background: rgba(54, 181, 138, .15);
+      color: var(--color-primary);
+      font-size: 26px;
+      font-weight: 800;
+    }
+    .admin-confirm-icon.warning {
+      background: rgba(245, 158, 11, .15);
+      color: #fbbf24;
+    }
+    .admin-confirm-icon.danger {
+      background: rgba(239, 68, 68, .15);
+      color: #f87171;
+    }
+
+    .admin-confirm-eyebrow {
+      display: block;
+      margin-bottom: 8px;
+      color: var(--text-secondary);
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 1.4px;
+    }
+
+    .admin-confirm-title {
+      margin: 0 0 8px;
+      font-family: var(--font-heading, "Poppins", sans-serif);
+      font-size: 18px;
+      font-weight: 800;
+      color: var(--text-primary);
+    }
+
+    .admin-confirm-message {
+      margin: 0 0 14px;
+      color: var(--text-secondary);
+      font-size: 13px;
+      line-height: 1.6;
+    }
+
+    .admin-confirm-target {
+      padding: 12px 14px;
+      margin-bottom: 14px;
+      background: var(--bg-tertiary);
+      border: 1px solid var(--border-color);
+      border-radius: 12px;
+      text-align: left;
+    }
+    .admin-confirm-target-label {
+      display: block;
+      margin-bottom: 4px;
+      color: var(--text-secondary);
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: .8px;
+      text-transform: uppercase;
+    }
+    .admin-confirm-target-name {
+      display: block;
+      color: var(--text-primary);
+      font-size: 14px;
+      font-weight: 800;
+      overflow-wrap: anywhere;
+    }
+
+    .admin-confirm-notice {
+      padding: 11px 13px;
+      margin-bottom: 14px;
+      background: rgba(54, 181, 138, .08);
+      border: 1px solid rgba(54, 181, 138, .2);
+      border-radius: 10px;
+      color: var(--text-primary);
+      font-size: 12px;
+      line-height: 1.6;
+      text-align: left;
+    }
+    .admin-confirm-notice.danger {
+      background: rgba(239, 68, 68, .08);
+      border-color: rgba(239, 68, 68, .25);
+      color: #fca5a5;
+    }
+
+    .admin-confirm-actions {
+      display: flex;
+      gap: 10px;
+      margin-top: 6px;
+    }
+
+    .admin-confirm-cancel,
+    .admin-confirm-submit {
+      flex: 1;
+      min-height: 46px;
+      padding: 10px 16px;
+      border-radius: 12px;
+      font-size: 13px;
+      font-weight: 800;
+      cursor: pointer;
+      transition: all .2s ease;
+    }
+
+    .admin-confirm-cancel {
+      border: 1px solid var(--border-color);
+      background: var(--bg-tertiary);
+      color: var(--text-primary);
+    }
+    .admin-confirm-cancel:hover {
+      border-color: var(--color-primary);
+      color: var(--color-primary);
+    }
+
+    .admin-confirm-submit {
+      border: 1px solid transparent;
+      background: var(--color-primary);
+      color: #fff;
+    }
+    .admin-confirm-submit:hover {
+      background: var(--agenda-primary-dark);
+      transform: translateY(-1px);
+    }
+    .admin-confirm-submit.danger {
+      background: #dc2626;
+    }
+    .admin-confirm-submit.danger:hover {
+      background: #b91c1c;
+    }
 
     @media (max-width: 650px) {
       .agenda-form { grid-template-columns: 1fr; }
       .header-brand-text h1 { font-size: 1rem; }
+      .admin-confirm-dialog { padding: 24px 18px 18px; }
     }
   </style>
 </head>
@@ -268,7 +460,7 @@
 
     <!-- MAIN CONTENT -->
     <main class="agenda-main">
-      
+
       <!-- TOMBOL BACK UNIVERSAL -->
       <div class="page-header-nav">
         <a href="./dashboard.html" class="tarbiyah-page-nav__button" aria-label="Kembali ke Dashboard">
@@ -282,7 +474,7 @@
         </a>
       </div>
 
-      <!-- INDIKATOR KONEKSI SUPABASE (DIKEMBALIKAN) -->
+      <!-- INDIKATOR KONEKSI SUPABASE -->
       <section class="connection-card" id="connectionIndicator" data-status="loading">
         <span class="connection-indicator"></span>
         <div>
@@ -302,7 +494,7 @@
         <h2 id="formHeading" style="margin-top:0;">Tambah Agenda Kajian</h2>
         <form id="agendaForm" class="agenda-form" novalidate>
           <input type="hidden" id="agendaId" name="agendaId">
-          
+
           <div class="form-field full">
             <label for="title">Judul Kajian <span style="color:red">*</span></label>
             <input class="form-control" type="text" id="title" required>
@@ -331,7 +523,7 @@
             <label for="locationAddress">Alamat atau Tautan Google Maps</label>
             <textarea class="form-control" id="locationAddress" placeholder="Masukkan link maps atau alamat..."></textarea>
           </div>
-          
+
           <div style="grid-column: 1 / -1; display:flex; gap:9px; margin-top:10px;">
             <button class="btn btn-primary" type="submit" id="saveButton" style="background:#10b981;color:white;border:none;padding:10px 16px;border-radius:8px;cursor:pointer;">Simpan</button>
             <button class="btn btn-secondary" type="button" id="cancelEditButton" hidden style="padding:10px 16px;border-radius:8px;cursor:pointer;">Batal</button>
@@ -368,6 +560,61 @@
     </footer>
   </div>
 
+  <!-- =====================================================
+       BARU: MODAL KONFIRMASI BERSAMA TARBIYAH
+       Dipakai oleh agenda-kajian.js via TARBIYAH_ADMIN_CONFIRM.show()
+  ====================================================== -->
+  <div class="admin-confirm-backdrop" id="adminConfirmModal" hidden>
+    <section
+      class="admin-confirm-dialog"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="adminConfirmTitle"
+      aria-describedby="adminConfirmMessage"
+    >
+      <button
+        type="button"
+        class="admin-confirm-close"
+        id="adminConfirmClose"
+        aria-label="Tutup dialog"
+      >×</button>
+
+      <div class="admin-confirm-icon" id="adminConfirmIcon" aria-hidden="true">?</div>
+
+      <span class="admin-confirm-eyebrow" id="adminConfirmEyebrow">
+        KONFIRMASI ADMINISTRASI
+      </span>
+
+      <h3 class="admin-confirm-title" id="adminConfirmTitle">
+        Konfirmasi Tindakan
+      </h3>
+
+      <p class="admin-confirm-message" id="adminConfirmMessage">
+        Periksa kembali tindakan sebelum melanjutkan.
+      </p>
+
+      <div class="admin-confirm-target" id="adminConfirmTarget" hidden>
+        <span class="admin-confirm-target-label" id="adminConfirmTargetLabel">Agenda</span>
+        <strong class="admin-confirm-target-name" id="adminConfirmTargetName">—</strong>
+      </div>
+
+      <div class="admin-confirm-notice" id="adminConfirmNotice" hidden></div>
+
+      <div class="admin-confirm-actions">
+        <button
+          type="button"
+          class="admin-confirm-cancel"
+          id="adminConfirmCancel"
+        >Batal</button>
+        <button
+          type="button"
+          class="admin-confirm-submit"
+          id="adminConfirmSubmit"
+        >Ya, Lanjutkan</button>
+      </div>
+    </section>
+  </div>
+
   <!-- SUPABASE & APPLICATION SCRIPTS -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="./js/config.js"></script>
@@ -375,6 +622,9 @@
   <script src="./js/auth.js"></script>
   <script src="./js/auth-guard.js"></script>
   <script src="./js/tarbiyah-theme.js"></script>
+
+  <!-- BARU: Modal konfirmasi bersama — harus dimuat sebelum agenda-kajian.js -->
+  <script src="./js/admin-confirmation.js"></script>
 
   <!-- HELPER JAM OPERASIONAL -->
   <script src="./js/tarbiyah-operation-settings.js"></script>
