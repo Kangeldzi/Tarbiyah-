@@ -261,7 +261,12 @@
 
     const profileIds = (profiles || []).map((p) => p.id);
 
-    if (!profileIds.length) return [];
+    if (!profileIds.length) {
+  return {
+    mentors: [],
+    members: []
+  };
+    }
 
     const { data: memberRows, error: memberError } = await sb
       .from('members')
