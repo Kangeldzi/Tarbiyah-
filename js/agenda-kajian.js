@@ -1,43 +1,37 @@
-/* =========================================================
+/* ============================================================
    TARBIYAH — AGENDA KAJIAN
-   Versi 3.3.1 — Unified Agenda & Role-Based Access
-   Zona waktu: Asia/Jakarta (WIB)
+   Version 3.2.1 — Unified Agenda & Role-Based Access
+   Timezone: Asia/Jakarta
 
-   Tabel:
-   - kajian_agenda
-   - kajian_attendance
-   - user_roles (role_id -> roles.id)
-
-   Hak akses:
-   - member      : melihat kajian terbit
-   - mentor      : tambah, edit, arsip, pulihkan
-   - admin       : tambah, edit, arsip, pulihkan
-   - super_admin : seluruh akses termasuk hapus permanen
-
-   Catatan:
-   - Tidak mengubah RLS Supabase.
-   - Hapus permanen hanya untuk super_admin.
-   - Status agenda ditentukan dari data database,
-     bukan dari tab yang sedang dibuka.
-   ========================================================= */
+   Changelog v3.2.1:
+   - changeAgendaStatus() & deleteAgendaPermanently() kini
+     memakai modal konfirmasi bersama TARBIYAH_ADMIN_CONFIRM
+     (seragam dengan modal di dashboard-admin.html),
+     bukan window.confirm() bawaan browser.
+   - Fallback ke window.confirm() hanya jika modul
+     admin-confirmation.js gagal dimuat.
+   ============================================================ */
 
 (() => {
   "use strict";
 
-  if (window.__TARBIYAH_AGENDA_KAJIAN_V331__) return;
-  window.__TARBIYAH_AGENDA_KAJIAN_V331__ = true;
+  if (window.__TARBIYAH_AGENDA_KAJIAN_V32__) return;
+  window.__TARBIYAH_AGENDA_KAJIAN_V32__ = true;
 
-  const CONFIG = Object.freeze({
+  /* ============================================================
+     1. KONFIGURASI
+     ============================================================ */
+
+  const CONFIG = {
     TABLE: "kajian_agenda",
     ATTENDANCE_TABLE: "kajian_attendance",
     ROLE_TABLE: "user_roles",
-    ROLES_TABLE: "roles",
     TIMEZONE: "Asia/Jakarta",
     CLIENT_WAIT_MS: 15000,
     MAX_AGENDAS: 200
-  });
+  };
 
-  const PERMISSIONS = Object.freeze({
+  const PERMISSIONS = {
     member: {
       viewPublished: true,
       viewArchived: false,
@@ -47,6 +41,7 @@
       restore: false,
       delete: false
     },
+
     mentor: {
       viewPublished: true,
       viewArchived: true,
@@ -56,6 +51,7 @@
       restore: true,
       delete: false
     },
+
     admin: {
       viewPublished: true,
       viewArchived: true,
@@ -65,6 +61,7 @@
       restore: true,
       delete: false
     },
+
     super_admin: {
       viewPublished: true,
       viewArchived: true,
@@ -74,124 +71,134 @@
       restore: true,
       delete: true
     }
-  });
+  };
 
   const state = {
     supabase: null,
     user: null,
     role: "member",
-    roleLookupWarning: false,
+    roleLookupWarning: "",
     agendas: [],
     editingId: null,
     busy: false,
     initialized: false,
     eventsBound: false,
-    view: "published",
-    noticeTimer: null
+    view: "published"
   };
 
-  const $ = (selector, root = document) =>
-    root.querySelector(selector);
+  /* ============================================================
+     2. ELEMEN DOM
+     ============================================================ */
+
+  const $ = (id) => document.getElementById(id);
 
   const elements = {
-    form: $("#agendaForm"),
-    formPanel: $("#agendaFormPanel"),
-    formHeading: $("#formHeading"),
-    agendaId: $("#agendaId"),
-    title: $("#title"),
-    description: $("#description"),
-    speakerName: $("#speakerName"),
-    startsAt: $("#startsAt"),
-    endsAt: $("#endsAt"),
-    locationName: $("#locationName"),
-    locationAddress: $("#locationAddress"),
-    saveButton: $("#saveButton"),
-    cancelEditButton: $("#cancelEditButton"),
-    agendaList: $("#agendaList"),
-    agendaCount: $("#agendaCount"),
-    notice: $("#agendaNotice"),
-    connectionIndicator: $("#connectionIndicator"),
-    connectionTitle: $("#connectionTitle"),
-    connectionDescription: $("#connectionDescription"),
-    refreshButton: $("#refreshButton"),
-    userRole: $("#userRole"),
-    currentYear: $("#currentYear"),
-    accessInformation: $("#agendaAccessInformation"),
-    accessMessage: $("#agendaAccessMessage"),
-    tabs: Array.from(
-      document.querySelectorAll("[data-agenda-view]")
-    ),
-    sidebar: $("#agendaSidebar"),
-    sidebarOverlay: $("#agendaSidebarOverlay"),
-    menuButton: $("#agendaMenuButton"),
-    menuCloseButton: $("#agendaMenuClose")
+    form: $("agendaForm"),
+    formPanel: $("agendaFormPanel"),
+    formHeading: $("formHeading"),
+    agendaId: $("agendaId"),
+
+    title: $("title"),
+    description: $("description"),
+    speakerName: $("speakerName"),
+    startsAt: $("startsAt"),
+    endsAt: $("endsAt"),
+    locationName: $("locationName"),
+    locationAddress: $("locationAddress"),
+
+    saveButton: $("saveButton"),
+    cancelEditButton: $("cancelEditButton"),
+
+    agendaList: $("agendaList"),
+    agendaCount: $("agendaCount"),
+
+    notice: $("agendaNotice"),
+
+    connectionIndicator: $("connectionIndicator"),
+    connectionTitle: $("connectionTitle"),
+    connectionDescription: $("connectionDescription"),
+
+    refreshButton: $("refreshButton"),
+    userRole: $("userRole"),
+    currentYear: $("currentYear"),
+
+    accessInformation: $("agendaAccessInformation"),
+    accessMessage: $("agendaAccessMessage")
   };
 
-  /* =======================================================
-     UTILITAS
-     ======================================================= */
-
-  function escapeHTML(value) {
-    return String(value ?? "").replace(/[&<>"']/g, character => ({
-      "&": "&amp;",
-      "<": "&lt;",
-      ">": "&gt;",
-      '"': "&quot;",
-      "'": "&#039;"
-    })[character]);
-  }
+  /* ============================================================
+     3. UTILITAS
+     ============================================================ */
 
   function normalizeRole(value) {
-    const role = String(value ?? "")
+    const role = String(value || "")
       .trim()
       .toLowerCase()
       .replace(/[\s-]+/g, "_");
 
-    if (
-      role === "superadmin" ||
-      role === "super_admin"
-    ) {
+    if (["super_admin", "superadmin", "superadministrator"].includes(role)) {
       return "super_admin";
     }
 
-    if (role === "admin") return "admin";
-    if (role === "mentor") return "mentor";
-
-    if (
-      role === "member" ||
-      role === "anggota"
-    ) {
-      return "member";
+    if (["admin", "administrator"].includes(role)) {
+      return "admin";
     }
 
-    // Role tidak dikenal tidak boleh otomatis dianggap Member.
-    return null;
+    if (["mentor", "ustadz", "pengajar"].includes(role)) {
+      return "mentor";
+    }
+
+    return "member";
   }
 
-  function resolveHighestRole(roleNames) {
-    const roles = roleNames
-      .map(normalizeRole)
-      .filter(Boolean);
-
-    if (roles.includes("super_admin")) return "super_admin";
-    if (roles.includes("admin")) return "admin";
-    if (roles.includes("mentor")) return "mentor";
-    if (roles.includes("member")) return "member";
-
-    return null;
+  function getPermissions() {
+    return PERMISSIONS[state.role] || PERMISSIONS.member;
   }
 
   function can(permission) {
-    return Boolean(
-      PERMISSIONS[state.role]?.[permission]
-    );
+    return getPermissions()[permission] === true;
+  }
+
+  function escapeHTML(value) {
+    return String(value ?? "").replace(/[&<>"']/g, (char) => {
+      const map = {
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#039;"
+      };
+
+      return map[char];
+    });
+  }
+
+  function showNotice(message, type = "info") {
+    if (!elements.notice) return;
+
+    elements.notice.textContent = message;
+    elements.notice.className = `agenda-notice is-${type}`;
+    elements.notice.hidden = false;
+
+    if (state.noticeTimer) {
+      clearTimeout(state.noticeTimer);
+    }
+
+    state.noticeTimer = setTimeout(() => {
+      if (elements.notice) {
+        elements.notice.hidden = true;
+      }
+    }, 6000);
+  }
+
+  function hideNotice() {
+    if (!elements.notice) return;
+
+    elements.notice.hidden = true;
+    elements.notice.textContent = "";
   }
 
   function setConnection(status, title, description) {
-    if (elements.connectionIndicator) {
-      elements.connectionIndicator.dataset.status = status;
-    }
-
     if (elements.connectionTitle) {
       elements.connectionTitle.textContent = title;
     }
@@ -199,375 +206,238 @@
     if (elements.connectionDescription) {
       elements.connectionDescription.textContent = description;
     }
+
+    if (elements.connectionIndicator) {
+      elements.connectionIndicator.dataset.status = status;
+    }
   }
 
-  function showNotice(message, type = "info") {
-    if (!elements.notice) return;
+  function getErrorMessage(error) {
+    if (!error) return "Terjadi kesalahan yang tidak diketahui.";
 
-    window.clearTimeout(state.noticeTimer);
-
-    elements.notice.textContent = message;
-    elements.notice.className = `agenda-notice is-${type}`;
-    elements.notice.hidden = false;
-
-    state.noticeTimer = window.setTimeout(() => {
-      elements.notice.hidden = true;
-      elements.notice.textContent = "";
-    }, 6500);
+    return (
+      error.message ||
+      error.details ||
+      error.hint ||
+      String(error)
+    );
   }
 
-  /* =======================================================
-     KONEKSI SUPABASE DAN AUTENTIKASI
-     ======================================================= */
+  /* ============================================================
+     4. SUPABASE CLIENT
+     ============================================================ */
 
-  function getSupabaseClient() {
+  function findSupabaseClient() {
     const candidates = [
       window.tarbiyahSupabase,
       window.supabaseClient,
       window.TARBIYAH_SUPABASE
     ];
 
-    return candidates.find(candidate =>
-      candidate &&
-      typeof candidate.from === "function" &&
-      candidate.auth
-    ) || null;
+    return candidates.find((client) => {
+      return (
+        client &&
+        client.auth &&
+        typeof client.auth.getUser === "function" &&
+        typeof client.from === "function"
+      );
+    }) || null;
+  }
+
+  function sleep(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
   }
 
   async function waitForSupabaseClient() {
-    const startedAt = Date.now();
+    const started = Date.now();
 
-    while (
-      Date.now() - startedAt <
-      CONFIG.CLIENT_WAIT_MS
-    ) {
-      const client = getSupabaseClient();
+    while (Date.now() - started < CONFIG.CLIENT_WAIT_MS) {
+      const client = findSupabaseClient();
 
-      if (client) return client;
+      if (client) {
+        state.supabase = client;
+        return client;
+      }
 
-      await new Promise(resolve =>
-        window.setTimeout(resolve, 250)
-      );
+      await sleep(250);
     }
 
     throw new Error(
-      "Koneksi Supabase belum tersedia. Periksa supabase-client.js dan config.js."
+      "Supabase belum tersedia. Periksa urutan pemuatan config.js dan supabase-client.js."
     );
   }
 
+  /* ============================================================
+     5. AUTENTIKASI
+     ============================================================ */
+
   async function getAuthenticatedUser() {
-    const { data, error } =
-      await state.supabase.auth.getUser();
+    if (!state.supabase) {
+      throw new Error("Koneksi Supabase belum tersedia.");
+    }
 
-    if (error) throw error;
+    const { data, error } = await state.supabase.auth.getUser();
 
-    if (!data?.user) {
+    if (error) {
+      throw error;
+    }
+
+    if (!data || !data.user) {
       throw new Error(
-        "Sesi login tidak ditemukan. Silakan masuk kembali."
+        "Sesi pengguna tidak ditemukan. Silakan masuk kembali."
       );
     }
 
     return data.user;
   }
 
-  /* =======================================================
-     PEMBACAAN ROLE
-     ======================================================= */
+  /* ============================================================
+     6. PEMBACAAN ROLE
+     ============================================================ */
 
   async function loadUserRole() {
-    state.roleLookupWarning = false;
-    state.role = "member";
-
-    /*
-     * LANGKAH 1:
-     * Coba membaca relasi langsung user_roles -> roles.
-     */
-    let relationError = null;
-
-    const relationResult = await state.supabase
+    const { data, error } = await state.supabase
       .from(CONFIG.ROLE_TABLE)
       .select("role_id, roles(name)")
       .eq("user_id", state.user.id);
 
-    if (!relationResult.error) {
-      const rows = Array.isArray(relationResult.data)
-        ? relationResult.data
-        : [];
-
-      // Tidak ada penugasan role berarti akun Member.
-      if (rows.length === 0) {
-        state.role = "member";
-        return;
-      }
-
-      const names = rows
-        .map(row => {
-          const relation = row?.roles;
-
-          if (Array.isArray(relation)) {
-            return relation[0]?.name;
-          }
-
-          return relation?.name;
-        })
-        .filter(Boolean);
-
-      const resolvedRole = resolveHighestRole(names);
-
-      if (resolvedRole) {
-        state.role = resolvedRole;
-        return;
-      }
-    } else {
-      relationError = relationResult.error;
-    }
-
-    /*
-     * LANGKAH 2:
-     * Jika relasi embedded gagal atau tidak menghasilkan
-     * nama role yang dikenali, baca role_id secara langsung.
-     */
-    console.warn(
-      "[TARBIYAH Agenda] Relasi role belum berhasil dibaca. Mencoba fallback.",
-      relationError || "Nama role tidak ditemukan pada relasi."
-    );
-
-    const assignmentResult = await state.supabase
-      .from(CONFIG.ROLE_TABLE)
-      .select("role_id")
-      .eq("user_id", state.user.id);
-
-    if (assignmentResult.error) {
-      state.roleLookupWarning = true;
+    if (error) {
       state.role = "member";
+      state.roleLookupWarning =
+        "Hak akses tidak dapat diverifikasi. Mode baca saja diaktifkan.";
 
-      console.error(
-        "[TARBIYAH Agenda] Fallback user_roles gagal:",
-        assignmentResult.error
+      console.warn(
+        "[TARBIYAH] Gagal membaca role pengguna:",
+        error
       );
 
       return;
     }
 
-    const assignments = Array.isArray(assignmentResult.data)
-      ? assignmentResult.data
-      : [];
+    state.roleLookupWarning = "";
 
-    if (assignments.length === 0) {
-      state.role = "member";
-      return;
-    }
+    const rows = Array.isArray(data) ? data : [];
 
-    const roleIds = [
-      ...new Set(
-        assignments
-          .map(item => item?.role_id)
-          .filter(id => id !== null && id !== undefined)
-      )
-    ];
+    const roleNames = rows
+      .map((row) => {
+        const relation = row.roles;
 
-    if (roleIds.length === 0) {
-      state.roleLookupWarning = true;
-      state.role = "member";
+        if (Array.isArray(relation)) {
+          return relation[0]?.name || "";
+        }
 
-      console.error(
-        "[TARBIYAH Agenda] Penugasan role ditemukan tetapi role_id kosong."
-      );
-
-      return;
-    }
-
-    /*
-     * LANGKAH 3:
-     * Ambil nama role berdasarkan roles.id.
-     */
-    const rolesResult = await state.supabase
-      .from(CONFIG.ROLES_TABLE)
-      .select("name")
-      .in("id", roleIds);
-
-    if (rolesResult.error) {
-      state.roleLookupWarning = true;
-      state.role = "member";
-
-      console.error(
-        "[TARBIYAH Agenda] Gagal membaca tabel roles:",
-        rolesResult.error
-      );
-
-      return;
-    }
-
-    const roleRows = Array.isArray(rolesResult.data)
-      ? rolesResult.data
-      : [];
-
-    const roleNames = roleRows
-      .map(item => item?.name)
+        return relation?.name || "";
+      })
       .filter(Boolean);
 
-    const resolvedRole = resolveHighestRole(roleNames);
+    const normalizedRoles = roleNames.map(normalizeRole);
 
-    if (resolvedRole) {
-      state.role = resolvedRole;
-      return;
+    if (normalizedRoles.includes("super_admin")) {
+      state.role = "super_admin";
+    } else if (normalizedRoles.includes("admin")) {
+      state.role = "admin";
+    } else if (normalizedRoles.includes("mentor")) {
+      state.role = "mentor";
+    } else {
+      state.role = "member";
     }
-
-    state.roleLookupWarning = true;
-    state.role = "member";
-
-    console.error(
-      "[TARBIYAH Agenda] Role tidak dapat dikenali.",
-      {
-        userId: state.user.id,
-        roleIds,
-        roleNames
-      }
-    );
   }
 
-  function roleLabel(role = state.role) {
-    return ({
-      member: "Anggota",
-      mentor: "Mentor",
-      admin: "Admin",
-      super_admin: "Super Admin"
-    })[role] || "Anggota";
-  }
-
-  /* =======================================================
-     ANTARMUKA ROLE DAN HAK AKSES
-     ======================================================= */
+  /* ============================================================
+     7. TAMPILAN BERDASARKAN ROLE
+     ============================================================ */
 
   function updateRoleInterface() {
+    const permissions = getPermissions();
+
     if (elements.userRole) {
+      const labels = {
+        member: "Anggota",
+        mentor: "Mentor",
+        admin: "Admin",
+        super_admin: "Super Admin"
+      };
+
       elements.userRole.textContent =
-        `Hak akses akun: ${roleLabel()}`;
+        labels[state.role] || "Anggota";
     }
 
     if (elements.formPanel) {
-      elements.formPanel.hidden = !can("create");
+      elements.formPanel.hidden = !permissions.create;
     }
 
-    const archivedTab =
-      $('[data-agenda-view="archived"]');
+    const archivedTab = document.querySelector(
+      '[data-agenda-view="archived"]'
+    );
 
     if (archivedTab) {
-      archivedTab.hidden = !can("viewArchived");
+      archivedTab.hidden = !permissions.viewArchived;
     }
 
-    if (
-      !can("viewArchived") &&
-      state.view === "archived"
-    ) {
+    if (!permissions.viewArchived && state.view === "archived") {
       state.view = "published";
     }
 
-    if (
-      elements.accessInformation &&
-      elements.accessMessage
-    ) {
+    updateViewTabs();
+
+    if (elements.accessInformation && elements.accessMessage) {
       elements.accessInformation.hidden = false;
 
       if (state.roleLookupWarning) {
         elements.accessMessage.textContent =
-          "Role akun belum dapat diverifikasi. Halaman menggunakan akses Anggota sementara. Periksa tabel user_roles, roles, dan relasi role_id.";
+          state.roleLookupWarning;
       } else if (state.role === "member") {
         elements.accessMessage.textContent =
-          "Anggota dapat melihat kajian yang sudah diterbitkan. Pengelolaan agenda hanya tersedia bagi Mentor, Admin, dan Super Admin.";
-      } else if (state.role === "mentor") {
+          "Anda dapat melihat agenda kajian aktif. Fitur pengelolaan agenda hanya tersedia bagi Mentor, Admin, dan Super Admin.";
+      } else if (state.role === "super_admin") {
         elements.accessMessage.textContent =
-          "Mentor dapat membuat, mengubah, mengarsipkan, dan memulihkan agenda kajian. Mentor tidak memiliki akses hapus permanen.";
-      } else if (state.role === "admin") {
-        elements.accessMessage.textContent =
-          "Admin dapat mengelola agenda dan arsip. Hapus permanen hanya tersedia bagi Super Admin.";
+          "Anda masuk sebagai Super Admin dan memiliki akses penuh untuk mengelola agenda kajian.";
       } else {
         elements.accessMessage.textContent =
-          "Super Admin memiliki akses penuh untuk mengelola agenda, memulihkan arsip, dan menghapus agenda secara permanen.";
+          "Anda dapat mengelola agenda kajian sesuai hak akses akun Anda.";
       }
     }
 
-    if (!can("create")) {
+    if (!permissions.create) {
       resetForm();
     }
-
-    updateViewTabs();
   }
 
-  function updateViewTabs() {
-    elements.tabs.forEach(tab => {
-      const view = tab.dataset.agendaView;
-      const active = view === state.view;
-
-      tab.classList.toggle("is-active", active);
-      tab.setAttribute(
-        "aria-selected",
-        String(active)
-      );
-      tab.setAttribute(
-        "tabindex",
-        active ? "0" : "-1"
-      );
-    });
-  }
-
-  async function switchAgendaView(view) {
-    if (
-      !["published", "archived", "latest"].includes(view)
-    ) {
-      return;
-    }
-
-    if (
-      view === "archived" &&
-      !can("viewArchived")
-    ) {
-      showNotice(
-        "Kamu tidak memiliki akses untuk melihat arsip.",
-        "warning"
-      );
-      return;
-    }
-
-    state.view = view;
-
-    updateViewTabs();
-    resetForm();
-
-    await loadAgendas();
-  }
-
-  /* =======================================================
-     WAKTU ASIA/JAKARTA
-     ======================================================= */
+  /* ============================================================
+     8. TANGGAL DAN WAKTU WIB
+     ============================================================ */
 
   function jakartaDateTimeToISO(value) {
-    if (!value) return null;
+    if (!value) {
+      throw new Error("Tanggal dan waktu wajib diisi.");
+    }
 
     const match = String(value).match(
       /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/
     );
 
-    if (!match) return null;
+    if (!match) {
+      throw new Error("Format tanggal dan waktu tidak valid.");
+    }
 
     const [, year, month, day, hour, minute] = match;
 
-    const date = new Date(
-      Number(year),
-      Number(month) - 1,
-      Number(day),
-      Number(hour),
-      Number(minute)
-    );
+    const y = Number(year);
+    const m = Number(month);
+    const d = Number(day);
+    const h = Number(hour);
+    const min = Number(minute);
+
+    const check = new Date(Date.UTC(y, m - 1, d));
 
     if (
-      date.getFullYear() !== Number(year) ||
-      date.getMonth() !== Number(month) - 1 ||
-      date.getDate() !== Number(day) ||
-      date.getHours() !== Number(hour) ||
-      date.getMinutes() !== Number(minute)
+      check.getUTCFullYear() !== y ||
+      check.getUTCMonth() !== m - 1 ||
+      check.getUTCDate() !== d ||
+      h > 23 ||
+      min > 59
     ) {
-      return null;
+      throw new Error("Tanggal atau waktu tidak valid.");
     }
 
     return `${year}-${month}-${day}T${hour}:${minute}:00+07:00`;
@@ -578,11 +448,9 @@
 
     const date = new Date(value);
 
-    if (Number.isNaN(date.getTime())) {
-      return "";
-    }
+    if (Number.isNaN(date.getTime())) return "";
 
-    const parts = new Intl.DateTimeFormat("en-CA", {
+    const formatter = new Intl.DateTimeFormat("en-CA", {
       timeZone: CONFIG.TIMEZONE,
       year: "numeric",
       month: "2-digit",
@@ -590,27 +458,28 @@
       hour: "2-digit",
       minute: "2-digit",
       hourCycle: "h23"
-    }).formatToParts(date);
+    });
 
-    const part = key =>
-      parts.find(item => item.type === key)?.value || "";
+    const parts = {};
+
+    formatter.formatToParts(date).forEach((part) => {
+      if (part.type !== "literal") {
+        parts[part.type] = part.value;
+      }
+    });
 
     return (
-      `${part("year")}-${part("month")}-${part("day")}` +
-      `T${part("hour")}:${part("minute")}`
+      `${parts.year}-${parts.month}-${parts.day}` +
+      `T${parts.hour}:${parts.minute}`
     );
   }
 
   function formatDateTime(value) {
-    if (!value) {
-      return "Waktu belum ditentukan";
-    }
+    if (!value) return "-";
 
     const date = new Date(value);
 
-    if (Number.isNaN(date.getTime())) {
-      return "Waktu tidak valid";
-    }
+    if (Number.isNaN(date.getTime())) return "-";
 
     return new Intl.DateTimeFormat("id-ID", {
       timeZone: CONFIG.TIMEZONE,
@@ -624,14 +493,12 @@
     }).format(date) + " WIB";
   }
 
-  /* =======================================================
-     GOOGLE MAPS
-     ======================================================= */
+  /* ============================================================
+     9. GOOGLE MAPS
+     ============================================================ */
 
   function getMapURL(locationAddress, locationName) {
-    const address = String(
-      locationAddress || ""
-    ).trim();
+    const address = String(locationAddress || "").trim();
 
     if (address) {
       if (/^https?:\/\//i.test(address)) {
@@ -645,6 +512,13 @@
             return url.href;
           }
         } catch (_) {}
+      }
+
+      if (/^-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?$/.test(address)) {
+        return (
+          "https://www.google.com/maps/search/?api=1&query=" +
+          encodeURIComponent(address)
+        );
       }
 
       return (
@@ -663,59 +537,68 @@
     return "";
   }
 
-  function getAgendaViewLabel() {
-    if (state.view === "archived") {
-      return "Arsip Historis";
-    }
+  /* ============================================================
+     10. TAB AGENDA AKTIF DAN ARSIP
+     ============================================================ */
 
-    if (state.view === "latest") {
-      return "Kajian Terbaru";
-    }
+  function updateViewTabs() {
+    document.querySelectorAll("[data-agenda-view]").forEach((tab) => {
+      const selected = tab.dataset.agendaView === state.view;
 
-    return "Semua Kajian";
+      tab.classList.toggle("is-active", selected);
+      tab.setAttribute("aria-selected", selected ? "true" : "false");
+    });
   }
 
-  /* =======================================================
-     MEMUAT AGENDA
-     ======================================================= */
+  async function switchAgendaView(view) {
+    if (state.busy) return;
+
+    if (view !== "published" && view !== "archived") {
+      return;
+    }
+
+    if (view === "archived" && !can("viewArchived")) {
+      showNotice(
+        "Akses arsip agenda tidak tersedia untuk akun Anda.",
+        "warning"
+      );
+      return;
+    }
+
+    state.view = view;
+    updateViewTabs();
+
+    resetForm();
+    await loadAgendas();
+  }
+
+  /* ============================================================
+     11. MEMUAT DATA AGENDA
+     ============================================================ */
 
   async function loadAgendas() {
-    if (!state.supabase) return;
+    if (!state.supabase || !state.user) return;
+
+    if (state.view === "archived" && !can("viewArchived")) {
+      state.view = "published";
+    }
 
     if (elements.agendaList) {
       elements.agendaList.innerHTML =
-        '<div class="agenda-loading">Memuat data agenda kajian...</div>';
-    }
-
-    if (elements.refreshButton) {
-      elements.refreshButton.disabled = true;
-      elements.refreshButton.setAttribute(
-        "aria-busy",
-        "true"
-      );
+        '<div class="agenda-loading">Memuat agenda kajian...</div>';
     }
 
     try {
-      const selectedStatus =
-        state.view === "archived"
-          ? "archived"
-          : "published";
-
-      const sortDescending =
-        state.view === "latest";
-
       let query = state.supabase
         .from(CONFIG.TABLE)
         .select(
-          "id,title,description,speaker_name,starts_at,ends_at,location_name,location_address,status"
+          "id, title, description, speaker_name, starts_at, ends_at, location_name, location_address, status"
         )
-        .eq("status", selectedStatus)
-        .order("starts_at", {
-          ascending: !sortDescending
-        })
+        .eq("status", state.view)
+        .order("starts_at", { ascending: true })
         .limit(CONFIG.MAX_AGENDAS);
 
-      if (!can("viewArchived")) {
+      if (state.role === "member") {
         query = query.eq("status", "published");
       }
 
@@ -723,51 +606,53 @@
 
       if (error) throw error;
 
-      state.agendas = Array.isArray(data)
-        ? data
-        : [];
+      state.agendas = Array.isArray(data) ? data : [];
 
       renderAgendas();
 
       setConnection(
         "connected",
-        "Terhubung ke Supabase",
-        `Data ${getAgendaViewLabel().toLowerCase()} berhasil dimuat.`
+        "Terhubung",
+        "Data agenda kajian berhasil dimuat dari Supabase."
       );
+
+      if (elements.refreshButton) {
+        elements.refreshButton.disabled = false;
+      }
+
     } catch (error) {
       console.error(
-        "[TARBIYAH Agenda] Gagal memuat agenda:",
+        "[TARBIYAH] Gagal memuat agenda:",
         error
       );
 
       state.agendas = [];
 
-      renderAgendas();
+      if (elements.agendaList) {
+        elements.agendaList.innerHTML = `
+          <div class="agenda-empty">
+            <strong>Agenda belum dapat dimuat.</strong>
+            <p>${escapeHTML(getErrorMessage(error))}</p>
+            <p>Periksa koneksi Supabase dan kebijakan RLS tabel kajian_agenda.</p>
+          </div>
+        `;
+      }
+
+      if (elements.agendaCount) {
+        elements.agendaCount.textContent = "0";
+      }
 
       setConnection(
         "error",
-        "Gagal memuat agenda",
-        error.message ||
-          "Periksa koneksi dan kebijakan akses database."
+        "Gagal memuat data",
+        getErrorMessage(error)
       );
-
-      showNotice(
-        error.message || "Data agenda gagal dimuat.",
-        "error"
-      );
-    } finally {
-      if (elements.refreshButton) {
-        elements.refreshButton.disabled = false;
-        elements.refreshButton.removeAttribute(
-          "aria-busy"
-        );
-      }
     }
   }
 
-  /* =======================================================
-     RENDER DAFTAR AGENDA
-     ======================================================= */
+  /* ============================================================
+     12. RENDER AGENDA
+     ============================================================ */
 
   function renderAgendas() {
     if (!elements.agendaList) return;
@@ -778,18 +663,18 @@
     }
 
     if (!state.agendas.length) {
-      const message =
-        state.view === "archived"
-          ? "Belum ada agenda yang diarsipkan."
-          : state.view === "latest"
-            ? "Belum ada kajian terbaru yang diterbitkan."
-            : "Belum ada agenda kajian yang diterbitkan.";
-
       elements.agendaList.innerHTML = `
         <div class="agenda-empty">
-          <span class="agenda-empty-icon" aria-hidden="true">📚</span>
-          <strong>Belum ada agenda</strong>
-          <p>${escapeHTML(message)}</p>
+          <strong>
+            ${state.view === "published"
+              ? "Belum ada agenda kajian aktif."
+              : "Belum ada agenda dalam arsip."}
+          </strong>
+          <p>
+            ${state.view === "published"
+              ? "Agenda kajian yang diterbitkan akan tampil di sini."
+              : "Agenda yang diarsipkan akan tampil di sini."}
+          </p>
         </div>
       `;
 
@@ -797,7 +682,7 @@
     }
 
     elements.agendaList.innerHTML = state.agendas
-      .map(renderAgendaCard)
+      .map((agenda) => renderAgendaCard(agenda))
       .join("");
   }
 
@@ -807,48 +692,36 @@
     const description = escapeHTML(
       agenda.description || "Tidak ada deskripsi."
     );
+
     const speaker = escapeHTML(
       agenda.speaker_name || "Belum ditentukan"
     );
+
     const location = escapeHTML(
       agenda.location_name || "Lokasi belum ditentukan"
     );
+
     const address = escapeHTML(
       agenda.location_address || ""
     );
-
-    const actualStatus =
-      agenda.status === "archived"
-        ? "archived"
-        : "published";
-
-    const isPublished =
-      actualStatus === "published";
 
     const mapURL = getMapURL(
       agenda.location_address,
       agenda.location_name
     );
 
-    /*
-     * PERBAIKAN UTAMA:
-     * Aksi mengikuti status asli agenda.
-     * Bukan state.view.
-     *
-     * Tab latest berisi agenda published,
-     * sehingga tetap menampilkan Edit dan Arsipkan.
-     */
     let actions = "";
 
-    if (isPublished) {
+    if (state.view === "published") {
       if (can("edit")) {
         actions += `
           <button
             type="button"
             class="agenda-action agenda-edit"
             data-action="edit"
-            data-id="${id}"
-          >Edit</button>
+            data-id="${id}">
+            Edit
+          </button>
         `;
       }
 
@@ -858,10 +731,12 @@
             type="button"
             class="agenda-action agenda-archive"
             data-action="archive"
-            data-id="${id}"
-          >Arsipkan</button>
+            data-id="${id}">
+            Arsipkan
+          </button>
         `;
       }
+
     } else {
       if (can("restore")) {
         actions += `
@@ -869,8 +744,9 @@
             type="button"
             class="agenda-action agenda-restore"
             data-action="restore"
-            data-id="${id}"
-          >Pulihkan</button>
+            data-id="${id}">
+            Pulihkan
+          </button>
         `;
       }
 
@@ -880,8 +756,9 @@
             type="button"
             class="agenda-action agenda-delete"
             data-action="delete"
-            data-id="${id}"
-          >Hapus Permanen</button>
+            data-id="${id}">
+            Hapus Permanen
+          </button>
         `;
       }
     }
@@ -892,79 +769,65 @@
           class="agenda-map-link"
           href="${escapeHTML(mapURL)}"
           target="_blank"
-          rel="noopener noreferrer"
-        >↗ Buka Lokasi di Google Maps</a>
+          rel="noopener noreferrer">
+          ↗ Buka Lokasi di Google Maps
+        </a>
       `
       : "";
 
-    const statusLabel = isPublished
-      ? "Diterbitkan"
-      : "Diarsipkan";
-
-    const statusClass = isPublished
-      ? "status-active"
-      : "status-archived";
-
     return `
-      <article
-        class="agenda-card"
-        data-agenda-id="${id}"
-      >
-        <div class="agenda-card-header">
-          <h3 class="agenda-card-title">${title}</h3>
+      <article class="agenda-card" data-agenda-id="${id}">
 
-          <span class="agenda-status ${statusClass}">
-            ${statusLabel}
+        <div class="agenda-card-header">
+          <h3>${title}</h3>
+
+          <span class="agenda-status ${
+            state.view === "published"
+              ? "status-active"
+              : "status-archived"
+          }">
+            ${
+              state.view === "published"
+                ? "Diterbitkan"
+                : "Diarsipkan"
+            }
           </span>
         </div>
 
         <div class="agenda-card-body">
-          <div style="
-            font-size:11px;
-            color:var(--agenda-muted);
-            margin-bottom:10px;
-          ">
-            <strong>
-              ${escapeHTML(formatDateTime(agenda.starts_at))}
-            </strong>
+
+          <p class="agenda-description">
+            ${description}
+          </p>
+
+          <div class="agenda-detail">
+            <span>Pemateri</span>
+            <strong>${speaker}</strong>
           </div>
 
-          <p
-            class="agenda-description"
-            style="
-              margin-bottom:12px;
-              white-space:pre-wrap;
-              font-size:12px;
-              line-height:1.6;
-            "
-          >${description}</p>
+          <div class="agenda-detail">
+            <span>Mulai</span>
+            <strong>${escapeHTML(formatDateTime(agenda.starts_at))}</strong>
+          </div>
 
-          <div style="
-            font-size:11px;
-            line-height:1.8;
-            color:var(--agenda-text);
-          ">
-            <div>
-              🎙️ <strong>Pemateri:</strong> ${speaker}
-            </div>
+          <div class="agenda-detail">
+            <span>Selesai</span>
+            <strong>${escapeHTML(formatDateTime(agenda.ends_at))}</strong>
+          </div>
 
-            <div>
-              ⏱️ <strong>Selesai:</strong>
-              ${escapeHTML(formatDateTime(agenda.ends_at))}
-            </div>
-
-            <div>
-              📍 <strong>Lokasi:</strong> ${location}
-            </div>
+          <div class="agenda-detail">
+            <span>Lokasi</span>
+            <strong>${location}</strong>
           </div>
 
           ${
             address
-              ? `<div class="agenda-address">🔗 ${address}</div>`
+              ? `<div class="agenda-address">${address}</div>`
               : ""
           }
 
           ${mapButton}
+
         </div>
 
         ${
@@ -972,103 +835,96 @@
             ? `<div class="agenda-card-actions">${actions}</div>`
             : ""
         }
+
       </article>
     `;
   }
 
-  /* =======================================================
-     EDIT AGENDA
-     ======================================================= */
+  /* ============================================================
+     13. MENCARI AGENDA
+     ============================================================ */
+
+  function findAgenda(id) {
+    return state.agendas.find(
+      (agenda) => String(agenda.id) === String(id)
+    );
+  }
+
+  /* ============================================================
+     14. EDIT AGENDA
+     ============================================================ */
 
   function startEdit(id) {
     if (!can("edit")) {
       showNotice(
-        "Kamu tidak memiliki izin untuk mengedit agenda.",
+        "Anda tidak memiliki izin untuk mengubah agenda.",
         "warning"
       );
       return;
     }
 
-    const agenda = state.agendas.find(
-      item => String(item.id) === String(id)
-    );
+    const agenda = findAgenda(id);
 
     if (!agenda) {
-      showNotice(
-        "Data agenda tidak ditemukan. Muat ulang daftar agenda.",
-        "error"
-      );
+      showNotice("Agenda tidak ditemukan.", "error");
       return;
     }
 
-    if (agenda.status !== "published") {
-      showNotice(
-        "Hanya agenda yang diterbitkan yang dapat diedit.",
-        "warning"
-      );
-      return;
-    }
+    if (!elements.form) return;
 
     state.editingId = agenda.id;
 
-    elements.agendaId.value = agenda.id;
+    if (elements.agendaId) {
+      elements.agendaId.value = agenda.id;
+    }
+
     elements.title.value = agenda.title || "";
-    elements.description.value =
-      agenda.description || "";
-    elements.speakerName.value =
-      agenda.speaker_name || "";
-    elements.startsAt.value =
-      toJakartaInput(agenda.starts_at);
-    elements.endsAt.value =
-      toJakartaInput(agenda.ends_at);
-    elements.locationName.value =
-      agenda.location_name || "";
-    elements.locationAddress.value =
-      agenda.location_address || "";
+    elements.description.value = agenda.description || "";
+    elements.speakerName.value = agenda.speaker_name || "";
+    elements.startsAt.value = toJakartaInput(agenda.starts_at);
+    elements.endsAt.value = toJakartaInput(agenda.ends_at);
+    elements.locationName.value = agenda.location_name || "";
+    elements.locationAddress.value = agenda.location_address || "";
 
     if (elements.formHeading) {
-      elements.formHeading.textContent =
-        "Edit Agenda Kajian";
+      elements.formHeading.textContent = "Ubah Agenda Kajian";
     }
 
     if (elements.saveButton) {
-      elements.saveButton.textContent =
-        "Simpan Perubahan";
+      elements.saveButton.textContent = "Simpan Perubahan";
     }
 
     if (elements.cancelEditButton) {
       elements.cancelEditButton.hidden = false;
     }
 
-    if (elements.formPanel) {
-      elements.formPanel.hidden = false;
-
-      elements.formPanel.scrollIntoView({
-        behavior: "smooth",
-        block: "start"
-      });
-    }
+    elements.form.scrollIntoView({
+      behavior: "smooth",
+      block: "start"
+    });
   }
 
-  function resetForm() {
-    state.editingId = null;
+  /* ============================================================
+     15. RESET FORM
+     ============================================================ */
 
+  function resetForm() {
     if (elements.form) {
       elements.form.reset();
     }
+
+    state.editingId = null;
 
     if (elements.agendaId) {
       elements.agendaId.value = "";
     }
 
     if (elements.formHeading) {
-      elements.formHeading.textContent =
-        "Tambah Agenda Kajian";
+      elements.formHeading.textContent = "Tambah Agenda Kajian";
     }
 
     if (elements.saveButton) {
-      elements.saveButton.textContent =
-        "Simpan Agenda";
+      elements.saveButton.textContent = "Simpan Agenda";
     }
 
     if (elements.cancelEditButton) {
@@ -1076,177 +932,109 @@
     }
   }
 
-  /* =======================================================
-     STATUS BUSY
-     ======================================================= */
+  /* ============================================================
+     16. STATUS BUSY
+     ============================================================ */
 
   function setBusy(busy) {
-    state.busy = busy;
+    state.busy = Boolean(busy);
 
-    const controls = [
-      elements.title,
-      elements.description,
-      elements.speakerName,
-      elements.startsAt,
-      elements.endsAt,
-      elements.locationName,
-      elements.locationAddress,
-      elements.saveButton,
-      elements.cancelEditButton
-    ];
-
-    controls.forEach(control => {
-      if (control) {
-        control.disabled = busy || !can("create");
-      }
-    });
-
-    if (elements.saveButton && busy) {
-      elements.saveButton.textContent = "Menyimpan...";
-    } else if (
-      elements.saveButton &&
-      !state.editingId
-    ) {
-      elements.saveButton.textContent =
-        "Simpan Agenda";
-    } else if (
-      elements.saveButton &&
-      state.editingId
-    ) {
-      elements.saveButton.textContent =
-        "Simpan Perubahan";
+    if (elements.form) {
+      elements.form
+        .querySelectorAll("input, textarea, select, button")
+        .forEach((element) => {
+          element.disabled =
+            state.busy || !can("create");
+        });
     }
+
+    if (elements.refreshButton) {
+      elements.refreshButton.disabled = state.busy;
+    }
+
+    document.querySelectorAll(
+      ".agenda-action, [data-agenda-view]"
+    ).forEach((element) => {
+      element.disabled = state.busy;
+    });
   }
 
-  /* =======================================================
-     SIMPAN DAN PERBARUI AGENDA
-     ======================================================= */
+  /* ============================================================
+     17. SIMPAN AGENDA
+     ============================================================ */
 
   async function saveAgenda(event) {
     event.preventDefault();
 
     if (state.busy) return;
 
-    const editing = Boolean(state.editingId);
-
-    if (
-      !can("create") ||
-      (editing && !can("edit"))
-    ) {
+    if (!can("create")) {
       showNotice(
-        "Akun kamu tidak memiliki izin untuk tindakan ini.",
+        "Anda tidak memiliki izin untuk menambah agenda.",
         "warning"
       );
       return;
     }
 
-    const title = elements.title.value.trim();
-
-    const startsAt = jakartaDateTimeToISO(
-      elements.startsAt.value
-    );
-
-    const endsAt = jakartaDateTimeToISO(
-      elements.endsAt.value
-    );
-
-    if (!title) {
+    if (state.editingId && !can("edit")) {
       showNotice(
-        "Judul kajian wajib diisi.",
-        "warning"
-      );
-
-      elements.title.focus();
-      return;
-    }
-
-    if (!startsAt || !endsAt) {
-      showNotice(
-        "Tanggal dan waktu mulai serta selesai wajib diisi dengan benar.",
+        "Anda tidak memiliki izin untuk mengubah agenda.",
         "warning"
       );
       return;
     }
-
-    if (
-      new Date(endsAt).getTime() <=
-      new Date(startsAt).getTime()
-    ) {
-      showNotice(
-        "Waktu selesai harus lebih akhir daripada waktu mulai.",
-        "warning"
-      );
-
-      elements.endsAt.focus();
-      return;
-    }
-
-   
-    // =====================================================
-    // INTEGRASI JAM OPERASIONAL TARBIYAH
-    // Agenda di luar jam reguler tetap diperbolehkan.
-    // Pengaturan dibaca dari Supabase melalui helper.
-    // =====================================================
-
-    let operationCheck = null;
-
-    const operationSettings =
-      window.TARBIYAH_OPERATION_SETTINGS;
-
-    if (operationSettings) {
-      try {
-        await operationSettings.load();
-
-        operationCheck = operationSettings.checkAgenda(
-          startsAt,
-          endsAt
-        );
-
-        if (operationCheck.outsideOperatingHours) {
-          console.info(
-            "[TARBIYAH Agenda] Agenda khusus di luar jam reguler:",
-            operationCheck
-          );
-        }
-      } catch (operationError) {
-        console.warn(
-          "[TARBIYAH Agenda] Pengaturan jam operasional gagal dibaca:",
-          operationError
-        );
-      }
-    } else {
-      console.warn(
-        "[TARBIYAH Agenda] Helper jam operasional belum tersedia."
-      );
-    }
-
-    const payload = {
-      title,
-      description:
-        elements.description.value.trim() || null,
-      speaker_name:
-        elements.speakerName.value.trim() || null,
-      starts_at: startsAt,
-      ends_at: endsAt,
-      location_name:
-        elements.locationName.value.trim() || null,
-      location_address:
-        elements.locationAddress.value.trim() || null,
-      status: "published"
-    };
-
-    setBusy(true);
 
     try {
+      const title = elements.title.value.trim();
+      const description = elements.description.value.trim();
+      const speakerName = elements.speakerName.value.trim();
+      const startsAt = elements.startsAt.value;
+      const endsAt = elements.endsAt.value;
+      const locationName = elements.locationName.value.trim();
+      const locationAddress = elements.locationAddress.value.trim();
+
+      if (!title) {
+        throw new Error("Judul kajian wajib diisi.");
+      }
+
+      if (!startsAt || !endsAt) {
+        throw new Error(
+          "Tanggal dan waktu mulai serta selesai wajib diisi."
+        );
+      }
+
+      const startISO = jakartaDateTimeToISO(startsAt);
+      const endISO = jakartaDateTimeToISO(endsAt);
+
+      if (new Date(endISO) <= new Date(startISO)) {
+        throw new Error(
+          "Waktu selesai harus setelah waktu mulai."
+        );
+      }
+
+      const payload = {
+        title,
+        description,
+        speaker_name: speakerName,
+        starts_at: startISO,
+        ends_at: endISO,
+        location_name: locationName,
+        location_address: locationAddress,
+        status: "published"
+      };
+
+      setBusy(true);
+
       let result;
 
-      if (editing) {
+      if (state.editingId) {
         result = await state.supabase
           .from(CONFIG.TABLE)
           .update(payload)
           .eq("id", state.editingId)
           .select("id")
-          .single();
+          .maybeSingle();
+
       } else {
         result = await state.supabase
           .from(CONFIG.TABLE)
@@ -1262,484 +1050,446 @@
         throw result.error;
       }
 
+      if (!result.data) {
+        throw new Error(
+          "Tidak ada data yang tersimpan. Periksa izin database atau kebijakan RLS."
+        );
+      }
+
+      const wasEditing = Boolean(state.editingId);
+
       resetForm();
 
-      const successMessage = editing
-  ? "Agenda kajian berhasil diperbarui."
-  : "Agenda kajian berhasil ditambahkan.";
-
-const finalMessage =
-  operationCheck?.outsideOperatingHours
-    ? successMessage +
-      " Catatan: Agenda ini berada di luar jam operasional reguler, tetapi tetap diperbolehkan."
-    : successMessage;
-
-showNotice(
-  finalMessage,
-  "success"
-);
+      showNotice(
+        wasEditing
+          ? "Agenda kajian berhasil diperbarui."
+          : "Agenda kajian berhasil ditambahkan.",
+        "success"
+      );
 
       state.view = "published";
-
       updateViewTabs();
 
       await loadAgendas();
+
     } catch (error) {
       console.error(
-        "[TARBIYAH Agenda] Gagal menyimpan:",
+        "[TARBIYAH] Gagal menyimpan agenda:",
         error
       );
 
       showNotice(
-        error.message ||
-          "Agenda gagal disimpan. Periksa koneksi dan izin database.",
+        getErrorMessage(error),
         "error"
       );
+
     } finally {
       setBusy(false);
     }
   }
 
-  /* =======================================================
-     ARSIP DAN PULIHKAN AGENDA
-     ======================================================= */
+  /* ============================================================
+     18. KONFIRMASI BERSAMA TARBIYAH
+     ============================================================ */
 
-async function changeAgendaStatus(id, nextStatus) {
-  const allowed =
-    (nextStatus === "archived" && can("archive")) ||
-    (nextStatus === "published" && can("restore"));
+  async function askConfirmation(options) {
+    const modal = window.TARBIYAH_ADMIN_CONFIRM;
 
-  if (!allowed) {
-    showNotice("Kamu tidak memiliki izin untuk tindakan ini.", "warning");
-    return;
-  }
-
-  const agenda = state.agendas.find(
-    item => String(item.id) === String(id)
-  );
-
-  if (!agenda) {
-    showNotice(
-      "Data agenda tidak ditemukan. Muat ulang daftar agenda.",
-      "error"
-    );
-    return;
-  }
-
-  const confirmation = nextStatus === "archived"
-    ? `Arsipkan agenda "${agenda.title}"?`
-    : `Pulihkan agenda "${agenda.title}" ke daftar kajian?`;
-
-  if (!window.confirm(confirmation)) return;
-
-  let timeoutId = null;
-
-  try {
-    showNotice(
-      nextStatus === "archived"
-        ? "Sedang memindahkan agenda ke arsip..."
-        : "Sedang memulihkan agenda...",
-      "info"
-    );
-
-    const updateRequest = state.supabase
-      .from(CONFIG.TABLE)
-      .update({ status: nextStatus })
-      .eq("id", id)
-      .select("id, status")
-      .single();
-
-    const result = await Promise.race([
-      updateRequest,
-      new Promise((_, reject) => {
-        timeoutId = window.setTimeout(() => {
-          reject(new Error(
-            "Permintaan ke Supabase melewati batas waktu 15 detik. Periksa koneksi dan kebijakan database."
-          ));
-        }, 15000);
-      })
-    ]);
-
-    if (result.error) throw result.error;
-
-    if (
-      !result.data ||
-      String(result.data.id) !== String(id) ||
-      result.data.status !== nextStatus
-    ) {
-      throw new Error(
-        "Perubahan status tidak terkonfirmasi oleh database."
-      );
+    if (modal && typeof modal.show === "function") {
+      try {
+        return await modal.show(options);
+      } catch (error) {
+        console.error(
+          "[TARBIYAH] Modal konfirmasi gagal:",
+          error
+        );
+        return false;
+      }
     }
 
-    showNotice(
-      nextStatus === "archived"
-        ? "Agenda berhasil dipindahkan ke arsip."
-        : "Agenda berhasil dipulihkan.",
-      "success"
-    );
+    // Fallback: window.confirm bila modul konfirmasi belum termuat
+    const message = [
+      options.title,
+      options.message,
+      options.notice
+    ]
+      .filter(Boolean)
+      .join("\n\n");
 
-    await loadAgendas();
-
-  } catch (error) {
-    console.error(
-      "[TARBIYAH Agenda] Gagal mengubah status:",
-      error
-    );
-
-    showNotice(
-      error.message || "Status agenda gagal diperbarui.",
-      "error"
-    );
-
-  } finally {
-    if (timeoutId !== null) {
-      window.clearTimeout(timeoutId);
-    }
+    return window.confirm(message);
   }
-}
 
+  /* ============================================================
+     19. ARSIPKAN DAN PULIHKAN
+     ============================================================ */
 
-  /* =======================================================
-     HAPUS PERMANEN
-     KHUSUS SUPER ADMIN
-     ======================================================= */
+  async function changeAgendaStatus(id, newStatus) {
+    const isArchive = newStatus === "archived";
 
-  async function deleteAgendaPermanently(id) {
-    if (
-      !can("delete") ||
-      state.role !== "super_admin"
-    ) {
+    if (isArchive && !can("archive")) {
       showNotice(
-        "Hapus permanen hanya tersedia bagi Super Admin.",
+        "Anda tidak memiliki izin untuk mengarsipkan agenda.",
         "warning"
       );
       return;
     }
 
-    const agenda = state.agendas.find(
-      item => String(item.id) === String(id)
-    );
+    if (!isArchive && !can("restore")) {
+      showNotice(
+        "Anda tidak memiliki izin untuk memulihkan agenda.",
+        "warning"
+      );
+      return;
+    }
 
-    if (!agenda) return;
+    const agenda = findAgenda(id);
 
-    const confirmation = window.confirm(
-      `PERINGATAN!\n\nAgenda "${agenda.title}" akan dihapus permanen dan tidak dapat dipulihkan.\n\nLanjutkan?`
-    );
+    if (!agenda) {
+      showNotice("Agenda tidak ditemukan.", "error");
+      return;
+    }
 
-    if (!confirmation) return;
+    const confirmed = await askConfirmation({
+      eyebrow: "PENGELOLAAN AGENDA",
+      title: isArchive ? "Arsipkan Agenda" : "Pulihkan Agenda",
+      message: isArchive
+        ? "Agenda yang diarsipkan tidak lagi ditampilkan di daftar utama, tetapi tetap dapat dipulihkan atau dihapus oleh Super Admin."
+        : "Agenda akan dikembalikan ke daftar agenda aktif dan ditampilkan kembali kepada anggota.",
+      targetLabel: "Judul Agenda",
+      targetName: agenda.title || "Agenda tanpa judul",
+      notice: isArchive
+        ? "Tindakan ini tidak menghapus data agenda."
+        : "Pastikan agenda ini memang layak ditampilkan kembali.",
+      icon: isArchive ? "▣" : "↺",
+      variant: isArchive ? "warning" : "normal",
+      confirmText: isArchive ? "Ya, Arsipkan" : "Ya, Pulihkan",
+      cancelText: "Batal"
+    });
+
+    if (!confirmed) {
+      return;
+    }
 
     try {
-      /*
-       * Periksa data presensi terlebih dahulu.
-       * Agenda yang sudah memiliki presensi tidak dihapus.
-       */
-      const attendanceResult = await state.supabase
-        .from(CONFIG.ATTENDANCE_TABLE)
-        .select("id")
-        .eq("agenda_id", id)
-        .limit(1);
+      setBusy(true);
 
-      if (attendanceResult.error) {
-        throw attendanceResult.error;
-      }
-
-      if (attendanceResult.data?.length) {
-        showNotice(
-          "Agenda tidak dapat dihapus karena sudah memiliki data presensi. Hapus atau kelola data presensinya terlebih dahulu sesuai kebijakan sistem.",
-          "warning"
-        );
-
-        return;
-      }
-
-      const { error } = await state.supabase
+      const { data, error } = await state.supabase
         .from(CONFIG.TABLE)
-        .delete()
-        .eq("id", id);
+        .update({ status: newStatus })
+        .eq("id", id)
+        .select("id")
+        .maybeSingle();
 
       if (error) throw error;
 
+      if (!data) {
+        throw new Error(
+          "Perubahan tidak berhasil. Periksa izin database atau RLS."
+        );
+      }
+
       showNotice(
-        "Agenda berhasil dihapus permanen.",
+        isArchive
+          ? "Agenda berhasil diarsipkan."
+          : "Agenda berhasil dipulihkan.",
         "success"
       );
 
       await loadAgendas();
+
     } catch (error) {
       console.error(
-        "[TARBIYAH Agenda] Gagal menghapus:",
+        "[TARBIYAH] Gagal mengubah status agenda:",
         error
       );
 
       showNotice(
-        error.message ||
-          "Agenda gagal dihapus. Periksa relasi data dan izin database.",
+        getErrorMessage(error),
         "error"
       );
+
+    } finally {
+      setBusy(false);
     }
   }
 
-  /* =======================================================
-     EVENT KARTU AGENDA
-     ======================================================= */
+  /* ============================================================
+     20. HAPUS PERMANEN — SUPER ADMIN
+     ============================================================ */
+
+  async function deleteAgendaPermanently(id) {
+    if (!can("delete")) {
+      showNotice(
+        "Hanya Super Admin yang dapat menghapus agenda permanen.",
+        "warning"
+      );
+      return;
+    }
+
+    const agenda = findAgenda(id);
+
+    if (!agenda) {
+      showNotice("Agenda tidak ditemukan.", "error");
+      return;
+    }
+
+    const confirmed = await askConfirmation({
+      eyebrow: "TINDAKAN PERMANEN",
+      title: "Hapus Agenda Permanen",
+      message: "Agenda yang dihapus tidak dapat dikembalikan lagi. Tindakan ini hanya diizinkan jika agenda belum memiliki catatan kehadiran terkait.",
+      targetLabel: "Judul Agenda",
+      targetName: agenda.title || "Agenda tanpa judul",
+      notice: "Penghapusan akan ditolak otomatis jika sudah ada catatan kehadiran pada agenda ini.",
+      icon: "!",
+      variant: "danger",
+      confirmText: "Ya, Hapus Permanen",
+      cancelText: "Batal"
+    });
+
+    if (!confirmed) {
+      return;
+    }
+
+    try {
+      setBusy(true);
+
+      const attendanceCheck = await state.supabase
+        .from(CONFIG.ATTENDANCE_TABLE)
+        .select("id", {
+          count: "exact",
+          head: true
+        })
+        .eq("agenda_id", id);
+
+      if (attendanceCheck.error) {
+        throw new Error(
+          "Pemeriksaan riwayat kehadiran gagal. Agenda tidak dihapus demi keamanan. " +
+          getErrorMessage(attendanceCheck.error)
+        );
+      }
+
+      if ((attendanceCheck.count ?? 0) > 0) {
+        throw new Error(
+          "Agenda tidak dapat dihapus karena sudah memiliki riwayat kehadiran."
+        );
+      }
+
+      const { data, error } = await state.supabase
+        .from(CONFIG.TABLE)
+        .delete()
+        .eq("id", id)
+        .select("id")
+        .maybeSingle();
+
+      if (error) throw error;
+
+      if (!data) {
+        throw new Error(
+          "Agenda tidak terhapus. Periksa izin DELETE pada kebijakan RLS."
+        );
+      }
+
+      showNotice(
+        "Agenda berhasil dihapus secara permanen.",
+        "success"
+      );
+
+      await loadAgendas();
+
+    } catch (error) {
+      console.error(
+        "[TARBIYAH] Gagal menghapus agenda:",
+        error
+      );
+
+      showNotice(
+        getErrorMessage(error),
+        "error"
+      );
+
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /* ============================================================
+     21. EVENT DELEGATION KARTU AGENDA
+     ============================================================ */
 
   function bindCardEvents() {
     if (!elements.agendaList) return;
 
-    elements.agendaList.addEventListener(
-      "click",
-      event => {
-        const button = event.target.closest(
-          "[data-action][data-id]"
-        );
+    elements.agendaList.addEventListener("click", async (event) => {
+      const button = event.target.closest("[data-action]");
 
-        if (
-          !button ||
-          !elements.agendaList.contains(button)
-        ) {
-          return;
-        }
+      if (!button || state.busy) return;
 
-        const { action, id } = button.dataset;
+      const action = button.dataset.action;
+      const id = button.dataset.id;
 
-        if (!id || button.disabled) return;
+      if (!id) return;
 
-        if (action === "edit") {
+      switch (action) {
+        case "edit":
           startEdit(id);
-        }
+          break;
 
-        if (action === "archive") {
-          changeAgendaStatus(id, "archived");
-        }
+        case "archive":
+          await changeAgendaStatus(id, "archived");
+          break;
 
-        if (action === "restore") {
-          changeAgendaStatus(id, "published");
-        }
+        case "restore":
+          await changeAgendaStatus(id, "published");
+          break;
 
-        if (action === "delete") {
-          deleteAgendaPermanently(id);
-        }
+        case "delete":
+          await deleteAgendaPermanently(id);
+          break;
+
+        default:
+          break;
       }
-    );
+    });
   }
 
-  /* =======================================================
-     SIDEBAR
-     ======================================================= */
-
-  function openSidebar() {
-    if (!elements.sidebar) return;
-
-    elements.sidebar.classList.add("is-open");
-
-    elements.sidebarOverlay?.classList.add(
-      "is-visible"
-    );
-
-    elements.sidebar.setAttribute(
-      "aria-hidden",
-      "false"
-    );
-
-    elements.menuButton?.setAttribute(
-      "aria-expanded",
-      "true"
-    );
-
-    document.body.classList.add(
-      "agenda-menu-open"
-    );
-  }
-
-  function closeSidebar() {
-    elements.sidebar?.classList.remove("is-open");
-
-    elements.sidebarOverlay?.classList.remove(
-      "is-visible"
-    );
-
-    elements.sidebar?.setAttribute(
-      "aria-hidden",
-      "true"
-    );
-
-    elements.menuButton?.setAttribute(
-      "aria-expanded",
-      "false"
-    );
-
-    document.body.classList.remove(
-      "agenda-menu-open"
-    );
-  }
-
-  /* =======================================================
-     BIND EVENT HALAMAN
-     ======================================================= */
+  /* ============================================================
+     22. EVENT LISTENERS
+     ============================================================ */
 
   function bindEvents() {
     if (state.eventsBound) return;
 
     state.eventsBound = true;
 
-    elements.form?.addEventListener(
-      "submit",
-      saveAgenda
-    );
+    if (elements.form) {
+      elements.form.addEventListener("submit", saveAgenda);
+    }
 
-    elements.cancelEditButton?.addEventListener(
-      "click",
-      resetForm
-    );
+    if (elements.cancelEditButton) {
+      elements.cancelEditButton.addEventListener("click", resetForm);
+    }
 
-    elements.refreshButton?.addEventListener(
-      "click",
-      loadAgendas
-    );
+    if (elements.refreshButton) {
+      elements.refreshButton.addEventListener("click", async () => {
+        if (!state.busy) {
+          await loadAgendas();
+          showNotice("Data agenda diperbarui.", "success");
+        }
+      });
+    }
 
-    elements.tabs.forEach(tab => {
-      tab.addEventListener("click", () => {
-        switchAgendaView(
-          tab.dataset.agendaView
-        );
+    document.querySelectorAll("[data-agenda-view]").forEach((tab) => {
+      tab.addEventListener("click", async () => {
+        await switchAgendaView(tab.dataset.agendaView);
       });
     });
 
     bindCardEvents();
-
-    elements.menuButton?.addEventListener(
-      "click",
-      openSidebar
-    );
-
-    elements.menuCloseButton?.addEventListener(
-      "click",
-      closeSidebar
-    );
-
-    elements.sidebarOverlay?.addEventListener(
-      "click",
-      closeSidebar
-    );
-
-    document.addEventListener(
-      "keydown",
-      event => {
-        if (event.key === "Escape") {
-          closeSidebar();
-        }
-      }
-    );
-
-    elements.sidebar
-      ?.querySelectorAll("a")
-      .forEach(link => {
-        link.addEventListener(
-          "click",
-          closeSidebar
-        );
-      });
   }
 
-  /* =======================================================
-     INISIALISASI
-     ======================================================= */
+  /* ============================================================
+     23. INISIALISASI
+     ============================================================ */
 
   async function initialize() {
     if (state.initialized) return;
 
     state.initialized = true;
 
-    bindEvents();
-
-    if (elements.currentYear) {
-      elements.currentYear.textContent =
-        String(new Date().getFullYear());
-    }
-
-    setConnection(
-      "loading",
-      "Menghubungkan...",
-      "Sedang memeriksa sesi dan koneksi database."
-    );
-
     try {
-      state.supabase =
-        await waitForSupabaseClient();
+      setConnection(
+        "loading",
+        "Menghubungkan...",
+        "Memeriksa sesi pengguna dan koneksi database."
+      );
 
-      state.user =
-        await getAuthenticatedUser();
+      await waitForSupabaseClient();
+
+      state.user = await getAuthenticatedUser();
 
       await loadUserRole();
 
       updateRoleInterface();
 
+      bindEvents();
+
+      if (elements.currentYear) {
+        elements.currentYear.textContent =
+          new Date().getFullYear();
+      }
+
       await loadAgendas();
 
+      if (state.roleLookupWarning) {
+        showNotice(
+          state.roleLookupWarning,
+          "warning"
+        );
+      }
+
       console.info(
-        "[TARBIYAH Agenda] Versi 3.3.1 siap.",
+        "[TARBIYAH] Agenda Kajian v3.2.1 berhasil diinisialisasi.",
         {
           role: state.role,
-          userId: state.user.id,
-          view: state.view,
-          permissions: {
-            ...PERMISSIONS[state.role]
-          }
+          userId: state.user.id
         }
       );
+
     } catch (error) {
       console.error(
-        "[TARBIYAH Agenda] Inisialisasi gagal:",
+        "[TARBIYAH] Inisialisasi Agenda Kajian gagal:",
         error
       );
 
       setConnection(
         "error",
-        "Halaman belum siap",
-        error.message ||
-          "Terjadi kesalahan saat memulai halaman."
+        "Gagal menginisialisasi",
+        getErrorMessage(error)
       );
 
-      showNotice(
-        error.message ||
-          "Gagal menginisialisasi halaman agenda.",
-        "error"
-      );
+      if (elements.agendaList) {
+        elements.agendaList.innerHTML = `
+          <div class="agenda-empty">
+            <strong>Halaman belum dapat digunakan.</strong>
+            <p>${escapeHTML(getErrorMessage(error))}</p>
+            <p>Silakan masuk kembali atau periksa koneksi aplikasi.</p>
+          </div>
+        `;
+      }
 
       if (elements.formPanel) {
         elements.formPanel.hidden = true;
       }
-
-      state.initialized = false;
     }
   }
 
-  /* =======================================================
-     API GLOBAL
-     ======================================================= */
+  /* ============================================================
+     24. API PUBLIK
+     ============================================================ */
 
-  window.TARBIYAH_AGENDA_KAJIAN =
-    Object.freeze({
-      refresh: loadAgendas,
+  window.TARBIYAH_AGENDA_KAJIAN = {
+    refresh: loadAgendas,
 
-      getRole: () => state.role,
+    getRole() {
+      return state.role;
+    },
 
-      getView: () => state.view,
+    getView() {
+      return state.view;
+    },
 
-      getPermissions: () => ({
-        ...PERMISSIONS[state.role]
-      }),
+    getPermissions() {
+      return { ...getPermissions() };
+    },
 
-      getAgendas: () =>
-        state.agendas.map(item => ({
-          ...item
-        }))
-    });
+    getAgendas() {
+      return [...state.agendas];
+    }
+  };
 
-  /* =======================================================
-     DOM READY
-     ======================================================= */
+  /* ============================================================
+     25. START
+     ============================================================ */
 
   if (document.readyState === "loading") {
     document.addEventListener(
@@ -1750,4 +1500,5 @@ async function changeAgendaStatus(id, nextStatus) {
   } else {
     initialize();
   }
+
 })();
