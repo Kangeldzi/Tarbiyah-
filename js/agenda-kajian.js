@@ -1,15 +1,19 @@
 /* ============================================================
    TARBIYAH — AGENDA KAJIAN
-   Version 3.2.1 — Unified Agenda & Role-Based Access
+   Version 3.2.2 — Unified Agenda & Role-Based Access
    Timezone: Asia/Jakarta
 
+   Changelog v3.2.2:
+   - Tab "Kajian Terbaru" kini berfungsi:
+     menampilkan agenda published terbaru
+     berdasarkan created_at desc (limit 10).
+   - Badge kartu di tab "Kajian Terbaru" = "Terbaru".
+   - Tombol aksi (Edit/Arsipkan) tetap tampil di tab
+     "Kajian Terbaru" sesuai permission.
+
    Changelog v3.2.1:
-   - changeAgendaStatus() & deleteAgendaPermanently() kini
-     memakai modal konfirmasi bersama TARBIYAH_ADMIN_CONFIRM
-     (seragam dengan modal di dashboard-admin.html),
-     bukan window.confirm() bawaan browser.
-   - Fallback ke window.confirm() hanya jika modul
-     admin-confirmation.js gagal dimuat.
+   - changeAgendaStatus() & deleteAgendaPermanently()
+     memakai modal konfirmasi bersama TARBIYAH_ADMIN_CONFIRM.
    ============================================================ */
 
 (() => {
@@ -28,7 +32,8 @@
     ROLE_TABLE: "user_roles",
     TIMEZONE: "Asia/Jakarta",
     CLIENT_WAIT_MS: 15000,
-    MAX_AGENDAS: 200
+    MAX_AGENDAS: 200,
+    MAX_LATEST: 10
   };
 
   const PERMISSIONS = {
@@ -538,8 +543,12 @@
   }
 
   /* ============================================================
-     10. TAB AGENDA AKTIF DAN ARSIP
+     10. TAB AGENDA AKTIF, ARSIP, DAN TERBARU
      ============================================================ */
+
+  function isValidView(view) {
+    return ["published", "archived", "latest"].includes(view);
+  }
 
   function updateViewTabs() {
     document.querySelectorAll("[data-agenda-view]").forEach((tab) => {
@@ -553,7 +562,7 @@
   async function switchAgendaView(view) {
     if (state.busy) return;
 
-    if (view !== "published" && view !== "archived") {
+    if (!isValidView(view)) {
       return;
     }
 
@@ -583,23 +592,44 @@
       state.view = "published";
     }
 
+    if (!isValidView(state.view)) {
+      state.view = "published";
+    }
+
     if (elements.agendaList) {
       elements.agendaList.innerHTML =
         '<div class="agenda-loading">Memuat agenda kajian...</div>';
     }
 
     try {
-      let query = state.supabase
-        .from(CONFIG.TABLE)
-        .select(
-          "id, title, description, speaker_name, starts_at, ends_at, location_name, location_address, status"
-        )
-        .eq("status", state.view)
-        .order("starts_at", { ascending: true })
-        .limit(CONFIG.MAX_AGENDAS);
+      let query;
 
-      if (state.role === "member") {
-        query = query.eq("status", "published");
+      if (state.view === "latest") {
+        // Kajian Terbaru: 10 agenda published terbaru
+        // berdasarkan created_at desc.
+        query = state.supabase
+          .from(CONFIG.TABLE)
+          .select(
+            "id, title, description, speaker_name, starts_at, ends_at, location_name, location_address, status, created_at"
+          )
+          .eq("status", "published")
+          .order("created_at", { ascending: false })
+          .limit(CONFIG.MAX_LATEST);
+
+      } else {
+        query = state.supabase
+          .from(CONFIG.TABLE)
+          .select(
+            "id, title, description, speaker_name, starts_at, ends_at, location_name, location_address, status, created_at"
+          )
+          .eq("status", state.view)
+          .order("starts_at", { ascending: true })
+          .limit(CONFIG.MAX_AGENDAS);
+
+        // Member tidak pernah meminta data arsip.
+        if (state.role === "member") {
+          query = query.eq("status", "published");
+        }
       }
 
       const { data, error } = await query;
@@ -663,27 +693,61 @@
     }
 
     if (!state.agendas.length) {
+      const emptyConfig = getEmptyStateConfig();
       elements.agendaList.innerHTML = `
         <div class="agenda-empty">
-          <strong>
-            ${state.view === "published"
-              ? "Belum ada agenda kajian aktif."
-              : "Belum ada agenda dalam arsip."}
-          </strong>
-          <p>
-            ${state.view === "published"
-              ? "Agenda kajian yang diterbitkan akan tampil di sini."
-              : "Agenda yang diarsipkan akan tampil di sini."}
-          </p>
+          <strong>${emptyConfig.title}</strong>
+          <p>${emptyConfig.description}</p>
         </div>
       `;
-
       return;
     }
 
     elements.agendaList.innerHTML = state.agendas
       .map((agenda) => renderAgendaCard(agenda))
       .join("");
+  }
+
+  function getEmptyStateConfig() {
+    switch (state.view) {
+      case "archived":
+        return {
+          title: "Belum ada agenda dalam arsip.",
+          description: "Agenda yang diarsipkan akan tampil di sini."
+        };
+      case "latest":
+        return {
+          title: "Belum ada kajian terbaru.",
+          description: "Agenda yang baru saja diterbitkan akan tampil di sini."
+        };
+      case "published":
+      default:
+        return {
+          title: "Belum ada agenda kajian aktif.",
+          description: "Agenda kajian yang diterbitkan akan tampil di sini."
+        };
+    }
+  }
+
+  function getCardBadgeConfig() {
+    switch (state.view) {
+      case "archived":
+        return {
+          text: "Diarsipkan",
+          cssClass: "status-archived"
+        };
+      case "latest":
+        return {
+          text: "Terbaru",
+          cssClass: "status-active"
+        };
+      case "published":
+      default:
+        return {
+          text: "Diterbitkan",
+          cssClass: "status-active"
+        };
+    }
   }
 
   function renderAgendaCard(agenda) {
@@ -710,9 +774,15 @@
       agenda.location_name
     );
 
+    const badge = getCardBadgeConfig();
+
+    // Tombol aksi:
+    // - published: Edit & Arsipkan
+    // - latest   : Edit & Arsipkan (sama seperti published)
+    // - archived : Pulihkan & Hapus Permanen
     let actions = "";
 
-    if (state.view === "published") {
+    if (state.view === "published" || state.view === "latest") {
       if (can("edit")) {
         actions += `
           <button
@@ -737,7 +807,7 @@
         `;
       }
 
-    } else {
+    } else if (state.view === "archived") {
       if (can("restore")) {
         actions += `
           <button
@@ -781,16 +851,8 @@
         <div class="agenda-card-header">
           <h3>${title}</h3>
 
-          <span class="agenda-status ${
-            state.view === "published"
-              ? "status-active"
-              : "status-archived"
-          }">
-            ${
-              state.view === "published"
-                ? "Diterbitkan"
-                : "Diarsipkan"
-            }
+          <span class="agenda-status ${badge.cssClass}">
+            ${badge.text}
           </span>
         </div>
 
@@ -1107,7 +1169,6 @@
       }
     }
 
-    // Fallback: window.confirm bila modul konfirmasi belum termuat
     const message = [
       options.title,
       options.message,
@@ -1428,7 +1489,7 @@
       }
 
       console.info(
-        "[TARBIYAH] Agenda Kajian v3.2.1 berhasil diinisialisasi.",
+        "[TARBIYAH] Agenda Kajian v3.2.2 berhasil diinisialisasi.",
         {
           role: state.role,
           userId: state.user.id
