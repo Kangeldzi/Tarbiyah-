@@ -447,14 +447,30 @@
           <h3>Formulir Donasi / Infaq</h3>
 
           <form class="donation-form" data-donation-form>
+          
+<!-- NAMA DONATUR -->
+<div class="donation-field">
+  <label for="donor-name">Nama Donatur</label>
+  <input
+    type="text"
+    id="donor-name"
+    name="donor_name"
+    placeholder="Masukkan nama lengkap"
+    autocomplete="name"
+    maxlength="150"
+    required
+  >
+</div>
+
             <div class="donation-field">
               <label for="donation-type">Jenis Donasi</label>
               <select id="donation-type" name="donation_type" required>
-                <option value="">Pilih jenis donasi</option>
-                <option value="infaq_kegiatan">Infaq Kegiatan</option>
-                <option value="donasi_sosial">Donasi Sosial</option>
-                <option value="donasi_umum">Donasi Umum</option>
-              </select>
+  <option value="">Pilih jenis donasi</option>
+  <option value="infaq">Infaq Kegiatan</option>
+  <option value="sedekah">Donasi Sosial / Sedekah</option>
+  <option value="donasi_umum">Donasi Umum</option>
+  <option value="program_khusus">Program Khusus</option>
+</select>
             </div>
 
             <div class="donation-field">
@@ -484,12 +500,30 @@
             <div class="donation-field">
               <label for="donation-method">Metode Pembayaran</label>
               <select id="donation-method" name="payment_method" required>
-                <option value="">Pilih metode pembayaran</option>
-                <option value="transfer_bank">Transfer Bank</option>
-                <option value="e_wallet">E-Wallet</option>
-                <option value="tunai">Tunai melalui pengurus</option>
-              </select>
-            </div>
+  <option value="">Pilih metode pembayaran</option>
+  <option value="bank_transfer">Transfer Bank</option>
+  <option value="e_wallet">E-Wallet</option>
+  <option value="cash">Bayar Langsung / Tunai</option>
+</select>
+              
+            <!-- 6D. BUKTI PEMBAYARAN -->
+<div class="donation-field" id="donation-proof-field">
+  <label for="donation-proof">Bukti Pembayaran</label>
+
+  <input
+    type="file"
+    id="donation-proof"
+    name="payment_proof"
+    accept="image/jpeg,image/png,image/webp,application/pdf"
+  >
+
+  <small>
+    Unggah bukti transfer atau pembayaran E-Wallet.
+    Format JPG, PNG, WebP, atau PDF. Maksimal 2 MB.
+    Tidak wajib untuk pembayaran tunai.
+  </small>
+</div>
+</div>
 
             <div class="donation-field">
               <label for="donation-note">Pesan / Catatan (opsional)</label>
@@ -559,55 +593,425 @@
   <script src="./js/module-shell.js"></script>
   <script src="./js/pwa.js"></script>
 
-  <!-- LOGIC JS DONASI -->
-  <script>
-    (() => {
-      const year = document.querySelector("[data-current-year]");
-      if (year) {
-        year.textContent = new Date().getFullYear();
-      }
+<!-- LOGIC JS DONASI -->
+<script>
+(() => {
+  "use strict";
 
-      const amountInput = document.querySelector("#donation-amount");
-      const amountButtons = document.querySelectorAll("[data-amount]");
+  // -----------------------------------------------------
+  // 1. ELEMEN DAN KONFIGURASI
+  // -----------------------------------------------------
+  const year = document.querySelector("[data-current-year]");
+  const form = document.querySelector("[data-donation-form]");
+  const message = document.querySelector("[data-donation-message]");
+  const amountInput = document.querySelector("#donation-amount");
+  const amountButtons = document.querySelectorAll("[data-amount]");
 
-      amountButtons.forEach(button => {
-        button.addEventListener("click", () => {
-          amountButtons.forEach(item => item.classList.remove("is-selected"));
-          button.classList.add("is-selected");
+  const donorNameInput = document.querySelector("#donor-name");
+  const donationTypeInput = document.querySelector("#donation-type");
+  const paymentMethodInput = document.querySelector("#donation-method");
+  const proofInput = document.querySelector("#donation-proof");
+  const proofField = document.querySelector("#donation-proof-field");
+  const noteInput = document.querySelector("#donation-note");
+  const historyContainer = document.querySelector("[data-donation-history]");
 
-          if (amountInput) {
-            amountInput.value = button.dataset.amount;
-          }
-        });
+  const MAX_PROOF_SIZE = 2 * 1024 * 1024;
+  const ALLOWED_PROOF_TYPES = [
+    "image/jpeg",
+    "image/png",
+    "image/webp",
+    "application/pdf"
+  ];
+
+  if (year) {
+    year.textContent = new Date().getFullYear();
+  }
+
+  // -----------------------------------------------------
+  // 2. HELPER PESAN
+  // -----------------------------------------------------
+  function showMessage(text, type = "info") {
+    if (!message) return;
+
+    message.textContent = text;
+    message.dataset.type = type;
+    message.setAttribute("role", "status");
+  }
+
+  function getClient() {
+    return window.tarbiyahSupabase || null;
+  }
+
+  function formatRupiah(value) {
+    return new Intl.NumberFormat("id-ID", {
+      style: "currency",
+      currency: "IDR",
+      maximumFractionDigits: 0
+    }).format(Number(value) || 0);
+  }
+
+  function formatDate(value) {
+    if (!value) return "-";
+
+    return new Date(value).toLocaleString("id-ID", {
+      dateStyle: "medium",
+      timeStyle: "short"
+    });
+  }
+
+  // -----------------------------------------------------
+  // 3. TOMBOL NOMINAL DONASI
+  // -----------------------------------------------------
+  amountButtons.forEach(button => {
+    button.addEventListener("click", () => {
+      amountButtons.forEach(item => {
+        item.classList.remove("is-selected");
       });
 
+      button.classList.add("is-selected");
+
       if (amountInput) {
-        amountInput.addEventListener("input", () => {
-          amountButtons.forEach(button => {
-            button.classList.toggle(
-              "is-selected",
-              button.dataset.amount === amountInput.value
+        amountInput.value = button.dataset.amount || "";
+      }
+    });
+  });
+
+  if (amountInput) {
+    amountInput.addEventListener("input", () => {
+      amountButtons.forEach(button => {
+        button.classList.toggle(
+          "is-selected",
+          button.dataset.amount === amountInput.value
+        );
+      });
+    });
+  }
+
+  // -----------------------------------------------------
+  // 4. PENGATURAN BUKTI PEMBAYARAN
+  // -----------------------------------------------------
+  function updateProofRequirement() {
+    if (!paymentMethodInput || !proofInput) return;
+
+    const method = paymentMethodInput.value;
+    const requiresProof = (
+      method === "bank_transfer" ||
+      method === "e_wallet"
+    );
+
+    proofInput.required = requiresProof;
+
+    if (proofField) {
+      proofField.hidden = method === "cash";
+    }
+
+    if (!requiresProof) {
+      proofInput.value = "";
+    }
+  }
+
+  if (paymentMethodInput) {
+    paymentMethodInput.addEventListener(
+      "change",
+      updateProofRequirement
+    );
+
+    updateProofRequirement();
+  }
+
+  // -----------------------------------------------------
+  // 5. RENDER RIWAYAT DONASI
+  // -----------------------------------------------------
+  function renderHistory(rows) {
+    if (!historyContainer) return;
+
+    historyContainer.replaceChildren();
+
+    if (!rows || rows.length === 0) {
+      const empty = document.createElement("p");
+      empty.className = "donation-history-empty";
+      empty.textContent = "Belum ada riwayat donasi.";
+      historyContainer.appendChild(empty);
+      return;
+    }
+
+    rows.forEach(item => {
+      const card = document.createElement("div");
+      card.className = "donation-history-item";
+
+      const title = document.createElement("strong");
+      title.textContent = item.donation_type || "Donasi";
+
+      const amount = document.createElement("p");
+      amount.textContent = formatRupiah(item.amount);
+
+      const status = document.createElement("p");
+      status.textContent = "Status: " + (
+        item.status || "Belum diketahui"
+      );
+
+      const date = document.createElement("small");
+      date.textContent = formatDate(item.created_at);
+
+      card.append(title, amount, status, date);
+      historyContainer.appendChild(card);
+    });
+  }
+
+  // -----------------------------------------------------
+  // 6. MEMUAT RIWAYAT DONASI PENGGUNA
+  // -----------------------------------------------------
+  async function loadDonationHistory() {
+    if (!historyContainer) return;
+
+    const client = getClient();
+
+    if (!client) {
+      showMessage("Koneksi Supabase belum tersedia.", "error");
+      return;
+    }
+
+    const { data: authData, error: authError } =
+      await client.auth.getUser();
+
+    if (authError || !authData.user) {
+      renderHistory([]);
+      return;
+    }
+
+    const { data, error } = await client
+      .from("donations")
+      .select("id, donation_type, amount, status, created_at")
+      .eq("donor_user_id", authData.user.id)
+      .order("created_at", { ascending: false });
+
+    if (error) {
+      console.error("Gagal memuat riwayat donasi:", error);
+      showMessage("Riwayat donasi belum dapat dimuat.", "error");
+      return;
+    }
+
+    renderHistory(data || []);
+  }
+
+  // -----------------------------------------------------
+  // 7. VALIDASI BUKTI PEMBAYARAN
+  // -----------------------------------------------------
+  function validateProof(file) {
+    if (!file) {
+      return "Silakan pilih file bukti pembayaran.";
+    }
+
+    if (!ALLOWED_PROOF_TYPES.includes(file.type)) {
+      return "Format bukti harus JPG, PNG, WebP, atau PDF.";
+    }
+
+    if (file.size > MAX_PROOF_SIZE) {
+      return "Ukuran bukti pembayaran maksimal 2 MB.";
+    }
+
+    return null;
+  }
+
+  // -----------------------------------------------------
+  // 8. SUBMIT FORM DONASI
+  // -----------------------------------------------------
+  if (form) {
+    form.addEventListener("submit", async event => {
+      event.preventDefault();
+
+      if (!form.reportValidity()) return;
+
+      const client = getClient();
+
+      if (!client) {
+        showMessage("Supabase belum siap. Silakan muat ulang halaman.", "error");
+        return;
+      }
+
+      const donorName = donorNameInput?.value.trim() || "";
+      const donationType = donationTypeInput?.value || "";
+      const paymentMethod = paymentMethodInput?.value || "";
+      const amount = Number(amountInput?.value || 0);
+      const note = noteInput?.value.trim() || "";
+      const proofFile = proofInput?.files?.[0] || null;
+
+      if (!donorName) {
+        showMessage("Nama donatur wajib diisi.", "error");
+        donorNameInput?.focus();
+        return;
+      }
+
+      if (!Number.isSafeInteger(amount) || amount <= 0) {
+        showMessage("Nominal donasi harus berupa angka positif.", "error");
+        amountInput?.focus();
+        return;
+      }
+
+      if (!["bank_transfer", "e_wallet", "cash"].includes(paymentMethod)) {
+        showMessage("Metode pembayaran tidak valid.", "error");
+        return;
+      }
+
+      if (paymentMethod !== "cash") {
+        const proofError = validateProof(proofFile);
+
+        if (proofError) {
+          showMessage(proofError, "error");
+          proofInput?.focus();
+          return;
+        }
+      }
+
+      const submitButton = form.querySelector(
+        'button[type="submit"]'
+      );
+
+      if (submitButton) {
+        submitButton.disabled = true;
+        submitButton.textContent = "Memproses...";
+      }
+
+      try {
+        // 8A. Pastikan pengguna sudah login
+        const { data: authData, error: authError } =
+          await client.auth.getUser();
+
+        if (authError || !authData.user) {
+          throw new Error("Silakan login terlebih dahulu untuk berdonasi.");
+        }
+
+        const user = authData.user;
+
+        // 8B. Simpan data utama donasi
+        const { data: donation, error: donationError } = await client
+          .from("donations")
+          .insert({
+            donor_user_id: user.id,
+            donor_name: donorName,
+            donation_type: donationType,
+            amount: amount,
+            note: note || null,
+            status: "pending"
+          })
+          .select("id")
+          .single();
+
+        if (donationError) {
+          throw donationError;
+        }
+
+        // 8C. Proses pembayaran tunai
+        if (paymentMethod === "cash") {
+          const { error: cashError } = await client.rpc(
+            "submit_cash_donation_payment",
+            {
+              p_donation_id: donation.id,
+              p_amount: amount
+            }
+          );
+
+          if (cashError) {
+            throw new Error(
+              "Data donasi tersimpan, tetapi pengajuan tunai gagal: " +
+              cashError.message
             );
-          });
-        });
-      }
-
-      const form = document.querySelector("[data-donation-form]");
-      const message = document.querySelector("[data-donation-message]");
-
-      if (form) {
-        form.addEventListener("submit", event => {
-          event.preventDefault();
-
-          if (!form.reportValidity()) return;
-
-          if (message) {
-            message.textContent =
-              "Donasi belum diproses. Sistem pembayaran dan verifikasi resmi belum diaktifkan.";
           }
+
+          showMessage(
+            "Pengajuan donasi tunai berhasil dicatat. " +
+            "Silakan serahkan uang kepada Admin/Super Admin. " +
+            "Donasi belum dianggap lunas sampai dikonfirmasi.",
+            "success"
+          );
+
+        } else {
+          // 8D. Upload bukti pembayaran
+          const safeFileName = proofFile.name
+            .replace(/[^a-zA-Z0-9._-]/g, "_")
+            .slice(-100);
+
+          const uniqueFileName =
+            Date.now() + "_" + safeFileName;
+
+          const storagePath =
+            user.id + "/" +
+            donation.id + "/" +
+            uniqueFileName;
+
+          const { error: uploadError } = await client.storage
+            .from("donation-proofs")
+            .upload(storagePath, proofFile, {
+              contentType: proofFile.type,
+              upsert: false
+            });
+
+          if (uploadError) {
+            throw new Error(
+              "Data donasi tersimpan, tetapi upload bukti gagal: " +
+              uploadError.message
+            );
+          }
+
+          // 8E. Kirim pembayaran melalui RPC
+          const { error: paymentError } = await client.rpc(
+            "submit_donation_payment",
+            {
+              p_donation_id: donation.id,
+              p_amount: amount,
+              p_payment_method: paymentMethod,
+              p_proof_storage_path: storagePath,
+              p_payment_reference: null
+            }
+          );
+
+          if (paymentError) {
+            throw new Error(
+              "Bukti pembayaran sudah terunggah, tetapi pengajuan " +
+              "pembayaran gagal: " + paymentError.message
+            );
+          }
+
+          showMessage(
+            "Pengajuan donasi berhasil dikirim. " +
+            "Pembayaran menunggu pemeriksaan Admin/Super Admin.",
+            "success"
+          );
+        }
+
+        form.reset();
+        amountButtons.forEach(button => {
+          button.classList.remove("is-selected");
         });
+
+        updateProofRequirement();
+        await loadDonationHistory();
+
+      } catch (error) {
+        console.error("Proses donasi gagal:", error);
+
+        showMessage(
+          error.message || "Terjadi kesalahan saat memproses donasi.",
+          "error"
+        );
+
+        await loadDonationHistory();
+
+      } finally {
+        if (submitButton) {
+          submitButton.disabled = false;
+          submitButton.textContent = "Lanjutkan Donasi";
+        }
       }
-    })();
-  </script>
+    });
+  }
+
+  // -----------------------------------------------------
+  // 9. INISIALISASI RIWAYAT
+  // -----------------------------------------------------
+  loadDonationHistory();
+
+})();
+</script> 
 </body>
 </html>
