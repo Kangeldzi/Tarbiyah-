@@ -550,8 +550,9 @@
             </button>
 
             <div class="donation-notice" data-donation-message aria-live="polite">
-              Formulir ini belum memproses transaksi pembayaran.
-            </div>
+            Pengajuan donasi akan dicatat oleh sistem dan menunggu verifikasi
+            Admin/Super Admin. Donasi tunai menunggu konfirmasi penerimaan.   
+          </div>            
           </form>
 
           <div class="donation-security" style="margin-top:14px;">
@@ -1150,7 +1151,7 @@
           );
         }
 
-        // -------------------------------------------------
+                // -------------------------------------------------
         // 8O. RESET FORM SETELAH PROSES BERHASIL
         // -------------------------------------------------
 
@@ -1162,7 +1163,22 @@
 
         updateProofRequirement();
 
-        await loadDonationHistory();
+        // Muat ulang riwayat tanpa mengubah status transaksi
+        // apabila pemuatan riwayat mengalami kegagalan.
+        try {
+          await loadDonationHistory();
+        } catch (historyError) {
+          console.error(
+            "Transaksi berhasil, tetapi riwayat gagal dimuat:",
+            historyError
+          );
+
+          showMessage(
+            "Pengajuan donasi berhasil diproses, tetapi riwayat " +
+            "belum dapat dimuat. Silakan muat ulang halaman.",
+            "success"
+          );
+        }
 
       } catch (error) {
 
@@ -1188,10 +1204,15 @@
 
         // Jangan menghapus data donasi atau bukti
         // yang mungkin sudah berhasil tersimpan.
-        await loadDonationHistory();
-
-      } finally {
-
+        try {
+          await loadDonationHistory();
+        } catch (historyError) {
+          console.error(
+            "Riwayat gagal dimuat setelah proses donasi:",
+            historyError
+          );
+        }
+        
         // -------------------------------------------------
         // 8Q. AKTIFKAN KEMBALI TOMBOL
         // -------------------------------------------------
@@ -1204,8 +1225,6 @@
     });
   }
 
-  
-  
   // -----------------------------------------------------
   // 9. INISIALISASI RIWAYAT DONASI
   // -----------------------------------------------------
