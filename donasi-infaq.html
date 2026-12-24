@@ -389,8 +389,77 @@
 .donation-settings-access[hidden] {
     display: none !important;
 }
+
+  /* =====================================================
+   NAVIGASI DONASI - LAYOUT PROFESIONAL
+===================================================== */
+
+.donation-page-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    gap: 12px;
+
+    width: 100%;
+    margin: 0 0 24px;
+    padding: 0 0 4px;
+
+    box-sizing: border-box;
+}
+
+.donation-page-actions > a,
+.donation-page-actions > button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+
+    min-height: 42px;
+    padding: 10px 16px;
+
+    border-radius: 10px;
+    box-sizing: border-box;
+
+    font-size: .85rem;
+    font-weight: 700;
+    line-height: 1.2;
+
+    text-decoration: none;
+    white-space: nowrap;
+}
+
+.donation-page-actions .donation-settings-access {
+    color: #fff !important;
+    background: #059669;
+    border: 1px solid #059669;
+}
+
+.donation-page-actions .donation-settings-access:hover {
+    background: #047857;
+    border-color: #047857;
+    transform: translateY(-1px);
+}
+
+.donation-page-actions .donation-settings-access[hidden] {
+    display: none !important;
+}
+
+@media (max-width: 480px) {
+    .donation-page-actions {
+        gap: 10px;
+        margin-bottom: 22px;
+    }
+
+    .donation-page-actions > a,
+    .donation-page-actions > button {
+        min-height: 40px;
+        padding: 9px 12px;
+        font-size: .8rem;
+    }
+}
     
-  </style>
+</style>
 </head>
 
 <body class="auth-pending">
@@ -427,8 +496,14 @@
          MAIN CONTENT
     ========================================== -->
     <main class="app-main">
+      
+      <!-- =====================================================
+     NAVIGASI HALAMAN DONASI
+     ====================================================== -->
 
-      <!-- 1. TOMBOL BACK (UKURAN SVG TERKUNCI & JARAK AMAN) -->
+     <div class="donation-page-actions">
+
+    <!-- 1. TOMBOL BACK (UKURAN SVG TERKUNCI & JARAK AMAN) -->
       <div class="page-header-nav">
         <a href="./dashboard.html" class="tarbiyah-page-nav__button" aria-label="Kembali ke Dashboard">
           <span class="tarbiyah-page-nav__icon">
@@ -439,25 +514,21 @@
           </span>
           <span class="tarbiyah-page-nav__label">Kembali ke Dashboard</span>
         </a>
-      
+        
+    <!-- TOMBOL PENGATURAN REKENING -->
+    <a
+        href="./donasi-pengaturan.html"
+        id="btnDonationSettings"
+        class="donation-settings-access"
+        hidden
+        aria-label="Pengaturan Rekening Donasi">
 
-      <!-- =====================================================
-     TOMBOL AKSES PENGATURAN DONASI
-     KHUSUS ADMIN DAN SUPER ADMIN
-     ====================================================== -->
+        <i class="fas fa-cog"></i>
+        <span>Pengaturan Rekening</span>
 
-<a
-    href="./donasi-pengaturan.html"
-    id="btnDonationSettings"
-    class="donation-settings-access"
-    hidden
-    aria-label="Pengaturan Rekening Donasi">
+     </a>
 
-    <i class="fas fa-cog"></i>
-    <span>Pengaturan Rekening</span>
-
-</a>
-  </div>
+     </div>
       
       <!-- 2. HERO SECTION -->
       <section class="donation-hero">
