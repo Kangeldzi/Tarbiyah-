@@ -351,7 +351,71 @@
                 flex: 1;
             }
         }
-    </style>
+
+        /* =====================================================
+   HEADER DAN TOMBOL KEMBALI KE DONASI
+===================================================== */
+
+.donation-settings-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 16px;
+    margin-bottom: 24px;
+}
+
+.donation-settings-heading {
+    flex: 1 1 260px;
+    min-width: 0;
+}
+
+.donation-back-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 9px;
+
+    min-height: 42px;
+    padding: 10px 16px;
+
+    border: 1px solid var(--border-color, rgba(148,163,184,.3));
+    border-radius: 10px;
+
+    background: var(--surface-hover, rgba(148,163,184,.12));
+    color: var(--text-color, inherit) !important;
+
+    font-size: .85rem;
+    font-weight: 700;
+    text-decoration: none !important;
+    white-space: nowrap;
+
+    transition: .2s ease;
+}
+
+.donation-back-button:hover {
+    background: var(--donasi-primary);
+    border-color: var(--donasi-primary);
+    color: #fff !important;
+    transform: translateY(-1px);
+}
+
+@media (max-width: 600px) {
+    .donation-settings-header {
+        align-items: flex-start;
+        gap: 14px;
+    }
+
+    .donation-settings-heading {
+        flex-basis: 100%;
+    }
+
+    .donation-back-button {
+        width: 100%;
+    }
+}
+        
+</style>
 </head>
 
 <body class="dashboard-page auth-pending">
@@ -364,19 +428,36 @@
     <main class="dashboard-main">
         <section class="donation-settings-page">
 
-            <header class="donation-settings-header">
-                <div>
-                    <h1 class="donation-settings-title">
-                        <i class="fas fa-hand-holding-heart"></i>
-                        Pengaturan Donasi
-                    </h1>
+    <!-- =====================================================
+     HEADER PENGATURAN DONASI
+    ====================================================== -->
 
-                    <p class="donation-settings-subtitle">
-                        Kelola rekening Bank dan nomor E-Wallet
-                        penerimaan donasi TARBIYAH.
-                    </p>
-                </div>
-            </header>
+  <header class="donation-settings-header">
+
+    <div class="donation-settings-heading">
+
+        <h1 class="donation-settings-title">
+            <i class="fas fa-hand-holding-heart"></i>
+            Pengaturan Donasi
+        </h1>
+
+        <p class="donation-settings-subtitle">
+            Kelola rekening Bank dan nomor E-Wallet
+            penerimaan donasi TARBIYAH.
+        </p>
+
+    </div>
+
+    <a
+        href="./donasi-infaq.html"
+        class="donation-back-button">
+
+        <i class="fas fa-arrow-left"></i>
+        <span>Kembali ke Donasi</span>
+
+    </a>
+
+</header>
 
             <!-- PESAN SISTEM -->
             <div
