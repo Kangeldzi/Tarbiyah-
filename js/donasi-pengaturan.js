@@ -1,0 +1,2349 @@
+
+/* =========================================================
+   TARBIYAH — DONASI & INFAQ
+   Modul Pengaturan Rekening dan E-Wallet
+   File    : js/donasi-pengaturan.js
+   Version : 1.0.0
+   ========================================================= */
+
+(function () {
+    "use strict";
+
+    // -----------------------------------------------------
+    // 1. KONFIGURASI MODUL
+    // -----------------------------------------------------
+
+    const CONFIG = {
+        TABLE: "donation_payment_methods",
+
+        PAGE_TITLE: "Pengaturan Pembayaran Donasi",
+
+        ALLOWED_ROLES: [
+            "admin",
+            "super_admin"
+        ],
+
+        PROVIDER_TYPES: {
+            BANK: "bank",
+            E_WALLET: "e_wallet"
+        },
+
+        DEFAULT_SORT_ORDER: 0,
+
+        MAX_ACCOUNT_NUMBER_LENGTH: 50,
+        MAX_PROVIDER_NAME_LENGTH: 80,
+        MAX_ACCOUNT_NAME_LENGTH: 120,
+        MAX_DESCRIPTION_LENGTH: 250,
+
+        DEBUG: true
+    };
+
+
+    // -----------------------------------------------------
+    // 2. STATUS MODUL
+    // -----------------------------------------------------
+
+    const STATUS = {
+        INITIALIZING: "initializing",
+        READY: "ready",
+        LOADING: "loading",
+        SAVING: "saving",
+        ERROR: "error",
+        DENIED: "denied"
+    };
+
+
+    // -----------------------------------------------------
+    // 3. STATE MODUL
+    // -----------------------------------------------------
+
+    const STATE = {
+        status: STATUS.INITIALIZING,
+
+        supabase: null,
+
+        session: null,
+
+        currentUser: null,
+
+        currentRole: null,
+
+        paymentMethods: [],
+
+        filteredMethods: [],
+
+        editingId: null,
+
+        selectedProviderType: "all",
+
+        selectedStatus: "all",
+
+        isLoading: false,
+
+        isSaving: false,
+
+        initialized: false
+    };
+
+
+    // -----------------------------------------------------
+    // 4. REFERENSI DOM
+    // -----------------------------------------------------
+
+    const DOM = {};
+
+
+    // -----------------------------------------------------
+    // 5. LOGGER MODUL
+    // -----------------------------------------------------
+
+    function logInfo(message, data = null) {
+        if (!CONFIG.DEBUG) return;
+
+        console.info(
+            "[TARBIYAH DONASI]",
+            message,
+            data ?? ""
+        );
+    }
+
+
+    function logError(message, error = null) {
+        console.error(
+            "[TARBIYAH DONASI ERROR]",
+            message,
+            error ?? ""
+        );
+    }
+
+
+    // -----------------------------------------------------
+    // 6. NORMALISASI ROLE
+    // -----------------------------------------------------
+
+    function normalizeRole(role) {
+        return String(role || "")
+            .trim()
+            .toLowerCase()
+            .replace(/[\s-]+/g, "_");
+    }
+
+
+    // -----------------------------------------------------
+    // 7. HELPER DASAR
+    // -----------------------------------------------------
+
+    function getElement(selector) {
+        return document.querySelector(selector);
+    }
+
+
+    function getElements(selector) {
+        return Array.from(
+            document.querySelectorAll(selector)
+        );
+    }
+
+
+    function escapeHTML(value) {
+        return String(value ?? "")
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;")
+            .replace(/'/g, "&#039;");
+    }
+
+
+    function getErrorMessage(error) {
+        if (!error) {
+            return "Terjadi kesalahan yang tidak diketahui.";
+        }
+
+        return (
+            error.message ||
+            error.details ||
+            error.hint ||
+            "Terjadi kesalahan saat memproses permintaan."
+        );
+    }
+
+
+    // -----------------------------------------------------
+    // 8. VALIDASI AKSES ADMIN
+    // -----------------------------------------------------
+
+    function isAdmin() {
+        return CONFIG.ALLOWED_ROLES.includes(
+            normalizeRole(STATE.currentRole)
+        );
+    }
+
+
+    // -----------------------------------------------------
+    // 9. VALIDASI STATUS MODUL
+    // -----------------------------------------------------
+
+    function setStatus(status) {
+        STATE.status = status;
+
+        logInfo("Status modul berubah:", status);
+    }
+
+
+    // -----------------------------------------------------
+    // 10. PEMERIKSAAN KETERSEDIAAN SUPABASE
+    // -----------------------------------------------------
+
+    function getSupabaseClient() {
+        const client = window.tarbiyahSupabase;
+
+        if (!client) {
+            throw new Error(
+                "Koneksi Supabase TARBIYAH belum tersedia."
+            );
+        }
+
+        return client;
+    }
+
+
+    
+    // -----------------------------------------------------
+    // 11. NOTIFIKASI
+    // -----------------------------------------------------
+
+    function showAlert(message, type = "info") {
+        const alertBox =
+            DOM.alert ||
+            getElement("#donationSettingsAlert");
+
+        if (!alertBox) {
+            console[type === "error" ? "error" : "log"](
+                "[TARBIYAH DONASI]",
+                message
+            );
+            return;
+        }
+
+        const allowedTypes = [
+            "success",
+            "error",
+            "warning",
+            "info"
+        ];
+
+        const alertType = allowedTypes.includes(type)
+            ? type
+            : "info";
+
+        alertBox.textContent = String(message || "");
+
+        alertBox.className =
+            "donation-settings-alert is-visible alert-" +
+            alertType;
+
+        alertBox.hidden = false;
+
+        alertBox.setAttribute("role", "alert");
+        alertBox.setAttribute("aria-live", "polite");
+    }
+
+
+    function hideAlert() {
+        const alertBox =
+            DOM.alert ||
+            getElement("#donationSettingsAlert");
+
+        if (!alertBox) return;
+
+        alertBox.textContent = "";
+
+        alertBox.className =
+            "donation-settings-alert";
+
+        alertBox.hidden = true;
+    }
+
+
+    // -----------------------------------------------------
+    // 12. STATUS LOADING
+    // -----------------------------------------------------
+
+    function setLoading(isLoading, message = "Memuat data...") {
+        STATE.isLoading = Boolean(isLoading);
+
+        const loadingElement =
+            DOM.loading ||
+            getElement("#donationSettingsLoading");
+
+        const contentElement =
+            DOM.content ||
+            getElement("#donationSettingsContent");
+
+        if (loadingElement) {
+            loadingElement.hidden = !STATE.isLoading;
+
+            const messageElement =
+                loadingElement.querySelector(
+                    "[data-loading-message]"
+                );
+
+            if (messageElement) {
+                messageElement.textContent = message;
+            }
+        }
+
+        if (contentElement) {
+            contentElement.setAttribute(
+                "aria-busy",
+                String(STATE.isLoading)
+            );
+        }
+    }
+
+
+    // -----------------------------------------------------
+    // 13. STATUS TOMBOL
+    // -----------------------------------------------------
+
+    function setButtonLoading(
+        button,
+        isLoading,
+        loadingText = "Menyimpan..."
+    ) {
+        if (!button) return;
+
+        if (isLoading) {
+            if (!button.dataset.originalText) {
+                button.dataset.originalText =
+                    button.textContent.trim();
+            }
+
+            button.disabled = true;
+
+            button.setAttribute(
+                "aria-busy",
+                "true"
+            );
+
+            button.textContent = loadingText;
+
+            return;
+        }
+
+        button.disabled = false;
+
+        button.removeAttribute("aria-busy");
+
+        if (button.dataset.originalText) {
+            button.textContent =
+                button.dataset.originalText;
+
+            delete button.dataset.originalText;
+        }
+    }
+
+
+    // -----------------------------------------------------
+    // 14. FORMAT NOMOR REKENING
+    // -----------------------------------------------------
+
+    function normalizeAccountNumber(value) {
+        return String(value || "")
+            .trim()
+            .replace(/\s+/g, "");
+    }
+
+
+    // -----------------------------------------------------
+    // 15. FORMAT LABEL JENIS PEMBAYARAN
+    // -----------------------------------------------------
+
+    function getProviderTypeLabel(type) {
+        switch (normalizeRole(type)) {
+            case CONFIG.PROVIDER_TYPES.BANK:
+                return "Bank";
+
+            case CONFIG.PROVIDER_TYPES.E_WALLET:
+                return "E-Wallet";
+
+            default:
+                return "Tidak diketahui";
+        }
+    }
+
+
+    // -----------------------------------------------------
+    // 16. FORMAT STATUS REKENING
+    // -----------------------------------------------------
+
+    function getActiveStatusLabel(isActive) {
+        return isActive
+            ? "Aktif"
+            : "Nonaktif";
+    }
+
+
+    // -----------------------------------------------------
+    // 17. FORMAT TANGGAL
+    // -----------------------------------------------------
+
+    function formatDate(value) {
+        if (!value) return "-";
+
+        const date = new Date(value);
+
+        if (Number.isNaN(date.getTime())) {
+            return "-";
+        }
+
+        return new Intl.DateTimeFormat("id-ID", {
+            day: "2-digit",
+            month: "long",
+            year: "numeric",
+            hour: "2-digit",
+            minute: "2-digit",
+            timeZone: "Asia/Jakarta"
+        }).format(date);
+    }
+
+
+    // -----------------------------------------------------
+    // 18. RESET STATUS FORM
+    // -----------------------------------------------------
+
+    function resetEditingState() {
+        STATE.editingId = null;
+
+        STATE.isSaving = false;
+    }
+
+
+    // -----------------------------------------------------
+    // 19. PEMBERSIHAN INPUT
+    // -----------------------------------------------------
+
+    function cleanInput(value) {
+        return String(value ?? "").trim();
+    }
+
+
+    
+    // -----------------------------------------------------
+    // 20. INISIALISASI REFERENSI DOM
+    // -----------------------------------------------------
+
+    function initDOM() {
+        DOM.alert = getElement(
+            "#donationSettingsAlert"
+        );
+
+        DOM.loading = getElement(
+            "#donationSettingsLoading"
+        );
+
+        DOM.content = getElement(
+            "#donationSettingsContent"
+        );
+
+        DOM.form = getElement(
+            "#donationMethodForm"
+        );
+
+        DOM.formTitle = getElement(
+            "#donationMethodFormTitle"
+        );
+
+        DOM.formSubmit = getElement(
+            "#donationMethodSubmit"
+        );
+
+        DOM.formCancel = getElement(
+            "#donationMethodCancel"
+        );
+
+        DOM.formReset = getElement(
+            "#donationMethodReset"
+        );
+
+        DOM.methodId = getElement(
+            "#donationMethodId"
+        );
+
+        DOM.providerType = getElement(
+            "#providerType"
+        );
+
+        DOM.providerName = getElement(
+            "#providerName"
+        );
+
+        DOM.accountNumber = getElement(
+            "#accountNumber"
+        );
+
+        DOM.accountName = getElement(
+            "#accountName"
+        );
+
+        DOM.branch = getElement(
+            "#accountBranch"
+        );
+
+        DOM.description = getElement(
+            "#accountDescription"
+        );
+
+        DOM.sortOrder = getElement(
+            "#sortOrder"
+        );
+
+        DOM.methodList = getElement(
+            "#donationMethodList"
+        );
+
+        DOM.methodCount = getElement(
+            "#donationMethodCount"
+        );
+
+        DOM.filterType = getElement(
+            "#filterProviderType"
+        );
+
+        DOM.filterStatus = getElement(
+            "#filterMethodStatus"
+        );
+
+        DOM.emptyState = getElement(
+            "#donationMethodEmpty"
+        );
+
+        DOM.userInfo = getElement(
+            "#donationSettingsUserInfo"
+        );
+
+        DOM.pageAccess = getElement(
+            "#donationSettingsAccess"
+        );
+
+        DOM.pageContent = getElement(
+            "#donationSettingsContent"
+        );
+
+        DOM.refreshButton = getElement(
+            "#refreshDonationMethods"
+        );
+
+        DOM.formSection = getElement(
+            "#donationMethodFormSection"
+        );
+
+        DOM.listSection = getElement(
+            "#donationMethodListSection"
+        );
+
+        logInfo("Referensi DOM berhasil diinisialisasi.");
+    }
+
+
+    // -----------------------------------------------------
+    // 21. PEMERIKSAAN ELEMEN WAJIB
+    // -----------------------------------------------------
+
+    function validateDOM() {
+        const requiredElements = [
+            {
+                name: "Form pengaturan",
+                element: DOM.form
+            },
+            {
+                name: "Jenis penyedia pembayaran",
+                element: DOM.providerType
+            },
+            {
+                name: "Nama bank atau e-wallet",
+                element: DOM.providerName
+            },
+            {
+                name: "Nomor rekening atau nomor e-wallet",
+                element: DOM.accountNumber
+            },
+            {
+                name: "Daftar rekening",
+                element: DOM.methodList
+            }
+        ];
+
+        const missingElements = requiredElements
+            .filter(item => !item.element)
+            .map(item => item.name);
+
+        if (missingElements.length > 0) {
+            const message =
+                "Komponen halaman belum lengkap: " +
+                missingElements.join(", ");
+
+            logError(message);
+
+            showAlert(message, "error");
+
+            return false;
+        }
+
+        return true;
+    }
+
+
+    // -----------------------------------------------------
+    // 22. PENGATURAN TAMPILAN AKSES
+    // -----------------------------------------------------
+
+    function showAccessDenied(message) {
+        setStatus(STATUS.DENIED);
+
+        if (DOM.pageAccess) {
+            DOM.pageAccess.hidden = false;
+            DOM.pageAccess.textContent = message;
+        }
+
+        if (DOM.pageContent) {
+            DOM.pageContent.hidden = true;
+        }
+
+        showAlert(message, "error");
+    }
+
+
+    function showAuthorizedPage() {
+        if (DOM.pageAccess) {
+            DOM.pageAccess.hidden = true;
+        }
+
+        if (DOM.pageContent) {
+            DOM.pageContent.hidden = false;
+        }
+
+        if (DOM.userInfo && STATE.currentUser) {
+            DOM.userInfo.textContent =
+                STATE.currentUser.email ||
+                "Administrator TARBIYAH";
+        }
+    }
+
+
+    // -----------------------------------------------------
+    // 23. PEMBERSIHAN FORM
+    // -----------------------------------------------------
+
+    function clearForm() {
+        if (DOM.form) {
+            DOM.form.reset();
+        }
+
+        if (DOM.methodId) {
+            DOM.methodId.value = "";
+        }
+
+        if (DOM.sortOrder) {
+            DOM.sortOrder.value =
+                CONFIG.DEFAULT_SORT_ORDER;
+        }
+
+        resetEditingState();
+
+        if (DOM.formTitle) {
+            DOM.formTitle.textContent =
+                "Tambah Rekening Pembayaran";
+        }
+
+        if (DOM.formSubmit) {
+            DOM.formSubmit.textContent =
+                "Simpan Rekening";
+        }
+
+        if (DOM.formCancel) {
+            DOM.formCancel.hidden = true;
+        }
+
+        hideAlert();
+    }
+
+
+    // -----------------------------------------------------
+    // 24. MODE FORM TAMBAH
+    // -----------------------------------------------------
+
+    function setCreateMode() {
+        clearForm();
+
+        STATE.editingId = null;
+
+        if (DOM.formTitle) {
+            DOM.formTitle.textContent =
+                "Tambah Rekening Pembayaran";
+        }
+
+        if (DOM.formSubmit) {
+            DOM.formSubmit.textContent =
+                "Simpan Rekening";
+        }
+
+        if (DOM.formCancel) {
+            DOM.formCancel.hidden = true;
+        }
+    }
+
+
+    
+    // -----------------------------------------------------
+    // 25. AMBIL SESSION SUPABASE
+    // -----------------------------------------------------
+
+    async function getCurrentSession() {
+        try {
+            STATE.supabase = getSupabaseClient();
+
+            const {
+                data,
+                error
+            } = await STATE.supabase.auth.getSession();
+
+            if (error) {
+                throw error;
+            }
+
+            if (!data || !data.session) {
+                STATE.session = null;
+                STATE.currentUser = null;
+
+                return null;
+            }
+
+            STATE.session = data.session;
+            STATE.currentUser = data.session.user;
+
+            return data.session;
+
+        } catch (error) {
+            logError(
+                "Gagal mengambil session Supabase.",
+                error
+            );
+
+            throw error;
+        }
+    }
+
+
+    // -----------------------------------------------------
+    // 26. AMBIL ROLE PENGGUNA
+    // -----------------------------------------------------
+
+    async function getCurrentUserRole(userId) {
+        if (!userId) {
+            throw new Error(
+                "ID pengguna tidak ditemukan."
+            );
+        }
+
+        const {
+            data,
+            error
+        } = await STATE.supabase
+            .from("user_roles")
+            .select("roles(name)")
+            .eq("user_id", userId);
+
+        if (error) {
+            logError(
+                "Gagal mengambil role pengguna.",
+                error
+            );
+
+            throw error;
+        }
+
+        if (!Array.isArray(data) || data.length === 0) {
+            return null;
+        }
+
+        const roles = data
+            .map(item => {
+                const roleData = item?.roles;
+
+                if (Array.isArray(roleData)) {
+                    return roleData.map(
+                        role => normalizeRole(role?.name)
+                    );
+                }
+
+                return normalizeRole(roleData?.name);
+            })
+            .flat()
+            .filter(Boolean);
+
+        // Prioritaskan Super Admin jika pengguna
+        // memiliki lebih dari satu role.
+
+        if (roles.includes("super_admin")) {
+            return "super_admin";
+        }
+
+        if (roles.includes("admin")) {
+            return "admin";
+        }
+
+        if (roles.includes("mentor")) {
+            return "mentor";
+        }
+
+        if (roles.includes("anggota")) {
+            return "anggota";
+        }
+
+        return roles[0] || null;
+    }
+
+
+    // -----------------------------------------------------
+    // 27. VALIDASI HAK AKSES ADMIN
+    // -----------------------------------------------------
+
+    async function validateAdminAccess() {
+        try {
+            const session = await getCurrentSession();
+
+            if (!session || !STATE.currentUser) {
+                showAccessDenied(
+                    "Sesi login tidak ditemukan. Silakan masuk kembali menggunakan akun TARBIYAH."
+                );
+
+                return false;
+            }
+
+            const role = await getCurrentUserRole(
+                STATE.currentUser.id
+            );
+
+            STATE.currentRole = role;
+
+            if (!isAdmin()) {
+                showAccessDenied(
+                    "Akses ditolak. Halaman pengaturan pembayaran hanya dapat diakses oleh Admin dan Super Admin."
+                );
+
+                logInfo(
+                    "Akses ditolak untuk role:",
+                    role
+                );
+
+                return false;
+            }
+
+            showAuthorizedPage();
+
+            logInfo(
+                "Akses administrator berhasil diverifikasi:",
+                role
+            );
+
+            return true;
+
+        } catch (error) {
+            logError(
+                "Pemeriksaan hak akses gagal.",
+                error
+            );
+
+            showAccessDenied(
+                "Tidak dapat memverifikasi hak akses. Silakan muat ulang halaman atau hubungi Super Admin."
+            );
+
+            return false;
+        }
+    }
+
+
+    // -----------------------------------------------------
+    // 28. PEMERIKSAAN SESSION BERULANG
+    // -----------------------------------------------------
+
+    function bindAuthStateListener() {
+        if (!STATE.supabase) return;
+
+        STATE.supabase.auth.onAuthStateChange(
+            (event, session) => {
+                if (
+                    event === "SIGNED_OUT" ||
+                    !session
+                ) {
+                    STATE.session = null;
+                    STATE.currentUser = null;
+                    STATE.currentRole = null;
+
+                    showAccessDenied(
+                        "Sesi login telah berakhir. Silakan masuk kembali."
+                    );
+
+                    return;
+                }
+
+                if (event === "SIGNED_IN") {
+                    logInfo(
+                        "Perubahan status autentikasi:",
+                        event
+                    );
+                }
+            }
+        );
+    }
+
+
+    // -----------------------------------------------------
+    // 29. PEMERIKSAAN AKSES SEBELUM OPERASI
+    // -----------------------------------------------------
+
+    function ensureAdminAccess() {
+        if (!STATE.currentUser || !isAdmin()) {
+            throw new Error(
+                "Aksi ditolak. Hanya Admin dan Super Admin yang diizinkan."
+            );
+        }
+
+        if (!STATE.supabase) {
+            throw new Error(
+                "Koneksi Supabase belum tersedia."
+            );
+        }
+
+        return true;
+    }
+
+
+    
+    // -----------------------------------------------------
+    // 30. MENGAMBIL DATA REKENING
+    // -----------------------------------------------------
+
+    async function loadPaymentMethods({
+        silent = false
+    } = {}) {
+        try {
+            ensureAdminAccess();
+
+            if (!silent) {
+                setLoading(
+                    true,
+                    "Memuat daftar rekening pembayaran..."
+                );
+            }
+
+            const {
+                data,
+                error
+            } = await STATE.supabase
+                .from(CONFIG.TABLE)
+                .select(`
+                    id,
+                    provider_type,
+                    provider_name,
+                    account_number,
+                    account_name,
+                    branch,
+                    description,
+                    is_active,
+                    sort_order,
+                    created_at,
+                    updated_at
+                `)
+                .order("sort_order", {
+                    ascending: true
+                })
+                .order("created_at", {
+                    ascending: true
+                });
+
+            if (error) {
+                throw error;
+            }
+
+            STATE.paymentMethods = Array.isArray(data)
+                ? data
+                : [];
+
+            applyFilters();
+
+            logInfo(
+                "Data rekening berhasil dimuat:",
+                STATE.paymentMethods.length
+            );
+
+            return STATE.paymentMethods;
+
+        } catch (error) {
+            logError(
+                "Gagal memuat data rekening.",
+                error
+            );
+
+            if (!silent) {
+                showAlert(
+                    "Gagal memuat daftar rekening: " +
+                    getErrorMessage(error),
+                    "error"
+                );
+            }
+
+            throw error;
+
+        } finally {
+            if (!silent) {
+                setLoading(false);
+            }
+        }
+    }
+
+
+    // -----------------------------------------------------
+    // 31. FILTER JENIS PEMBAYARAN DAN STATUS
+    // -----------------------------------------------------
+
+    function applyFilters() {
+        let methods = [
+            ...STATE.paymentMethods
+        ];
+
+        if (
+            STATE.selectedProviderType !== "all"
+        ) {
+            methods = methods.filter(method =>
+                method.provider_type ===
+                STATE.selectedProviderType
+            );
+        }
+
+        if (STATE.selectedStatus === "active") {
+            methods = methods.filter(
+                method => method.is_active === true
+            );
+        }
+
+        if (STATE.selectedStatus === "inactive") {
+            methods = methods.filter(
+                method => method.is_active === false
+            );
+        }
+
+        STATE.filteredMethods = methods;
+
+        updateMethodCount();
+
+        renderPaymentMethods();
+
+        return methods;
+    }
+
+
+    // -----------------------------------------------------
+    // 32. MEMPERBARUI JUMLAH REKENING
+    // -----------------------------------------------------
+
+    function updateMethodCount() {
+        if (!DOM.methodCount) return;
+
+        const total = STATE.paymentMethods.length;
+
+        const active = STATE.paymentMethods.filter(
+            method => method.is_active === true
+        ).length;
+
+        const inactive = total - active;
+
+        DOM.methodCount.textContent =
+            `${STATE.filteredMethods.length} ditampilkan ` +
+            `| ${total} total ` +
+            `| ${active} aktif ` +
+            `| ${inactive} nonaktif`;
+    }
+
+
+    // -----------------------------------------------------
+    // 33. MEMBUAT TAMPILAN KOSONG
+    // -----------------------------------------------------
+
+    function renderEmptyState() {
+        if (DOM.emptyState) {
+            DOM.emptyState.hidden = false;
+
+            DOM.emptyState.textContent =
+                STATE.paymentMethods.length === 0
+                    ? "Belum ada rekening pembayaran yang terdaftar."
+                    : "Tidak ada rekening yang sesuai dengan filter.";
+        }
+
+        if (DOM.methodList) {
+            DOM.methodList.innerHTML = "";
+        }
+    }
+
+
+    // -----------------------------------------------------
+    // 34. MENYEMBUNYIKAN TAMPILAN KOSONG
+    // -----------------------------------------------------
+
+    function hideEmptyState() {
+        if (DOM.emptyState) {
+            DOM.emptyState.hidden = true;
+        }
+    }
+
+
+    // -----------------------------------------------------
+    // 35. RENDER DAFTAR REKENING
+    // -----------------------------------------------------
+
+    function renderPaymentMethods() {
+        if (!DOM.methodList) return;
+
+        if (
+            STATE.filteredMethods.length === 0
+        ) {
+            renderEmptyState();
+            return;
+        }
+
+        hideEmptyState();
+
+        DOM.methodList.innerHTML =
+            STATE.filteredMethods
+                .map(method => {
+                    const id = escapeHTML(method.id);
+
+                    const providerName = escapeHTML(
+                        method.provider_name
+                    );
+
+                    const accountNumber = escapeHTML(
+                        method.account_number
+                    );
+
+                    const accountName = escapeHTML(
+                        method.account_name || "-"
+                    );
+
+                    const branch = escapeHTML(
+                        method.branch || "-"
+                    );
+
+                    const description = escapeHTML(
+                        method.description || "-"
+                    );
+
+                    const typeLabel = escapeHTML(
+                        getProviderTypeLabel(
+                            method.provider_type
+                        )
+                    );
+
+                    const statusLabel = escapeHTML(
+                        getActiveStatusLabel(
+                            method.is_active
+                        )
+                    );
+
+                    const statusClass = method.is_active
+                        ? "is-active"
+                        : "is-inactive";
+
+                    const sortOrder = Number.isFinite(
+                        Number(method.sort_order)
+                    )
+                        ? Number(method.sort_order)
+                        : 0;
+
+                    const updatedAt = escapeHTML(
+                        formatDate(method.updated_at)
+                    );
+
+                    const toggleLabel = method.is_active
+                        ? "Nonaktifkan"
+                        : "Aktifkan";
+
+                    return `
+                        <article
+                            class="donation-method-card ${statusClass}"
+                            data-method-id="${id}"
+                        >
+                            <div class="donation-method-card__header">
+                                <div>
+                                    <span class="donation-method-type">
+                                        ${typeLabel}
+                                    </span>
+
+                                    <h3 class="donation-method-name">
+                                        ${providerName}
+                                    </h3>
+                                </div>
+
+                                <span class="donation-method-status ${statusClass}">
+                                    ${statusLabel}
+                                </span>
+                            </div>
+
+                            <div class="donation-method-card__body">
+                                <p>
+                                    <strong>Nomor:</strong>
+                                    <span>${accountNumber}</span>
+                                </p>
+
+                                <p>
+                                    <strong>Atas Nama:</strong>
+                                    <span>${accountName}</span>
+                                </p>
+
+                                <p>
+                                    <strong>Cabang:</strong>
+                                    <span>${branch}</span>
+                                </p>
+
+                                <p>
+                                    <strong>Keterangan:</strong>
+                                    <span>${description}</span>
+                                </p>
+
+                                <p>
+                                    <strong>Urutan:</strong>
+                                    <span>${sortOrder}</span>
+                                </p>
+
+                                <p>
+                                    <strong>Diperbarui:</strong>
+                                    <span>${updatedAt}</span>
+                                </p>
+                            </div>
+
+                            <div class="donation-method-card__actions">
+                                <button
+                                    type="button"
+                                    class="btn-edit-method"
+                                    data-action="edit"
+                                    data-id="${id}"
+                                >
+                                    Edit
+                                </button>
+
+                                <button
+                                    type="button"
+                                    class="btn-toggle-method"
+                                    data-action="toggle"
+                                    data-id="${id}"
+                                    data-active="${method.is_active}"
+                                >
+                                    ${toggleLabel}
+                                </button>
+                            </div>
+                        </article>
+                    `;
+                })
+                .join("");
+    }
+
+
+    // -----------------------------------------------------
+    // 36. MENGAMBIL SATU REKENING BERDASARKAN ID
+    // -----------------------------------------------------
+
+    function findPaymentMethod(methodId) {
+        if (!methodId) return null;
+
+        return STATE.paymentMethods.find(
+            method => String(method.id) ===
+                String(methodId)
+        ) || null;
+    }
+
+
+    
+    // -----------------------------------------------------
+    // 37. VALIDASI DATA FORM
+    // -----------------------------------------------------
+
+    function validatePaymentMethodForm() {
+        const providerType = cleanInput(
+            DOM.providerType?.value
+        );
+
+        const providerName = cleanInput(
+            DOM.providerName?.value
+        );
+
+        const accountNumber = cleanInput(
+            DOM.accountNumber?.value
+        );
+
+        const accountName = cleanInput(
+            DOM.accountName?.value
+        );
+
+        const branch = cleanInput(
+            DOM.branch?.value
+        );
+
+        const description = cleanInput(
+            DOM.description?.value
+        );
+
+        const sortOrderValue = cleanInput(
+            DOM.sortOrder?.value
+        );
+
+        if (
+            !Object.values(CONFIG.PROVIDER_TYPES)
+                .includes(providerType)
+        ) {
+            throw new Error(
+                "Pilih jenis pembayaran Bank atau E-Wallet."
+            );
+        }
+
+        if (!providerName) {
+            throw new Error(
+                "Nama bank atau penyedia E-Wallet wajib diisi."
+            );
+        }
+
+        if (
+            providerName.length >
+            CONFIG.MAX_PROVIDER_NAME_LENGTH
+        ) {
+            throw new Error(
+                "Nama penyedia pembayaran terlalu panjang."
+            );
+        }
+
+        if (!accountNumber) {
+            throw new Error(
+                "Nomor rekening atau nomor E-Wallet wajib diisi."
+            );
+        }
+
+        if (
+            accountNumber.length >
+            CONFIG.MAX_ACCOUNT_NUMBER_LENGTH
+        ) {
+            throw new Error(
+                "Nomor rekening atau E-Wallet terlalu panjang."
+            );
+        }
+
+        // Izinkan angka, huruf, spasi, tanda hubung,
+        // dan tanda plus untuk nomor rekening/nomor HP.
+
+        if (!/^[a-zA-Z0-9\s+.-]+$/.test(accountNumber)) {
+            throw new Error(
+                "Nomor rekening hanya boleh berisi angka, huruf, spasi, +, titik, atau tanda hubung."
+            );
+        }
+
+        if (
+            accountName.length >
+            CONFIG.MAX_ACCOUNT_NAME_LENGTH
+        ) {
+            throw new Error(
+                "Nama pemilik rekening terlalu panjang."
+            );
+        }
+
+        if (
+            branch.length >
+            CONFIG.MAX_DESCRIPTION_LENGTH
+        ) {
+            throw new Error(
+                "Nama cabang terlalu panjang."
+            );
+        }
+
+        if (
+            description.length >
+            CONFIG.MAX_DESCRIPTION_LENGTH
+        ) {
+            throw new Error(
+                "Keterangan terlalu panjang."
+            );
+        }
+
+        const sortOrder = sortOrderValue === ""
+            ? CONFIG.DEFAULT_SORT_ORDER
+            : Number(sortOrderValue);
+
+        if (
+            !Number.isInteger(sortOrder) ||
+            sortOrder < 0
+        ) {
+            throw new Error(
+                "Urutan tampilan harus berupa bilangan bulat nol atau lebih."
+            );
+        }
+
+        return {
+            provider_type: providerType,
+
+            provider_name: providerName,
+
+            account_number: accountNumber,
+
+            account_name: accountName || null,
+
+            branch: branch || null,
+
+            description: description || null,
+
+            sort_order: sortOrder
+        };
+    }
+
+
+    // -----------------------------------------------------
+    // 38. MENGISI FORM DENGAN DATA REKENING
+    // -----------------------------------------------------
+
+    function populatePaymentMethodForm(method) {
+        if (!method) {
+            throw new Error(
+                "Data rekening yang akan diedit tidak ditemukan."
+            );
+        }
+
+        if (!DOM.form) {
+            throw new Error(
+                "Form pengaturan rekening tidak ditemukan."
+            );
+        }
+
+        DOM.methodId.value = method.id;
+
+        DOM.providerType.value =
+            method.provider_type || "";
+
+        DOM.providerName.value =
+            method.provider_name || "";
+
+        DOM.accountNumber.value =
+            method.account_number || "";
+
+        if (DOM.accountName) {
+            DOM.accountName.value =
+                method.account_name || "";
+        }
+
+        if (DOM.branch) {
+            DOM.branch.value =
+                method.branch || "";
+        }
+
+        if (DOM.description) {
+            DOM.description.value =
+                method.description || "";
+        }
+
+        if (DOM.sortOrder) {
+            DOM.sortOrder.value =
+                Number(method.sort_order) || 0;
+        }
+
+        STATE.editingId = method.id;
+
+        if (DOM.formTitle) {
+            DOM.formTitle.textContent =
+                "Edit Rekening Pembayaran";
+        }
+
+        if (DOM.formSubmit) {
+            DOM.formSubmit.textContent =
+                "Simpan Perubahan";
+        }
+
+        if (DOM.formCancel) {
+            DOM.formCancel.hidden = false;
+        }
+
+        hideAlert();
+
+        if (DOM.formSection) {
+            DOM.formSection.scrollIntoView({
+                behavior: "smooth",
+                block: "start"
+            });
+        }
+
+        logInfo(
+            "Form edit rekening disiapkan:",
+            method.id
+        );
+    }
+
+
+    // -----------------------------------------------------
+    // 39. MEMULAI PROSES EDIT REKENING
+    // -----------------------------------------------------
+
+    function startEditPaymentMethod(methodId) {
+        try {
+            ensureAdminAccess();
+
+            const method = findPaymentMethod(methodId);
+
+            if (!method) {
+                throw new Error(
+                    "Rekening tidak ditemukan atau datanya belum dimuat."
+                );
+            }
+
+            populatePaymentMethodForm(method);
+
+        } catch (error) {
+            logError(
+                "Gagal membuka form edit rekening.",
+                error
+            );
+
+            showAlert(
+                getErrorMessage(error),
+                "error"
+            );
+        }
+    }
+
+
+    // -----------------------------------------------------
+    // 40. MEMBATALKAN PROSES EDIT
+    // -----------------------------------------------------
+
+    function cancelEditPaymentMethod() {
+        setCreateMode();
+
+        showAlert(
+            "Proses edit dibatalkan. Tidak ada perubahan data.",
+            "info"
+        );
+    }
+
+
+    // -----------------------------------------------------
+    // 41. MENGAMBIL DATA FORM UNTUK DISIMPAN
+    // -----------------------------------------------------
+
+    function getPaymentMethodFormData() {
+        ensureAdminAccess();
+
+        return validatePaymentMethodForm();
+    }
+
+
+   
+    // -----------------------------------------------------
+    // 42. MENYIAPKAN DATA REKENING BARU
+    // -----------------------------------------------------
+
+    function buildInsertPayload(formData) {
+        ensureAdminAccess();
+
+        return {
+            provider_type: formData.provider_type,
+            provider_name: formData.provider_name,
+            account_number: formData.account_number,
+            account_name: formData.account_name,
+            branch: formData.branch,
+            description: formData.description,
+            sort_order: formData.sort_order,
+
+            is_active: true,
+
+            created_by: STATE.currentUser.id,
+            updated_by: STATE.currentUser.id,
+
+            updated_at: new Date().toISOString()
+        };
+    }
+
+
+    // -----------------------------------------------------
+    // 43. MENYIAPKAN DATA PERUBAHAN REKENING
+    // -----------------------------------------------------
+
+    function buildUpdatePayload(formData) {
+        ensureAdminAccess();
+
+        return {
+            provider_type: formData.provider_type,
+            provider_name: formData.provider_name,
+            account_number: formData.account_number,
+            account_name: formData.account_name,
+            branch: formData.branch,
+            description: formData.description,
+            sort_order: formData.sort_order,
+
+            updated_by: STATE.currentUser.id,
+            updated_at: new Date().toISOString()
+        };
+    }
+
+
+    // -----------------------------------------------------
+    // 44. MENAMBAHKAN REKENING BARU
+    // -----------------------------------------------------
+
+    async function createPaymentMethod(formData) {
+        ensureAdminAccess();
+
+        const payload = buildInsertPayload(formData);
+
+        const {
+            data,
+            error
+        } = await STATE.supabase
+            .from(CONFIG.TABLE)
+            .insert(payload)
+            .select()
+            .single();
+
+        if (error) {
+            throw error;
+        }
+
+        if (!data || !data.id) {
+            throw new Error(
+                "Supabase tidak mengembalikan data rekening yang berhasil dibuat."
+            );
+        }
+
+        logInfo(
+            "Rekening baru berhasil ditambahkan:",
+            data.id
+        );
+
+        return data;
+    }
+
+
+    // -----------------------------------------------------
+    // 45. MEMPERBARUI REKENING
+    // -----------------------------------------------------
+
+    async function updatePaymentMethod(methodId, formData) {
+        ensureAdminAccess();
+
+        if (!methodId) {
+            throw new Error(
+                "ID rekening untuk diperbarui tidak ditemukan."
+            );
+        }
+
+        const existingMethod =
+            findPaymentMethod(methodId);
+
+        if (!existingMethod) {
+            throw new Error(
+                "Rekening yang akan diperbarui tidak ditemukan dalam daftar."
+            );
+        }
+
+        const payload = buildUpdatePayload(formData);
+
+        const {
+            data,
+            error
+        } = await STATE.supabase
+            .from(CONFIG.TABLE)
+            .update(payload)
+            .eq("id", methodId)
+            .select()
+            .single();
+
+        if (error) {
+            throw error;
+        }
+
+        if (!data || !data.id) {
+            throw new Error(
+                "Perubahan rekening tidak dapat dikonfirmasi dari Supabase."
+            );
+        }
+
+        logInfo(
+            "Rekening berhasil diperbarui:",
+            data.id
+        );
+
+        return data;
+    }
+
+
+    // -----------------------------------------------------
+    // 46. PROSES SIMPAN FORM REKENING
+    // -----------------------------------------------------
+
+    
+    async function submitPaymentMethodForm(event) {
+        if (event) {
+            event.preventDefault();
+        }
+
+        if (STATE.isSaving) return;
+
+        const submitButton = DOM.formSubmit;
+
+        const isEditing = Boolean(STATE.editingId);
+
+        try {
+            ensureAdminAccess();
+
+            hideAlert();
+
+            const formData =
+                getPaymentMethodFormData();
+
+            STATE.isSaving = true;
+
+            setButtonLoading(
+                submitButton,
+                true,
+                isEditing
+                    ? "Menyimpan perubahan..."
+                    : "Menambahkan rekening..."
+            );
+
+            if (isEditing) {
+                await updatePaymentMethod(
+                    STATE.editingId,
+                    formData
+                );
+            } else {
+                await createPaymentMethod(formData);
+            }
+
+            await loadPaymentMethods({
+                silent: true
+            });
+
+            clearForm();
+
+            showAlert(
+                isEditing
+                    ? "Perubahan rekening berhasil disimpan."
+                    : "Rekening pembayaran baru berhasil ditambahkan.",
+                "success"
+            );
+
+        } catch (error) {
+            logError(
+                "Proses penyimpanan rekening gagal.",
+                error
+            );
+
+            const message = getErrorMessage(error);
+
+            if (
+                message.toLowerCase().includes("duplicate") ||
+                message.toLowerCase().includes("unique")
+            ) {
+                showAlert(
+                    "Nomor rekening atau E-Wallet tersebut sudah terdaftar.",
+                    "warning"
+                );
+            } else {
+                showAlert(
+                    "Gagal menyimpan rekening: " + message,
+                    "error"
+                );
+            }
+
+        } finally {
+            STATE.isSaving = false;
+
+            setButtonLoading(
+                submitButton,
+                false
+            );
+        }
+    }
+
+
+
+    // -----------------------------------------------------
+    // 47. MEMPERBARUI STATUS AKTIF REKENING
+    // -----------------------------------------------------
+
+    async function updatePaymentMethodStatus(
+        methodId,
+        isActive
+    ) {
+        ensureAdminAccess();
+
+        if (!methodId) {
+            throw new Error(
+                "ID rekening tidak ditemukan."
+            );
+        }
+
+        const method = findPaymentMethod(methodId);
+
+        if (!method) {
+            throw new Error(
+                "Data rekening tidak ditemukan."
+            );
+        }
+
+        if (typeof isActive !== "boolean") {
+            throw new Error(
+                "Status rekening tidak valid."
+            );
+        }
+
+        const {
+            data,
+            error
+        } = await STATE.supabase
+            .from(CONFIG.TABLE)
+            .update({
+                is_active: isActive,
+                updated_by: STATE.currentUser.id,
+                updated_at: new Date().toISOString()
+            })
+            .eq("id", methodId)
+            .select()
+            .single();
+
+        if (error) {
+            throw error;
+        }
+
+        if (!data || !data.id) {
+            throw new Error(
+                "Perubahan status rekening belum dapat dikonfirmasi."
+            );
+        }
+
+        logInfo(
+            isActive
+                ? "Rekening berhasil diaktifkan:"
+                : "Rekening berhasil dinonaktifkan:",
+            methodId
+        );
+
+        return data;
+    }
+
+
+    // -----------------------------------------------------
+    // 48. KONFIRMASI PERUBAHAN STATUS
+    // -----------------------------------------------------
+
+    function confirmStatusChange(method, nextStatus) {
+        const action = nextStatus
+            ? "mengaktifkan"
+            : "menonaktifkan";
+
+        const provider = method.provider_name || "rekening";
+
+        const account = method.account_number || "";
+
+        const message =
+            `Apakah kamu yakin ingin ${action} rekening ${provider} (${account})?`;
+
+        return window.confirm(message);
+    }
+
+
+    // -----------------------------------------------------
+    // 49. PROSES AKTIVASI / NONAKTIVASI
+    // -----------------------------------------------------
+
+    async function togglePaymentMethodStatus(methodId) {
+        try {
+            ensureAdminAccess();
+
+            const method = findPaymentMethod(methodId);
+
+            if (!method) {
+                throw new Error(
+                    "Rekening tidak ditemukan."
+                );
+            }
+
+            const nextStatus = !method.is_active;
+
+            if (
+                !confirmStatusChange(
+                    method,
+                    nextStatus
+                )
+            ) {
+                return;
+            }
+
+            hideAlert();
+
+            await updatePaymentMethodStatus(
+                methodId,
+                nextStatus
+            );
+
+            await loadPaymentMethods({
+                silent: true
+            });
+
+            showAlert(
+                nextStatus
+                    ? "Rekening berhasil diaktifkan."
+                    : "Rekening berhasil dinonaktifkan. Data tetap tersimpan.",
+                "success"
+            );
+
+        } catch (error) {
+            logError(
+                "Gagal mengubah status rekening.",
+                error
+            );
+
+            showAlert(
+                "Perubahan status rekening gagal: " +
+                getErrorMessage(error),
+                "error"
+            );
+        }
+    }
+
+
+    // -----------------------------------------------------
+    // 50. PENGAMAN STATUS REKENING
+    // -----------------------------------------------------
+
+    function isPaymentMethodActive(methodId) {
+        const method = findPaymentMethod(methodId);
+
+        return method
+            ? method.is_active === true
+            : false;
+    }
+
+
+    // -----------------------------------------------------
+    // 51. PEMERIKSAAN SEBELUM MENONAKTIFKAN
+    // -----------------------------------------------------
+
+    function canDeactivatePaymentMethod(methodId) {
+        ensureAdminAccess();
+
+        const method = findPaymentMethod(methodId);
+
+        if (!method) {
+            return {
+                allowed: false,
+                reason: "Rekening tidak ditemukan."
+            };
+        }
+
+        if (method.is_active !== true) {
+            return {
+                allowed: false,
+                reason: "Rekening sudah dalam keadaan nonaktif."
+            };
+        }
+
+        return {
+            allowed: true,
+            reason: null
+        };
+    }
+
+
+    
+    // -----------------------------------------------------
+    // 52. EVENT TOMBOL EDIT DAN STATUS REKENING
+    // -----------------------------------------------------
+
+    function handleMethodListClick(event) {
+        const button = event.target.closest(
+            "button[data-action][data-id]"
+        );
+
+        if (!button || !DOM.methodList.contains(button)) {
+            return;
+        }
+
+        const action = button.dataset.action;
+        const methodId = button.dataset.id;
+
+        if (!methodId) return;
+
+        if (action === "edit") {
+            startEditPaymentMethod(methodId);
+            return;
+        }
+
+        if (action === "toggle") {
+            togglePaymentMethodStatus(methodId);
+            return;
+        }
+
+        logInfo(
+            "Aksi tombol tidak dikenali:",
+            action
+        );
+    }
+
+
+    // -----------------------------------------------------
+    // 53. EVENT FILTER JENIS PEMBAYARAN
+    // -----------------------------------------------------
+
+    function handleProviderTypeFilter() {
+        if (!DOM.filterType) return;
+
+        const selectedType = cleanInput(
+            DOM.filterType.value
+        );
+
+        const allowedTypes = [
+            "all",
+            CONFIG.PROVIDER_TYPES.BANK,
+            CONFIG.PROVIDER_TYPES.E_WALLET
+        ];
+
+        STATE.selectedProviderType =
+            allowedTypes.includes(selectedType)
+                ? selectedType
+                : "all";
+
+        applyFilters();
+    }
+
+
+    // -----------------------------------------------------
+    // 54. EVENT FILTER STATUS REKENING
+    // -----------------------------------------------------
+
+    function handleStatusFilter() {
+        if (!DOM.filterStatus) return;
+
+        const selectedStatus = cleanInput(
+            DOM.filterStatus.value
+        );
+
+        const allowedStatuses = [
+            "all",
+            "active",
+            "inactive"
+        ];
+
+        STATE.selectedStatus =
+            allowedStatuses.includes(selectedStatus)
+                ? selectedStatus
+                : "all";
+
+        applyFilters();
+    }
+
+
+    // -----------------------------------------------------
+    // 55. EVENT SUBMIT FORM
+    // -----------------------------------------------------
+
+    function handleFormSubmit(event) {
+        submitPaymentMethodForm(event);
+    }
+
+
+    // -----------------------------------------------------
+    // 56. EVENT BATAL EDIT
+    // -----------------------------------------------------
+
+    function handleCancelEdit() {
+        cancelEditPaymentMethod();
+    }
+
+
+    // -----------------------------------------------------
+    // 57. EVENT RESET FORM
+    // -----------------------------------------------------
+
+    function handleFormReset() {
+        // Tunggu browser menyelesaikan reset form.
+        window.setTimeout(() => {
+            resetEditingState();
+
+            if (DOM.formTitle) {
+                DOM.formTitle.textContent =
+                    "Tambah Rekening Pembayaran";
+            }
+
+            if (DOM.formSubmit) {
+                DOM.formSubmit.textContent =
+                    "Simpan Rekening";
+            }
+
+            if (DOM.formCancel) {
+                DOM.formCancel.hidden = true;
+            }
+
+            hideAlert();
+        }, 0);
+    }
+
+
+    // -----------------------------------------------------
+    // 58. EVENT TOMBOL REFRESH
+    // -----------------------------------------------------
+
+    async function handleRefresh() {
+        if (STATE.isLoading) return;
+
+        try {
+            hideAlert();
+
+            await loadPaymentMethods();
+
+            showAlert(
+                "Daftar rekening berhasil diperbarui.",
+                "success"
+            );
+
+        } catch (error) {
+            logError(
+                "Refresh daftar rekening gagal.",
+                error
+            );
+        }
+    }
+
+
+    // -----------------------------------------------------
+    // 59. MEMASANG EVENT LISTENER FORM
+    // -----------------------------------------------------
+
+    function bindFormEvents() {
+        if (DOM.form) {
+            DOM.form.addEventListener(
+                "submit",
+                handleFormSubmit
+            );
+
+            DOM.form.addEventListener(
+                "reset",
+                handleFormReset
+            );
+        }
+
+        if (DOM.formCancel) {
+            DOM.formCancel.addEventListener(
+                "click",
+                handleCancelEdit
+            );
+        }
+
+        if (DOM.formReset) {
+            DOM.formReset.addEventListener(
+                "click",
+                handleFormReset
+            );
+        }
+    }
+
+
+    // -----------------------------------------------------
+    // 60. MEMASANG EVENT LISTENER DAFTAR REKENING
+    // -----------------------------------------------------
+
+    function bindListEvents() {
+        if (DOM.methodList) {
+            DOM.methodList.addEventListener(
+                "click",
+                handleMethodListClick
+            );
+        }
+
+        if (DOM.filterType) {
+            DOM.filterType.addEventListener(
+                "change",
+                handleProviderTypeFilter
+            );
+        }
+
+        if (DOM.filterStatus) {
+            DOM.filterStatus.addEventListener(
+                "change",
+                handleStatusFilter
+            );
+        }
+
+        if (DOM.refreshButton) {
+            DOM.refreshButton.addEventListener(
+                "click",
+                handleRefresh
+            );
+        }
+    }
+
+
+    // -----------------------------------------------------
+    // 61. MEMASANG SELURUH EVENT LISTENER
+    // -----------------------------------------------------
+
+    function bindEvents() {
+        bindFormEvents();
+
+        bindListEvents();
+
+        logInfo(
+            "Seluruh event listener berhasil dipasang."
+        );
+    }
+
+
+    
+    // -----------------------------------------------------
+    // 62. INISIALISASI MODUL
+    // -----------------------------------------------------
+
+    async function init() {
+        if (STATE.initialized) {
+            logInfo("Modul sudah pernah diinisialisasi.");
+            return;
+        }
+
+        try {
+            logInfo(
+                "Memulai inisialisasi Pengaturan Donasi TARBIYAH."
+            );
+
+            setStatus(STATUS.INITIALIZING);
+
+            // A. Inisialisasi elemen halaman.
+
+            initDOM();
+
+            // B. Pastikan elemen HTML wajib tersedia.
+
+            if (!validateDOM()) {
+                throw new Error(
+                    "Struktur HTML halaman pengaturan belum lengkap."
+                );
+            }
+
+            // C. Periksa session dan hak akses.
+
+            const hasAccess =
+                await validateAdminAccess();
+
+            if (!hasAccess) {
+                return;
+            }
+
+            // D. Pasang listener autentikasi.
+
+            bindAuthStateListener();
+
+            // E. Pasang event handler halaman.
+
+            bindEvents();
+
+            // F. Ambil data rekening dari Supabase.
+
+            await loadPaymentMethods();
+
+            // G. Atur form awal.
+
+            setCreateMode();
+
+            // H. Tandai modul siap digunakan.
+
+            STATE.initialized = true;
+
+            setStatus(STATUS.READY);
+
+            logInfo(
+                "Pengaturan Donasi TARBIYAH berhasil diinisialisasi."
+            );
+
+        } catch (error) {
+            setStatus(STATUS.ERROR);
+
+            logError(
+                "Inisialisasi modul gagal.",
+                error
+            );
+
+            showAlert(
+                "Modul pengaturan donasi gagal dijalankan: " +
+                getErrorMessage(error),
+                "error"
+            );
+
+        } finally {
+            setLoading(false);
+        }
+    }
+
+
+    // -----------------------------------------------------
+    // 63. INISIALISASI SAAT DOM SIAP
+    // -----------------------------------------------------
+
+    function startModule() {
+        if (document.readyState === "loading") {
+            document.addEventListener(
+                "DOMContentLoaded",
+                init,
+                { once: true }
+            );
+
+            return;
+        }
+
+        init();
+    }
+
+
+    // -----------------------------------------------------
+    // 64. PUBLIKASI API MODUL
+    // -----------------------------------------------------
+
+    window.TARBIYAH_DONASI_SETTINGS = {
+        init,
+
+        reload: loadPaymentMethods,
+
+        getState() {
+            return {
+                status: STATE.status,
+                currentRole: STATE.currentRole,
+                totalMethods: STATE.paymentMethods.length,
+                filteredMethods: STATE.filteredMethods.length,
+                initialized: STATE.initialized
+            };
+        },
+
+        getPaymentMethods() {
+            return STATE.paymentMethods.map(
+                method => ({ ...method })
+            );
+        }
+    };
+
+
+    // -----------------------------------------------------
+    // 65. JALANKAN MODUL
+    // -----------------------------------------------------
+
+    startModule();
+
+
+    // -----------------------------------------------------
+    // AKHIR BLOK 10
+    // AKHIR FILE js/donasi-pengaturan.js
+    // -----------------------------------------------------
+
+})();
+
