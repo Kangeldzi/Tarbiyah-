@@ -502,7 +502,11 @@
 <div class="donation-field">
   <label for="donation-method">Metode Pembayaran</label>
 
-  <select id="donation-method" name="payment_method" required>
+  <select
+    id="donation-method"
+    name="payment_method"
+    required
+  >
     <option value="">Pilih metode pembayaran</option>
     <option value="bank_transfer">Transfer Bank</option>
     <option value="e_wallet">E-Wallet</option>
@@ -511,7 +515,10 @@
 </div>
 
 <!-- 6D. BUKTI PEMBAYARAN -->
-<div class="donation-field" id="donation-proof-field">
+<div
+  class="donation-field"
+  id="donation-proof-field"
+>
   <label for="donation-proof">Bukti Pembayaran</label>
 
   <input
@@ -526,25 +533,6 @@
     Format JPG, PNG, WebP, atau PDF. Maksimal 2 MB.
     Tidak wajib untuk pembayaran tunai.
   </small>
-</div>
-
-            <!-- 6D. BUKTI PEMBAYARAN -->
-<div class="donation-field" id="donation-proof-field">
-  <label for="donation-proof">Bukti Pembayaran</label>
-
-  <input
-    type="file"
-    id="donation-proof"
-    name="payment_proof"
-    accept="image/jpeg,image/png,image/webp,application/pdf"
-  >
-
-  <small>
-    Unggah bukti transfer atau pembayaran E-Wallet.
-    Format JPG, PNG, WebP, atau PDF. Maksimal 2 MB.
-    Tidak wajib untuk pembayaran tunai.
-  </small>
-</div>
 </div>
 
             <div class="donation-field">
@@ -740,19 +728,43 @@
 
     updateProofRequirement();
   }
-
+  
   // -----------------------------------------------------
   // 5. RENDER RIWAYAT DONASI
   // -----------------------------------------------------
+
+  function getDonationTypeLabel(type) {
+    const labels = {
+      infaq: "Infaq Kegiatan",
+      sedekah: "Donasi Sosial / Sedekah",
+      donasi_umum: "Donasi Umum",
+      program_khusus: "Program Khusus"
+    };
+
+    return labels[type] || "Donasi";
+  }
+
+  function getDonationStatusLabel(status) {
+    const labels = {
+      pending: "Menunggu proses / verifikasi",
+      partially_paid: "Pembayaran sebagian",
+      paid: "Lunas / terkonfirmasi",
+      cancelled: "Dibatalkan"
+    };
+
+    return labels[status] || "Status belum diketahui";
+  }
+
   function renderHistory(rows) {
     if (!historyContainer) return;
 
     historyContainer.replaceChildren();
 
-    if (!rows || rows.length === 0) {
+    if (!Array.isArray(rows) || rows.length === 0) {
       const empty = document.createElement("p");
       empty.className = "donation-history-empty";
       empty.textContent = "Belum ada riwayat donasi.";
+
       historyContainer.appendChild(empty);
       return;
     }
@@ -762,15 +774,17 @@
       card.className = "donation-history-item";
 
       const title = document.createElement("strong");
-      title.textContent = item.donation_type || "Donasi";
+      title.textContent = getDonationTypeLabel(
+        item.donation_type
+      );
 
       const amount = document.createElement("p");
       amount.textContent = formatRupiah(item.amount);
 
       const status = document.createElement("p");
-      status.textContent = "Status: " + (
-        item.status || "Belum diketahui"
-      );
+      status.className = "donation-history-status";
+      status.textContent =
+        "Status: " + getDonationStatusLabel(item.status);
 
       const date = document.createElement("small");
       date.textContent = formatDate(item.created_at);
@@ -816,41 +830,79 @@
     renderHistory(data || []);
   }
 
+  
   // -----------------------------------------------------
   // 7. VALIDASI BUKTI PEMBAYARAN
   // -----------------------------------------------------
+
   function validateProof(file) {
+    // 7A. Pastikan file bukti tersedia
     if (!file) {
       return "Silakan pilih file bukti pembayaran.";
     }
 
-    if (!ALLOWED_PROOF_TYPES.includes(file.type)) {
-      return "Format bukti harus JPG, PNG, WebP, atau PDF.";
+    // 7B. Pastikan file tidak kosong
+    if (file.size <= 0) {
+      return "File bukti pembayaran kosong atau tidak valid.";
     }
 
+    // 7C. Validasi ukuran maksimal 2 MB
     if (file.size > MAX_PROOF_SIZE) {
       return "Ukuran bukti pembayaran maksimal 2 MB.";
     }
 
+    // 7D. Validasi MIME type dan ekstensi file
+    const allowedFiles = {
+      "image/jpeg": [".jpg", ".jpeg"],
+      "image/png": [".png"],
+      "image/webp": [".webp"],
+      "application/pdf": [".pdf"]
+    };
+
+    const fileName = String(file.name || "").toLowerCase();
+    const fileType = String(file.type || "").toLowerCase();
+
+    const allowedExtensions = allowedFiles[fileType];
+
+    if (!allowedExtensions) {
+      return "Format bukti harus JPG, PNG, WebP, atau PDF.";
+    }
+
+    const validExtension = allowedExtensions.some(extension =>
+      fileName.endsWith(extension)
+    );
+
+    if (!validExtension) {
+      return "Ekstensi file tidak sesuai dengan format bukti pembayaran.";
+    }
+
+    // 7E. Validasi akhir
     return null;
   }
+
 
   // -----------------------------------------------------
   // 8. SUBMIT FORM DONASI
   // -----------------------------------------------------
+
   if (form) {
     form.addEventListener("submit", async event => {
       event.preventDefault();
 
+      // 8A. Validasi formulir
       if (!form.reportValidity()) return;
 
       const client = getClient();
 
       if (!client) {
-        showMessage("Supabase belum siap. Silakan muat ulang halaman.", "error");
+        showMessage(
+          "Supabase belum siap. Silakan muat ulang halaman.",
+          "error"
+        );
         return;
       }
 
+      // 8B. Ambil data formulir
       const donorName = donorNameInput?.value.trim() || "";
       const donationType = donationTypeInput?.value || "";
       const paymentMethod = paymentMethodInput?.value || "";
@@ -858,23 +910,51 @@
       const note = noteInput?.value.trim() || "";
       const proofFile = proofInput?.files?.[0] || null;
 
+      // 8C. Validasi nama donatur
       if (!donorName) {
         showMessage("Nama donatur wajib diisi.", "error");
         donorNameInput?.focus();
         return;
       }
 
-      if (!Number.isSafeInteger(amount) || amount <= 0) {
-        showMessage("Nominal donasi harus berupa angka positif.", "error");
+      // 8D. Validasi jenis donasi
+      const allowedDonationTypes = [
+        "infaq",
+        "sedekah",
+        "donasi_umum",
+        "program_khusus"
+      ];
+
+      if (!allowedDonationTypes.includes(donationType)) {
+        showMessage("Jenis donasi tidak valid.", "error");
+        donationTypeInput?.focus();
+        return;
+      }
+
+      // 8E. Validasi nominal
+      if (!Number.isSafeInteger(amount) || amount < 1000) {
+        showMessage(
+          "Nominal donasi minimal Rp1.000 dan harus berupa angka bulat.",
+          "error"
+        );
         amountInput?.focus();
         return;
       }
 
-      if (!["bank_transfer", "e_wallet", "cash"].includes(paymentMethod)) {
+      // 8F. Validasi metode pembayaran
+      const allowedPaymentMethods = [
+        "bank_transfer",
+        "e_wallet",
+        "cash"
+      ];
+
+      if (!allowedPaymentMethods.includes(paymentMethod)) {
         showMessage("Metode pembayaran tidak valid.", "error");
+        paymentMethodInput?.focus();
         return;
       }
 
+      // 8G. Validasi bukti pembayaran non-tunai
       if (paymentMethod !== "cash") {
         const proofError = validateProof(proofFile);
 
@@ -885,6 +965,7 @@
         }
       }
 
+      // 8H. Kunci tombol selama proses berjalan
       const submitButton = form.querySelector(
         'button[type="submit"]'
       );
@@ -894,19 +975,42 @@
         submitButton.textContent = "Memproses...";
       }
 
-      try {
-        // 8A. Pastikan pengguna sudah login
-        const { data: authData, error: authError } =
-          await client.auth.getUser();
+      let donationId = null;
+      let storagePath = null;
+      let uploadCompleted = false;
 
-        if (authError || !authData.user) {
-          throw new Error("Silakan login terlebih dahulu untuk berdonasi.");
+      try {
+        // -------------------------------------------------
+        // 8I. VERIFIKASI PENGGUNA LOGIN
+        // -------------------------------------------------
+
+        const {
+          data: authData,
+          error: authError
+        } = await client.auth.getUser();
+
+        if (authError) {
+          throw new Error(
+            "Gagal memverifikasi akun: " + authError.message
+          );
+        }
+
+        if (!authData?.user) {
+          throw new Error(
+            "Sesi login tidak ditemukan. Silakan login kembali."
+          );
         }
 
         const user = authData.user;
 
-        // 8B. Simpan data utama donasi
-        const { data: donation, error: donationError } = await client
+        // -------------------------------------------------
+        // 8J. SIMPAN DATA UTAMA DONASI
+        // -------------------------------------------------
+
+        const {
+          data: donation,
+          error: donationError
+        } = await client
           .from("donations")
           .insert({
             donor_user_id: user.id,
@@ -920,22 +1024,41 @@
           .single();
 
         if (donationError) {
-          throw donationError;
+          throw new Error(
+            "Gagal menyimpan data donasi: " +
+            donationError.message
+          );
         }
 
-        // 8C. Proses pembayaran tunai
+        if (!donation?.id) {
+          throw new Error(
+            "Data donasi belum memberikan ID transaksi."
+          );
+        }
+
+        donationId = donation.id;
+
+        // -------------------------------------------------
+        // 8K. PEMBAYARAN TUNAI
+        // -------------------------------------------------
+
         if (paymentMethod === "cash") {
-          const { error: cashError } = await client.rpc(
+          const {
+            error: cashError
+          } = await client.rpc(
             "submit_cash_donation_payment",
             {
-              p_donation_id: donation.id,
+              p_donation_id: donationId,
               p_amount: amount
             }
           );
 
           if (cashError) {
             throw new Error(
-              "Data donasi tersimpan, tetapi pengajuan tunai gagal: " +
+              "Data donasi sudah tersimpan, tetapi pengajuan " +
+              "pembayaran tunai gagal. ID donasi: " +
+              donationId +
+              ". Detail: " +
               cashError.message
             );
           }
@@ -943,12 +1066,16 @@
           showMessage(
             "Pengajuan donasi tunai berhasil dicatat. " +
             "Silakan serahkan uang kepada Admin/Super Admin. " +
-            "Donasi belum dianggap lunas sampai dikonfirmasi.",
+            "Status belum lunas sampai pembayaran dikonfirmasi.",
             "success"
           );
 
         } else {
-          // 8D. Upload bukti pembayaran
+
+          // -------------------------------------------------
+          // 8L. PERSIAPAN NAMA FILE BUKTI
+          // -------------------------------------------------
+
           const safeFileName = proofFile.name
             .replace(/[^a-zA-Z0-9._-]/g, "_")
             .slice(-100);
@@ -956,12 +1083,18 @@
           const uniqueFileName =
             Date.now() + "_" + safeFileName;
 
-          const storagePath =
+          storagePath =
             user.id + "/" +
-            donation.id + "/" +
+            donationId + "/" +
             uniqueFileName;
 
-          const { error: uploadError } = await client.storage
+          // -------------------------------------------------
+          // 8M. UPLOAD BUKTI KE STORAGE
+          // -------------------------------------------------
+
+          const {
+            error: uploadError
+          } = await client.storage
             .from("donation-proofs")
             .upload(storagePath, proofFile, {
               contentType: proofFile.type,
@@ -970,16 +1103,26 @@
 
           if (uploadError) {
             throw new Error(
-              "Data donasi tersimpan, tetapi upload bukti gagal: " +
+              "Data donasi sudah tersimpan, tetapi upload " +
+              "bukti pembayaran gagal. ID donasi: " +
+              donationId +
+              ". Detail: " +
               uploadError.message
             );
           }
 
-          // 8E. Kirim pembayaran melalui RPC
-          const { error: paymentError } = await client.rpc(
+          uploadCompleted = true;
+
+          // -------------------------------------------------
+          // 8N. KIRIM PENGAJUAN PEMBAYARAN MELALUI RPC
+          // -------------------------------------------------
+
+          const {
+            error: paymentError
+          } = await client.rpc(
             "submit_donation_payment",
             {
-              p_donation_id: donation.id,
+              p_donation_id: donationId,
               p_amount: amount,
               p_payment_method: paymentMethod,
               p_proof_storage_path: storagePath,
@@ -989,37 +1132,70 @@
 
           if (paymentError) {
             throw new Error(
-              "Bukti pembayaran sudah terunggah, tetapi pengajuan " +
-              "pembayaran gagal: " + paymentError.message
+              "Bukti pembayaran sudah terunggah, tetapi " +
+              "pengajuan pembayaran gagal. ID donasi: " +
+              donationId +
+              ". Detail: " +
+              paymentError.message +
+              ". Jangan mengirim ulang donasi yang sama " +
+              "sebelum status transaksi diperiksa Admin."
             );
           }
 
           showMessage(
             "Pengajuan donasi berhasil dikirim. " +
-            "Pembayaran menunggu pemeriksaan Admin/Super Admin.",
+            "Bukti pembayaran sudah diterima sistem dan " +
+            "menunggu pemeriksaan Admin/Super Admin.",
             "success"
           );
         }
 
+        // -------------------------------------------------
+        // 8O. RESET FORM SETELAH PROSES BERHASIL
+        // -------------------------------------------------
+
         form.reset();
+
         amountButtons.forEach(button => {
           button.classList.remove("is-selected");
         });
 
         updateProofRequirement();
+
         await loadDonationHistory();
 
       } catch (error) {
-        console.error("Proses donasi gagal:", error);
+
+        // -------------------------------------------------
+        // 8P. PENANGANAN KEGAGALAN
+        // -------------------------------------------------
+
+        console.error(
+          "Proses donasi gagal:",
+          {
+            error: error,
+            donationId: donationId,
+            storagePath: storagePath,
+            uploadCompleted: uploadCompleted
+          }
+        );
 
         showMessage(
-          error.message || "Terjadi kesalahan saat memproses donasi.",
+          error.message ||
+          "Terjadi kesalahan saat memproses donasi.",
           "error"
         );
 
+        // Jangan menghapus data donasi atau bukti
+        // yang mungkin sudah berhasil tersimpan.
         await loadDonationHistory();
 
       } finally {
+
+        // -------------------------------------------------
+        // 8Q. AKTIFKAN KEMBALI TOMBOL
+        // -------------------------------------------------
+
         if (submitButton) {
           submitButton.disabled = false;
           submitButton.textContent = "Lanjutkan Donasi";
@@ -1028,10 +1204,52 @@
     });
   }
 
+  
+  
   // -----------------------------------------------------
-  // 9. INISIALISASI RIWAYAT
+  // 9. INISIALISASI RIWAYAT DONASI
   // -----------------------------------------------------
-  loadDonationHistory();
+
+  async function initializeDonationHistory() {
+
+    // 9A. Pastikan elemen riwayat tersedia
+    if (!historyContainer) {
+      console.warn(
+        "Elemen riwayat donasi tidak ditemukan."
+      );
+      return;
+    }
+
+    // 9B. Tampilkan indikator pemuatan
+    historyContainer.textContent =
+      "Memuat riwayat donasi...";
+
+    try {
+
+      // 9C. Muat riwayat berdasarkan akun yang login
+      await loadDonationHistory();
+
+    } catch (error) {
+
+      // 9D. Tangani kegagalan pemuatan
+      console.error(
+        "Inisialisasi riwayat donasi gagal:",
+        error
+      );
+
+      historyContainer.textContent =
+        "Riwayat donasi belum dapat dimuat. " +
+        "Silakan coba muat ulang halaman.";
+
+      showMessage(
+        "Terjadi kendala saat memuat riwayat donasi.",
+        "error"
+      );
+    }
+  }
+
+  // 9E. Jalankan inisialisasi
+  initializeDonationHistory();
 
 })();
 </script> 
