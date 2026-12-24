@@ -798,37 +798,69 @@
   // -----------------------------------------------------
   // 6. MEMUAT RIWAYAT DONASI PENGGUNA
   // -----------------------------------------------------
-  async function loadDonationHistory() {
-    if (!historyContainer) return;
+
+  async function loadDonationHistory({ silent = false } = {}) {
+    if (!historyContainer) return false;
 
     const client = getClient();
 
     if (!client) {
-      showMessage("Koneksi Supabase belum tersedia.", "error");
-      return;
+      if (!silent) {
+        showMessage(
+          "Koneksi Supabase belum tersedia.",
+          "error"
+        );
+      }
+
+      return false;
     }
 
-    const { data: authData, error: authError } =
-      await client.auth.getUser();
+    // 6A. VERIFIKASI PENGGUNA
+    const {
+      data: authData,
+      error: authError
+    } = await client.auth.getUser();
 
-    if (authError || !authData.user) {
+    if (authError || !authData?.user) {
       renderHistory([]);
-      return;
+      return false;
     }
 
-    const { data, error } = await client
+    // 6B. AMBIL RIWAYAT DONASI MILIK PENGGUNA
+    const {
+      data,
+      error
+    } = await client
       .from("donations")
-      .select("id, donation_type, amount, status, created_at")
+      .select(
+        "id, donation_type, amount, status, created_at"
+      )
       .eq("donor_user_id", authData.user.id)
-      .order("created_at", { ascending: false });
+      .order("created_at", {
+        ascending: false
+      });
 
+    // 6C. TANGANI KEGAGALAN QUERY
     if (error) {
-      console.error("Gagal memuat riwayat donasi:", error);
-      showMessage("Riwayat donasi belum dapat dimuat.", "error");
-      return;
+      console.error(
+        "Gagal memuat riwayat donasi:",
+        error
+      );
+
+      if (!silent) {
+        showMessage(
+          "Riwayat donasi belum dapat dimuat.",
+          "error"
+        );
+      }
+
+      return false;
     }
 
+    // 6D. TAMPILKAN RIWAYAT
     renderHistory(data || []);
+
+    return true;
   }
 
   
@@ -1151,7 +1183,7 @@
           );
         }
 
-                // -------------------------------------------------
+        // -------------------------------------------------
         // 8O. RESET FORM SETELAH PROSES BERHASIL
         // -------------------------------------------------
 
@@ -1165,8 +1197,20 @@
 
         // Muat ulang riwayat tanpa mengubah status transaksi
         // apabila pemuatan riwayat mengalami kegagalan.
-        try {
-          await loadDonationHistory();
+                try {
+          const historyLoaded = await loadDonationHistory({
+            silent: true
+          });
+
+          if (!historyLoaded) {
+            showMessage(
+              "Pengajuan donasi berhasil diproses. " +
+              "Namun, riwayat belum dapat dimuat. " +
+              "Silakan muat ulang halaman.",
+              "success"
+            );
+          }
+
         } catch (historyError) {
           console.error(
             "Transaksi berhasil, tetapi riwayat gagal dimuat:",
@@ -1174,13 +1218,13 @@
           );
 
           showMessage(
-            "Pengajuan donasi berhasil diproses, tetapi riwayat " +
-            "belum dapat dimuat. Silakan muat ulang halaman.",
+            "Pengajuan donasi berhasil diproses. " +
+            "Namun, riwayat belum dapat dimuat. " +
+            "Silakan muat ulang halaman.",
             "success"
           );
         }
-
-      } catch (error) {
+            } catch (error) {
 
         // -------------------------------------------------
         // 8P. PENANGANAN KEGAGALAN
@@ -1205,14 +1249,16 @@
         // Jangan menghapus data donasi atau bukti
         // yang mungkin sudah berhasil tersimpan.
         try {
-          await loadDonationHistory();
+          await loadDonationHistory({ silent: true });
         } catch (historyError) {
           console.error(
             "Riwayat gagal dimuat setelah proses donasi:",
             historyError
           );
         }
-        
+
+      } finally {
+
         // -------------------------------------------------
         // 8Q. AKTIFKAN KEMBALI TOMBOL
         // -------------------------------------------------
