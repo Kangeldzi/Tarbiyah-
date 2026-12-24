@@ -360,6 +360,36 @@
       .donation-card,
       .donation-panel { padding: 15px; }
     }
+
+/* =====================================================
+   TOMBOL AKSES PENGATURAN DONASI
+===================================================== */
+
+.donation-settings-access {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 40px;
+    padding: 9px 14px;
+    border-radius: 10px;
+    background: #059669;
+    color: #ffffff !important;
+    text-decoration: none !important;
+    font-size: .84rem;
+    font-weight: 700;
+    transition: .2s ease;
+}
+
+.donation-settings-access:hover {
+    background: #047857;
+    transform: translateY(-1px);
+}
+
+.donation-settings-access[hidden] {
+    display: none !important;
+}
+    
   </style>
 </head>
 
@@ -411,6 +441,23 @@
         </a>
       </div>
 
+      <!-- =====================================================
+     TOMBOL AKSES PENGATURAN DONASI
+     KHUSUS ADMIN DAN SUPER ADMIN
+     ====================================================== -->
+
+<a
+    href="./donasi-pengaturan.html"
+    id="btnDonationSettings"
+    class="donation-settings-access"
+    hidden
+    aria-label="Pengaturan Rekening Donasi">
+
+    <i class="fas fa-cog"></i>
+    <span>Pengaturan Rekening</span>
+
+</a>
+      
       <!-- 2. HERO SECTION -->
       <section class="donation-hero">
         <h2>Berbagi Kebaikan</h2>
@@ -1313,8 +1360,94 @@
     }
   }
 
+// -----------------------------------------------------
+// AKSES TOMBOL PENGATURAN DONASI
+// KHUSUS ADMIN DAN SUPER ADMIN
+// -----------------------------------------------------
+
+async function initDonationSettingsAccess() {
+
+    const button = document.getElementById(
+        "btnDonationSettings"
+    );
+
+    if (!button) return;
+
+    button.hidden = true;
+
+    try {
+
+        const client = window.tarbiyahSupabase;
+
+        if (!client) return;
+
+        const { data: userData, error: userError } =
+            await client.auth.getUser();
+
+        if (userError || !userData?.user) return;
+
+        const { data: roleData, error: roleError } =
+            await client
+                .from("user_roles")
+                .select("roles(name)")
+                .eq("user_id", userData.user.id);
+
+        if (roleError) {
+            console.error(
+                "[DONASI ACCESS]",
+                roleError
+            );
+            return;
+        }
+
+        const roleNames = [];
+
+        (roleData || []).forEach(row => {
+
+            const roles = row.roles;
+
+            if (Array.isArray(roles)) {
+
+                roles.forEach(role => {
+                    if (role?.name) {
+                        roleNames.push(
+                            String(role.name).toLowerCase()
+                        );
+                    }
+                });
+
+            } else if (roles?.name) {
+
+                roleNames.push(
+                    String(roles.name).toLowerCase()
+                );
+
+            }
+
+        });
+
+        const allowed =
+            roleNames.includes("admin") ||
+            roleNames.includes("super_admin");
+
+        button.hidden = !allowed;
+
+    } catch (error) {
+
+        console.error(
+            "[DONASI ACCESS ERROR]",
+            error
+        );
+
+        button.hidden = true;
+
+    }
+
+}
+  
   // 9E. Jalankan inisialisasi
   initializeDonationHistory();
+  initDonationSettingsAccess();
 
 })();
 </script> 
