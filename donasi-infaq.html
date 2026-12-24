@@ -497,15 +497,37 @@
               >
             </div>
 
-            <div class="donation-field">
-              <label for="donation-method">Metode Pembayaran</label>
-              <select id="donation-method" name="payment_method" required>
-  <option value="">Pilih metode pembayaran</option>
-  <option value="bank_transfer">Transfer Bank</option>
-  <option value="e_wallet">E-Wallet</option>
-  <option value="cash">Bayar Langsung / Tunai</option>
-</select>
-              
+            
+<!-- 6C. METODE PEMBAYARAN -->
+<div class="donation-field">
+  <label for="donation-method">Metode Pembayaran</label>
+
+  <select id="donation-method" name="payment_method" required>
+    <option value="">Pilih metode pembayaran</option>
+    <option value="bank_transfer">Transfer Bank</option>
+    <option value="e_wallet">E-Wallet</option>
+    <option value="cash">Bayar Langsung / Tunai</option>
+  </select>
+</div>
+
+<!-- 6D. BUKTI PEMBAYARAN -->
+<div class="donation-field" id="donation-proof-field">
+  <label for="donation-proof">Bukti Pembayaran</label>
+
+  <input
+    type="file"
+    id="donation-proof"
+    name="payment_proof"
+    accept="image/jpeg,image/png,image/webp,application/pdf"
+  >
+
+  <small>
+    Unggah bukti transfer atau pembayaran E-Wallet.
+    Format JPG, PNG, WebP, atau PDF. Maksimal 2 MB.
+    Tidak wajib untuk pembayaran tunai.
+  </small>
+</div>
+
             <!-- 6D. BUKTI PEMBAYARAN -->
 <div class="donation-field" id="donation-proof-field">
   <label for="donation-proof">Bukti Pembayaran</label>
