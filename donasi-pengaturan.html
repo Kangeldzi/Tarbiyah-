@@ -1,0 +1,1147 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="dark">
+<head>
+    <!-- =====================================================
+         1. META DAN KONFIGURASI HALAMAN
+    ====================================================== -->
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <meta name="theme-color" content="#064e3b">
+    <meta name="description" content="Pengaturan rekening Bank dan E-Wallet penerimaan donasi TARBIYAH.">
+
+    <title>Pengaturan Donasi | TARBIYAH</title>
+
+    <!-- =====================================================
+         2. ICON DAN FONT
+    ====================================================== -->
+    <link rel="icon" href="./assets/icons/icon-192.png">
+    <link rel="apple-touch-icon" href="./assets/icons/icon-192.png">
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
+          rel="stylesheet">
+
+    <!-- =====================================================
+         3. CSS SISTEM TARBIYAH
+         Jangan menghapus sistem tema universal.
+    ====================================================== -->
+    <link rel="stylesheet" href="./css/module-shell.css">
+    <link rel="stylesheet" href="./css/dashboard.css">
+
+    <!-- =====================================================
+         4. CSS KHUSUS PENGATURAN DONASI
+    ====================================================== -->
+    <style>
+        :root {
+            --donasi-primary: #059669;
+            --donasi-primary-dark: #047857;
+            --donasi-warning: #d97706;
+            --donasi-danger: #dc2626;
+            --donasi-radius: 16px;
+        }
+
+        .donation-settings-page {
+            width: 100%;
+            max-width: 1100px;
+            margin: 0 auto;
+            padding: 20px;
+            box-sizing: border-box;
+        }
+
+        .donation-settings-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            gap: 16px;
+            flex-wrap: wrap;
+            margin-bottom: 22px;
+        }
+
+        .donation-settings-title {
+            margin: 0;
+            font-size: 1.45rem;
+            font-weight: 800;
+        }
+
+        .donation-settings-subtitle {
+            margin: 7px 0 0;
+            opacity: .72;
+            font-size: .9rem;
+            line-height: 1.6;
+        }
+
+        .donation-settings-card {
+            padding: 20px;
+            margin-bottom: 20px;
+            border: 1px solid var(--border-color, rgba(148,163,184,.2));
+            border-radius: var(--donasi-radius);
+            background: var(--card-bg, var(--surface-color, rgba(255,255,255,.04)));
+        }
+
+        .donation-settings-card h2 {
+            margin: 0 0 8px;
+            font-size: 1.05rem;
+            font-weight: 800;
+        }
+
+        .donation-settings-description {
+            margin: 0 0 18px;
+            font-size: .86rem;
+            line-height: 1.6;
+            opacity: .7;
+        }
+
+        .donation-settings-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 16px;
+        }
+
+        .donation-form-group {
+            min-width: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 7px;
+        }
+
+        .donation-form-group.full-width {
+            grid-column: 1 / -1;
+        }
+
+        .donation-form-group label {
+            font-size: .86rem;
+            font-weight: 700;
+        }
+
+        .donation-form-group input,
+        .donation-form-group select,
+        .donation-form-group textarea {
+            width: 100%;
+            min-height: 44px;
+            padding: 11px 13px;
+            border: 1px solid var(--border-color, rgba(148,163,184,.3));
+            border-radius: 10px;
+            outline: none;
+            background: var(--input-bg, var(--surface-color, transparent));
+            color: var(--text-color, inherit);
+            font: inherit;
+            font-size: .9rem;
+            box-sizing: border-box;
+        }
+
+        .donation-form-group textarea {
+            min-height: 85px;
+            resize: vertical;
+        }
+
+        .donation-form-group input:focus,
+        .donation-form-group select:focus,
+        .donation-form-group textarea:focus {
+            border-color: var(--donasi-primary);
+            box-shadow: 0 0 0 3px rgba(5,150,105,.12);
+        }
+
+        .donation-settings-actions {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin-top: 18px;
+        }
+
+        .donation-action-btn {
+            min-height: 42px;
+            padding: 10px 16px;
+            border: 0;
+            border-radius: 10px;
+            cursor: pointer;
+            font: inherit;
+            font-size: .88rem;
+            font-weight: 700;
+            transition: .2s ease;
+        }
+
+        .donation-action-btn:disabled {
+            opacity: .55;
+            cursor: not-allowed;
+        }
+
+        .donation-action-primary {
+            color: #fff;
+            background: var(--donasi-primary);
+        }
+
+        .donation-action-primary:hover {
+            background: var(--donasi-primary-dark);
+        }
+
+        .donation-action-secondary {
+            color: var(--text-color, inherit);
+            background: var(--surface-hover, rgba(148,163,184,.15));
+            border: 1px solid var(--border-color, rgba(148,163,184,.2));
+        }
+
+        .donation-method-list {
+            display: grid;
+            gap: 12px;
+        }
+
+        .donation-method-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            gap: 16px;
+            padding: 16px;
+            border: 1px solid var(--border-color, rgba(148,163,184,.2));
+            border-radius: 13px;
+            background: var(--surface-color, rgba(148,163,184,.05));
+        }
+
+        .donation-method-info {
+            min-width: 0;
+        }
+
+        .donation-method-name {
+            margin: 0 0 6px;
+            font-weight: 800;
+            font-size: .98rem;
+        }
+
+        .donation-method-detail {
+            margin: 3px 0;
+            font-size: .84rem;
+            line-height: 1.5;
+            overflow-wrap: anywhere;
+            opacity: .78;
+        }
+
+        .donation-method-actions {
+            display: flex;
+            justify-content: flex-end;
+            flex-wrap: wrap;
+            gap: 7px;
+        }
+
+        .donation-method-actions button {
+            min-height: 34px;
+            padding: 7px 11px;
+            border: 1px solid var(--border-color, rgba(148,163,184,.25));
+            border-radius: 8px;
+            background: transparent;
+            color: inherit;
+            font: inherit;
+            font-size: .78rem;
+            font-weight: 700;
+            cursor: pointer;
+        }
+
+        .donation-method-actions button:hover {
+            background: var(--surface-hover, rgba(148,163,184,.12));
+        }
+
+        .donation-status {
+            display: inline-flex;
+            align-items: center;
+            margin-top: 8px;
+            padding: 4px 9px;
+            border-radius: 20px;
+            font-size: .72rem;
+            font-weight: 800;
+        }
+
+        .donation-status.active {
+            color: #059669;
+            background: rgba(5,150,105,.12);
+        }
+
+        .donation-status.inactive {
+            color: #d97706;
+            background: rgba(217,119,6,.12);
+        }
+
+        .donation-notice {
+            padding: 13px 15px;
+            margin-bottom: 18px;
+            border: 1px solid rgba(5,150,105,.25);
+            border-radius: 12px;
+            background: rgba(5,150,105,.07);
+            font-size: .84rem;
+            line-height: 1.6;
+        }
+
+        .donation-message {
+            display: none;
+            padding: 12px 14px;
+            margin-bottom: 16px;
+            border-radius: 10px;
+            font-size: .85rem;
+            line-height: 1.5;
+        }
+
+        .donation-message.show {
+            display: block;
+        }
+
+        .donation-message.success {
+            color: #059669;
+            background: rgba(5,150,105,.12);
+        }
+
+        .donation-message.error {
+            color: #dc2626;
+            background: rgba(220,38,38,.1);
+        }
+
+        .donation-message.info {
+            color: var(--text-color, inherit);
+            background: var(--surface-hover, rgba(148,163,184,.12));
+        }
+
+        .donation-empty-state {
+            padding: 28px 16px;
+            text-align: center;
+            opacity: .7;
+            font-size: .9rem;
+        }
+
+        .donation-access-denied {
+            display: none;
+            padding: 24px;
+            margin: 20px;
+            border: 1px solid rgba(220,38,38,.25);
+            border-radius: 14px;
+            text-align: center;
+            background: rgba(220,38,38,.06);
+        }
+
+        .donation-access-denied.show {
+            display: block;
+        }
+
+        @media (max-width: 640px) {
+            .donation-settings-page {
+                padding: 14px;
+            }
+
+            .donation-settings-card {
+                padding: 16px;
+            }
+
+            .donation-settings-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .donation-form-group.full-width {
+                grid-column: auto;
+            }
+
+            .donation-method-item {
+                flex-direction: column;
+            }
+
+            .donation-method-actions {
+                justify-content: flex-start;
+                width: 100%;
+            }
+
+            .donation-method-actions button {
+                flex: 1;
+            }
+        }
+    </style>
+</head>
+
+<body class="dashboard-page auth-pending">
+
+    <!-- =====================================================
+         5. SHELL TARBIYAH
+         Struktur tema universal dipertahankan.
+    ====================================================== -->
+
+    <main class="dashboard-main">
+        <section class="donation-settings-page">
+
+            <header class="donation-settings-header">
+                <div>
+                    <h1 class="donation-settings-title">
+                        <i class="fas fa-hand-holding-heart"></i>
+                        Pengaturan Donasi
+                    </h1>
+
+                    <p class="donation-settings-subtitle">
+                        Kelola rekening Bank dan nomor E-Wallet
+                        penerimaan donasi TARBIYAH.
+                    </p>
+                </div>
+            </header>
+
+            <!-- PESAN SISTEM -->
+            <div
+                id="donationSettingsMessage"
+                class="donation-message"
+                role="status"
+                aria-live="polite">
+            </div>
+
+            <!-- INFORMASI -->
+            <div class="donation-notice">
+                <strong>Informasi keamanan:</strong>
+                Pengaturan ini hanya dapat digunakan oleh Admin
+                dan Super Admin. Rekening yang tidak digunakan
+                sebaiknya dinonaktifkan, bukan dihapus permanen.
+            </div>
+
+            <!-- AKSES DITOLAK -->
+            <section
+                id="donationAccessDenied"
+                class="donation-access-denied"
+                aria-live="polite">
+
+                <h2>Akses Tidak Diizinkan</h2>
+
+                <p>
+                    Halaman ini hanya tersedia untuk Admin
+                    dan Super Admin TARBIYAH.
+                </p>
+
+                <a href="./dashboard.html">
+                    Kembali ke Dashboard
+                </a>
+            </section>
+
+            <!-- AREA ADMIN -->
+            <div id="donationSettingsContent" hidden>
+
+                <!-- FORM TAMBAH / EDIT -->
+                <section class="donation-settings-card">
+
+                    <h2 id="donationFormTitle">
+                        Tambah Rekening Penerimaan
+                    </h2>
+
+                    <p class="donation-settings-description">
+                        Tambahkan rekening Bank atau akun E-Wallet
+                        yang akan ditampilkan pada halaman donasi.
+                    </p>
+
+                    <form id="donationMethodForm" autocomplete="off">
+
+                        <input
+                            type="hidden"
+                            id="donationMethodId"
+                            value="">
+
+                        <div class="donation-settings-grid">
+
+                            <div class="donation-form-group">
+                                <label for="donationProviderType">
+                                    Jenis Pembayaran
+                                </label>
+
+                                <select
+                                    id="donationProviderType"
+                                    required>
+
+                                    <option value="bank">
+                                        Bank
+                                    </option>
+
+                                    <option value="e_wallet">
+                                        E-Wallet
+                                    </option>
+                                </select>
+                            </div>
+
+                            <div class="donation-form-group">
+                                <label for="donationProviderName">
+                                    Nama Bank / E-Wallet
+                                </label>
+
+                                <input
+                                    type="text"
+                                    id="donationProviderName"
+                                    maxlength="100"
+                                    placeholder="Contoh: BRI, SeaBank, DANA"
+                                    required>
+                            </div>
+
+                            <div class="donation-form-group">
+                                <label for="donationAccountNumber">
+                                    Nomor Rekening / Nomor Akun
+                                </label>
+
+                                <input
+                                    type="text"
+                                    id="donationAccountNumber"
+                                    maxlength="100"
+                                    placeholder="Masukkan nomor rekening"
+                                    required>
+                            </div>
+
+                            <div class="donation-form-group">
+                                <label for="donationAccountName">
+                                    Atas Nama
+                                </label>
+
+                                <input
+                                    type="text"
+                                    id="donationAccountName"
+                                    maxlength="150"
+                                    placeholder="Nama pemilik rekening">
+                            </div>
+
+                            <div class="donation-form-group">
+                                <label for="donationBranch">
+                                    Cabang Bank
+                                </label>
+
+                                <input
+                                    type="text"
+                                    id="donationBranch"
+                                    maxlength="150"
+                                    placeholder="Opsional">
+                            </div>
+
+                            <div class="donation-form-group">
+                                <label for="donationSortOrder">
+                                    Urutan Tampilan
+                                </label>
+
+                                <input
+                                    type="number"
+                                    id="donationSortOrder"
+                                    min="0"
+                                    max="9999"
+                                    step="1"
+                                    value="0">
+                            </div>
+
+                            <div class="donation-form-group full-width">
+                                <label for="donationMethodDescription">
+                                    Keterangan
+                                </label>
+
+                                <textarea
+                                    id="donationMethodDescription"
+                                    maxlength="500"
+                                    placeholder="Keterangan tambahan (opsional)"></textarea>
+                            </div>
+
+                        </div>
+
+                        <div class="donation-settings-actions">
+
+                            <button
+                                type="submit"
+                                id="saveDonationMethod"
+                                class="donation-action-btn donation-action-primary">
+                                Simpan Rekening
+                            </button>
+
+                            <button
+                                type="button"
+                                id="cancelDonationEdit"
+                                class="donation-action-btn donation-action-secondary"
+                                hidden>
+                                Batal Edit
+                            </button>
+
+                        </div>
+                    </form>
+                </section>
+
+                <!-- DAFTAR REKENING -->
+                <section class="donation-settings-card">
+
+                    <h2>Daftar Rekening Penerimaan</h2>
+
+                    <p class="donation-settings-description">
+                        Daftar rekening aktif maupun nonaktif.
+                        Rekening nonaktif tidak ditampilkan kepada
+                        pengguna pada halaman donasi.
+                    </p>
+
+                    <div class="donation-settings-actions"
+                         style="margin-top:0;margin-bottom:16px;">
+
+                        <button
+                            type="button"
+                            id="refreshDonationMethods"
+                            class="donation-action-btn donation-action-secondary">
+                            <i class="fas fa-sync-alt"></i>
+                            Muat Ulang
+                        </button>
+
+                    </div>
+
+                    <div
+                        id="donationMethodList"
+                        class="donation-method-list">
+
+                        <div class="donation-empty-state">
+                            Memuat daftar rekening...
+                        </div>
+
+                    </div>
+                </section>
+
+            </div>
+        </section>
+    </main>
+
+        <!-- =====================================================
+         6. SUPABASE DAN AUTENTIKASI
+    ====================================================== -->
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="./js/config.js"></script>
+    <script src="./js/supabase-client.js"></script>
+
+    <!-- =====================================================
+         7. SCRIPT PENGATURAN DONASI
+    ====================================================== -->
+
+    <script>
+    (() => {
+        "use strict";
+
+        // -----------------------------------------------------
+        // 7.1 KONFIGURASI
+        // -----------------------------------------------------
+
+        const DonationSettings = {
+
+            client: null,
+
+            user: null,
+
+            role: null,
+
+            initialized: false,
+
+            elements: {},
+
+            table: "donation_payment_methods"
+
+        };
+
+
+        // -----------------------------------------------------
+        // 7.2 HELPER DOM
+        // -----------------------------------------------------
+
+        DonationSettings.getElement = function (id) {
+            return document.getElementById(id);
+        };
+
+
+        // -----------------------------------------------------
+        // 7.3 PESAN SISTEM
+        // -----------------------------------------------------
+
+        DonationSettings.showMessage = function (
+            message,
+            type = "info"
+        ) {
+            const element = this.getElement(
+                "donationSettingsMessage"
+            );
+
+            if (!element) return;
+
+            element.textContent = message;
+
+            element.className =
+                "donation-message show " + type;
+
+            if (this.messageTimer) {
+                clearTimeout(this.messageTimer);
+            }
+
+            this.messageTimer = setTimeout(() => {
+                element.className = "donation-message";
+            }, 6000);
+        };
+
+
+        // -----------------------------------------------------
+        // 7.4 AMBIL CLIENT SUPABASE
+        // -----------------------------------------------------
+
+        DonationSettings.getClient = function () {
+
+            const client = window.tarbiyahSupabase;
+
+            if (
+                !client ||
+                !client.auth ||
+                typeof client.from !== "function"
+            ) {
+                throw new Error(
+                    "Client Supabase TARBIYAH belum tersedia. " +
+                    "Periksa js/config.js dan js/supabase-client.js."
+                );
+            }
+
+            return client;
+        };
+
+
+        // -----------------------------------------------------
+        // 7.5 PEMERIKSAAN SESI LOGIN
+        // -----------------------------------------------------
+
+        DonationSettings.checkSession = async function () {
+
+            const { data, error } =
+                await this.client.auth.getUser();
+
+            if (error) {
+                throw error;
+            }
+
+            if (!data || !data.user) {
+
+                this.getElement(
+                    "donationSettingsContent"
+                ).hidden = true;
+
+                this.getElement(
+                    "donationAccessDenied"
+                ).classList.add("show");
+
+                this.showMessage(
+                    "Silakan login terlebih dahulu untuk mengakses pengaturan donasi.",
+                    "error"
+                );
+
+                return false;
+            }
+
+            this.user = data.user;
+
+            return true;
+        };
+
+
+        // -----------------------------------------------------
+        // 7.6 PEMERIKSAAN ROLE ADMIN
+        // -----------------------------------------------------
+
+        DonationSettings.checkAdminRole = async function () {
+
+            const { data, error } = await this.client
+                .from("user_roles")
+                .select("roles(name)")
+                .eq("user_id", this.user.id);
+
+            if (error) {
+                throw error;
+            }
+
+            const roleNames = [];
+
+            (data || []).forEach(row => {
+
+                const roleData = row.roles;
+
+                if (Array.isArray(roleData)) {
+
+                    roleData.forEach(role => {
+                        if (role && role.name) {
+                            roleNames.push(
+                                String(role.name).toLowerCase()
+                            );
+                        }
+                    });
+
+                } else if (
+                    roleData &&
+                    typeof roleData === "object" &&
+                    roleData.name
+                ) {
+
+                    roleNames.push(
+                        String(roleData.name).toLowerCase()
+                    );
+
+                }
+
+            });
+
+            const isSuperAdmin =
+                roleNames.includes("super_admin");
+
+            const isAdmin =
+                roleNames.includes("admin");
+
+            if (!isSuperAdmin && !isAdmin) {
+
+                this.getElement(
+                    "donationSettingsContent"
+                ).hidden = true;
+
+                this.getElement(
+                    "donationAccessDenied"
+                ).classList.add("show");
+
+                this.showMessage(
+                    "Akses ditolak. Halaman ini khusus Admin dan Super Admin.",
+                    "error"
+                );
+
+                return false;
+            }
+
+            this.role = isSuperAdmin
+                ? "super_admin"
+                : "admin";
+
+            return true;
+        };
+
+
+                // -----------------------------------------------------
+        // 7.7 MEMUAT DAFTAR REKENING
+        // -----------------------------------------------------
+
+        DonationSettings.loadDonationMethods = async function () {
+
+            const container = this.getElement(
+                "donationMethodList"
+            );
+
+            if (!container) return;
+
+            container.replaceChildren();
+
+            const loading = document.createElement("div");
+
+            loading.className = "donation-empty-state";
+            loading.textContent = "Memuat daftar rekening...";
+
+            container.appendChild(loading);
+
+            try {
+
+                const { data, error } = await this.client
+                    .from(this.table)
+                    .select([
+                        "id",
+                        "provider_type",
+                        "provider_name",
+                        "account_number",
+                        "account_name",
+                        "branch",
+                        "description",
+                        "is_active",
+                        "sort_order"
+                    ].join(", "))
+                    .order("sort_order", { ascending: true })
+                    .order("created_at", { ascending: true });
+
+                if (error) throw error;
+
+                this.methods = Array.isArray(data) ? data : [];
+
+                this.renderDonationMethods();
+
+            } catch (error) {
+
+                console.error(
+                    "[DONASI] Gagal memuat rekening:",
+                    error
+                );
+
+                container.replaceChildren();
+
+                const errorElement =
+                    document.createElement("div");
+
+                errorElement.className =
+                    "donation-empty-state";
+
+                errorElement.textContent =
+                    "Daftar rekening gagal dimuat. " +
+                    (error.message || "Silakan coba kembali.");
+
+                container.appendChild(errorElement);
+
+                this.showMessage(
+                    "Gagal memuat daftar rekening.",
+                    "error"
+                );
+
+            }
+
+        };
+
+
+        // -----------------------------------------------------
+        // 7.8 MENAMPILKAN DAFTAR REKENING
+        // -----------------------------------------------------
+
+        DonationSettings.renderDonationMethods = function () {
+
+            const container = this.getElement(
+                "donationMethodList"
+            );
+
+            if (!container) return;
+
+            container.replaceChildren();
+
+            if (!this.methods || this.methods.length === 0) {
+
+                const empty = document.createElement("div");
+
+                empty.className = "donation-empty-state";
+
+                empty.textContent =
+                    "Belum ada rekening penerimaan donasi.";
+
+                container.appendChild(empty);
+
+                return;
+            }
+
+            this.methods.forEach(method => {
+
+                const item = document.createElement("article");
+
+                item.className = "donation-method-item";
+
+                const info = document.createElement("div");
+
+                info.className = "donation-method-info";
+
+                const title = document.createElement("h3");
+
+                title.className = "donation-method-name";
+
+                title.textContent =
+                    method.provider_name || "Tanpa nama";
+
+                info.appendChild(title);
+
+
+                const type = document.createElement("p");
+
+                type.className = "donation-method-detail";
+
+                type.textContent =
+                    method.provider_type === "e_wallet"
+                        ? "Jenis: E-Wallet"
+                        : "Jenis: Bank";
+
+                info.appendChild(type);
+
+
+                const account = document.createElement("p");
+
+                account.className = "donation-method-detail";
+
+                account.textContent =
+                    "Nomor: " +
+                    (method.account_number || "-");
+
+                info.appendChild(account);
+
+
+                const accountName = document.createElement("p");
+
+                accountName.className = "donation-method-detail";
+
+                accountName.textContent =
+                    "Atas nama: " +
+                    (method.account_name || "-");
+
+                info.appendChild(accountName);
+
+
+                if (method.branch) {
+
+                    const branch = document.createElement("p");
+
+                    branch.className =
+                        "donation-method-detail";
+
+                    branch.textContent =
+                        "Cabang: " + method.branch;
+
+                    info.appendChild(branch);
+
+                }
+
+
+                if (method.description) {
+
+                    const description =
+                        document.createElement("p");
+
+                    description.className =
+                        "donation-method-detail";
+
+                    description.textContent =
+                        "Keterangan: " + method.description;
+
+                    info.appendChild(description);
+
+                }
+
+
+                const order = document.createElement("p");
+
+                order.className = "donation-method-detail";
+
+                order.textContent =
+                    "Urutan tampilan: " +
+                    (Number(method.sort_order) || 0);
+
+                info.appendChild(order);
+
+
+                const status = document.createElement("span");
+
+                status.className =
+                    "donation-status " +
+                    (method.is_active ? "active" : "inactive");
+
+                status.textContent =
+                    method.is_active ? "AKTIF" : "NONAKTIF";
+
+                info.appendChild(status);
+
+
+                item.appendChild(info);
+
+                container.appendChild(item);
+
+            });
+
+        };
+
+
+        // -----------------------------------------------------
+        // 7.9 TOMBOL MUAT ULANG DAFTAR
+        // -----------------------------------------------------
+
+        DonationSettings.bindRefreshButton = function () {
+
+            const button = this.getElement(
+                "refreshDonationMethods"
+            );
+
+            if (!button || button.dataset.bound === "true") {
+                return;
+            }
+
+            button.dataset.bound = "true";
+
+            button.addEventListener("click", async () => {
+
+                button.disabled = true;
+
+                try {
+
+                    await this.loadDonationMethods();
+
+                } finally {
+
+                    button.disabled = false;
+
+                }
+
+            });
+
+        };
+      
+        // -----------------------------------------------------
+        // 7.7 INISIALISASI HALAMAN
+        // -----------------------------------------------------
+
+        DonationSettings.init = async function () {
+
+            try {
+
+                this.client = this.getClient();
+
+                const sessionValid =
+                    await this.checkSession();
+
+                if (!sessionValid) return;
+
+                const roleValid =
+                    await this.checkAdminRole();
+
+                if (!roleValid) return;
+
+                this.getElement(
+                    "donationSettingsContent"
+                ).hidden = false;
+
+                this.initialized = true;
+                        
+                this.bindRefreshButton();
+
+                await this.loadDonationMethods();
+
+                this.showMessage(
+                    "Akses berhasil diverifikasi. Selamat datang di pengaturan donasi.",
+                    "success"
+                );
+
+            } catch (error) {
+
+                console.error(
+                    "[TARBIYAH DONASI SETTINGS]",
+                    error
+                );
+
+                this.getElement(
+                    "donationSettingsContent"
+                ).hidden = true;
+
+                this.getElement(
+                    "donationAccessDenied"
+                ).classList.add("show");
+
+                this.showMessage(
+                    error.message ||
+                    "Terjadi kesalahan saat memeriksa hak akses.",
+                    "error"
+                );
+
+            }
+
+        };
+
+
+        // -----------------------------------------------------
+        // 7.8 JALANKAN INISIALISASI
+        // -----------------------------------------------------
+
+        window.DonationSettings = DonationSettings;
+
+        if (document.readyState === "loading") {
+
+            document.addEventListener(
+                "DOMContentLoaded",
+                () => DonationSettings.init(),
+                { once: true }
+            );
+
+        } else {
+
+            DonationSettings.init();
+
+        }
+
+    })();
+      
+    </script>
+</body>
+</html>
