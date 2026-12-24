@@ -390,73 +390,141 @@
     display: none !important;
 }
 
-  /* =====================================================
-   NAVIGASI DONASI - LAYOUT PROFESIONAL
+/* =====================================================
+   NAVIGASI DONASI - PREMIUM VERTICAL ACTION GROUP
 ===================================================== */
 
 .donation-page-actions {
-    display: flex;
-    align-items: center;
-    justify-content: flex-start;
-    flex-wrap: wrap;
-    gap: 12px;
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    justify-content: flex-start !important;
 
     width: 100%;
-    margin: 0 0 24px;
-    padding: 0 0 4px;
+    gap: 14px !important;
+
+    margin: 0 0 42px !important;
+    padding: 0 !important;
 
     box-sizing: border-box;
 }
 
-.donation-page-actions > a,
-.donation-page-actions > button {
+/* GAYA DASAR KEDUA TOMBOL */
+
+.donation-page-actions .donation-dashboard-back,
+.donation-page-actions .donation-settings-access {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 8px;
 
-    min-height: 42px;
-    padding: 10px 16px;
+    width: fit-content !important;
+    max-width: 100%;
+    min-width: 0 !important;
+    min-height: 46px;
 
-    border-radius: 10px;
+    padding: 12px 20px !important;
+
+    gap: 11px;
+
+    border-radius: 12px;
+
     box-sizing: border-box;
 
-    font-size: .85rem;
+    font-family: inherit;
+    font-size: .9rem;
     font-weight: 700;
-    line-height: 1.2;
+    line-height: 1.3;
 
-    text-decoration: none;
+    text-align: center;
+    text-decoration: none !important;
     white-space: nowrap;
+
+    transition:
+        background .2s ease,
+        border-color .2s ease,
+        transform .2s ease,
+        box-shadow .2s ease;
 }
 
+/* TOMBOL KEMBALI DASHBOARD */
+
+.donation-page-actions .donation-dashboard-back {
+    color: #ffffff !important;
+
+    background: #078b5b;
+    border: 1px solid #078b5b;
+
+    box-shadow: 0 4px 12px rgba(5,150,105,.13);
+}
+
+.donation-page-actions .donation-dashboard-back:hover {
+    background: #047857;
+    border-color: #047857;
+
+    transform: translateY(-2px);
+    box-shadow: 0 6px 16px rgba(5,150,105,.2);
+}
+
+/* TOMBOL PENGATURAN REKENING */
+
 .donation-page-actions .donation-settings-access {
-    color: #fff !important;
-    background: #059669;
-    border: 1px solid #059669;
+    color: #ffffff !important;
+
+    background: #075e48;
+    border: 1px solid rgba(16,185,129,.45);
+
+    box-shadow: 0 4px 12px rgba(0,0,0,.12);
 }
 
 .donation-page-actions .donation-settings-access:hover {
-    background: #047857;
-    border-color: #047857;
-    transform: translateY(-1px);
+    background: #087b5b;
+    border-color: #10b981;
+
+    transform: translateY(-2px);
+    box-shadow: 0 6px 16px rgba(5,150,105,.18);
 }
+
+/* IKON TOMBOL */
+
+.donation-page-actions i {
+    font-size: 1rem;
+    flex-shrink: 0;
+}
+
+/* SEMBUNYIKAN TOMBOL JIKA TIDAK BERHAK */
 
 .donation-page-actions .donation-settings-access[hidden] {
     display: none !important;
 }
 
-@media (max-width: 480px) {
+/* RESPONSIVE HANDPHONE */
+
+@media (max-width: 600px) {
+
     .donation-page-actions {
-        gap: 10px;
-        margin-bottom: 22px;
+        gap: 13px !important;
+        margin-bottom: 34px !important;
     }
 
-    .donation-page-actions > a,
-    .donation-page-actions > button {
-        min-height: 40px;
-        padding: 9px 12px;
-        font-size: .8rem;
+    .donation-page-actions .donation-dashboard-back,
+    .donation-page-actions .donation-settings-access {
+        min-height: 44px;
+        padding: 11px 17px !important;
+        font-size: .84rem;
     }
+
+}
+
+/* HANDPHONE LAYAR KECIL */
+
+@media (max-width: 360px) {
+
+    .donation-page-actions .donation-dashboard-back,
+    .donation-page-actions .donation-settings-access {
+        white-space: normal;
+        text-align: left;
+    }
+
 }
     
 </style>
@@ -499,36 +567,33 @@
       
       <!-- =====================================================
      NAVIGASI HALAMAN DONASI
-     ====================================================== -->
+====================================================== -->
 
-     <div class="donation-page-actions">
+<div class="donation-page-actions">
 
-    <!-- 1. TOMBOL BACK (UKURAN SVG TERKUNCI & JARAK AMAN) -->
-      <div class="page-header-nav">
-        <a href="./dashboard.html" class="tarbiyah-page-nav__button" aria-label="Kembali ke Dashboard">
-          <span class="tarbiyah-page-nav__icon">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
-              <line x1="19" y1="12" x2="5" y2="12"></line>
-              <polyline points="12 19 5 12 12 5"></polyline>
-            </svg>
-          </span>
-          <span class="tarbiyah-page-nav__label">Kembali ke Dashboard</span>
-        </a>
-        
-    <!-- TOMBOL PENGATURAN REKENING -->
+    <!-- KEMBALI KE DASHBOARD -->
+    <a
+        href="./dashboard.html"
+        class="donation-dashboard-back">
+
+        <i class="fas fa-arrow-left"></i>
+        <span>Kembali ke Dashboard</span>
+
+    </a>
+
+    <!-- PENGATURAN REKENING -->
     <a
         href="./donasi-pengaturan.html"
         id="btnDonationSettings"
         class="donation-settings-access"
-        hidden
-        aria-label="Pengaturan Rekening Donasi">
+        hidden>
 
         <i class="fas fa-cog"></i>
         <span>Pengaturan Rekening</span>
 
-     </a>
+    </a>
 
-     </div>
+</div>
       
       <!-- 2. HERO SECTION -->
       <section class="donation-hero">
