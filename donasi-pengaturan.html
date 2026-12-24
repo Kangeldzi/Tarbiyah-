@@ -1,0 +1,927 @@
+
+<!DOCTYPE html>
+<html lang="id" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#064e3b">
+
+  <title>Pengaturan Donasi & Infaq | TARBIYAH</title>
+
+  <!-- PWA -->
+  <link rel="manifest" href="./manifest.json">
+
+  <!-- CSS UNIVERSAL TARBIYAH -->
+  <link rel="stylesheet" href="./css/module-shell.css">
+  <link rel="stylesheet" href="./css/dashboard.css">
+
+  <style>
+    /* =====================================================
+       1. DONATION SETTINGS - BASE
+    ===================================================== */
+
+    .donation-settings-page {
+      width: 100%;
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 20px;
+      color: var(--text-primary);
+    }
+
+    .donation-settings-heading {
+      margin-bottom: 22px;
+    }
+
+    .donation-settings-heading h2 {
+      margin: 0 0 8px;
+      font-size: clamp(21px, 4vw, 28px);
+      font-weight: 800;
+    }
+
+    .donation-settings-heading p {
+      margin: 0;
+      color: var(--text-secondary);
+      line-height: 1.7;
+      font-size: 14px;
+    }
+
+    .donation-settings-card {
+      background: var(--card-bg, var(--surface, #111827));
+      border: 1px solid var(--border-color, rgba(148,163,184,.2));
+      border-radius: 18px;
+      padding: 22px;
+      margin-bottom: 22px;
+      box-shadow: 0 8px 24px rgba(0,0,0,.08);
+    }
+
+    .donation-settings-card h3 {
+      margin: 0 0 18px;
+      font-size: 17px;
+      font-weight: 750;
+    }
+
+    /* =====================================================
+       2. ALERT / MESSAGE
+    ===================================================== */
+
+    .donation-settings-alert {
+      display: none;
+      padding: 13px 15px;
+      margin-bottom: 18px;
+      border-radius: 12px;
+      font-size: 14px;
+      line-height: 1.6;
+      overflow-wrap: anywhere;
+    }
+
+    .donation-settings-alert.show {
+      display: block;
+    }
+
+    .donation-settings-alert.success {
+      background: rgba(16,185,129,.12);
+      border: 1px solid rgba(16,185,129,.35);
+      color: #34d399;
+    }
+
+    .donation-settings-alert.error {
+      background: rgba(239,68,68,.12);
+      border: 1px solid rgba(239,68,68,.35);
+      color: #f87171;
+    }
+
+    .donation-settings-alert.info {
+      background: rgba(59,130,246,.12);
+      border: 1px solid rgba(59,130,246,.3);
+      color: #60a5fa;
+    }
+
+    /* =====================================================
+       3. FORM
+    ===================================================== */
+
+    .donation-settings-form-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .donation-settings-field {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .donation-settings-field.full {
+      grid-column: 1 / -1;
+    }
+
+    .donation-settings-field label {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+
+    .donation-settings-field input,
+    .donation-settings-field select,
+    .donation-settings-field textarea {
+      width: 100%;
+      min-height: 46px;
+      box-sizing: border-box;
+      padding: 11px 13px;
+      border-radius: 11px;
+      border: 1px solid var(--border-color, #475569);
+      background: var(--input-bg, var(--surface, #0f172a));
+      color: var(--text-primary);
+      font: inherit;
+      font-size: 14px;
+      outline: none;
+    }
+
+    .donation-settings-field textarea {
+      min-height: 90px;
+      resize: vertical;
+    }
+
+    .donation-settings-field input:focus,
+    .donation-settings-field select:focus,
+    .donation-settings-field textarea:focus {
+      border-color: #10b981;
+      box-shadow: 0 0 0 3px rgba(16,185,129,.13);
+    }
+
+    .donation-settings-field small {
+      color: var(--text-secondary);
+      font-size: 12px;
+      line-height: 1.6;
+    }
+
+    /* =====================================================
+       4. FORM BUTTONS
+    ===================================================== */
+
+    .donation-settings-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 20px;
+    }
+
+    .donation-settings-button {
+      min-height: 43px;
+      padding: 10px 17px;
+      border: 0;
+      border-radius: 11px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      font-size: 13px;
+      font-weight: 750;
+      cursor: pointer;
+      transition: .2s ease;
+    }
+
+    .donation-settings-button:hover {
+      transform: translateY(-1px);
+      filter: brightness(1.08);
+    }
+
+    .donation-settings-button:disabled {
+      opacity: .55;
+      cursor: not-allowed;
+      transform: none;
+    }
+
+    .donation-settings-button.primary {
+      background: #059669;
+      color: #fff;
+    }
+
+    .donation-settings-button.secondary {
+      background: var(--surface-hover, #334155);
+      color: var(--text-primary, #fff);
+      border: 1px solid var(--border-color, #475569);
+    }
+
+    .donation-settings-button.danger {
+      background: rgba(239,68,68,.14);
+      color: #f87171;
+      border: 1px solid rgba(239,68,68,.3);
+    }
+
+    /* =====================================================
+       5. FILTER
+    ===================================================== */
+
+    .donation-settings-filter {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+
+    .donation-settings-filter label {
+      display: block;
+      margin-bottom: 7px;
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .donation-settings-filter select {
+      width: 100%;
+      min-height: 42px;
+      padding: 9px 11px;
+      border-radius: 10px;
+      border: 1px solid var(--border-color, #475569);
+      background: var(--input-bg, #0f172a);
+      color: var(--text-primary);
+    }
+
+    .donation-settings-count {
+      margin: 0 0 15px;
+      color: var(--text-secondary);
+      font-size: 13px;
+    }
+
+    /* =====================================================
+       6. PAYMENT METHOD LIST
+    ===================================================== */
+
+    .donation-method-list {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 15px;
+    }
+
+    .donation-method-card {
+      min-width: 0;
+      padding: 17px;
+      border: 1px solid var(--border-color, rgba(148,163,184,.2));
+      border-radius: 15px;
+      background: var(--surface, rgba(15,23,42,.55));
+      transition: .2s ease;
+    }
+
+    .donation-method-card:hover {
+      border-color: rgba(16,185,129,.55);
+      transform: translateY(-2px);
+    }
+
+    .donation-method-card__header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+
+    .donation-method-type {
+      display: inline-flex;
+      padding: 5px 9px;
+      border-radius: 20px;
+      background: rgba(16,185,129,.12);
+      color: #34d399;
+      font-size: 11px;
+      font-weight: 800;
+    }
+
+    .donation-method-name {
+      margin: 10px 0 5px;
+      font-size: 17px;
+      font-weight: 800;
+      overflow-wrap: anywhere;
+    }
+
+    .donation-method-status {
+      display: inline-flex;
+      padding: 5px 9px;
+      border-radius: 20px;
+      font-size: 11px;
+      font-weight: 750;
+      white-space: nowrap;
+    }
+
+    .donation-method-status.is-active {
+      background: rgba(16,185,129,.13);
+      color: #34d399;
+    }
+
+    .donation-method-status.is-inactive {
+      background: rgba(239,68,68,.13);
+      color: #f87171;
+    }
+
+    .donation-method-card__body {
+      color: var(--text-secondary);
+      font-size: 13px;
+      line-height: 1.8;
+      overflow-wrap: anywhere;
+    }
+
+    .donation-method-card__body strong {
+      color: var(--text-primary);
+    }
+
+    .donation-method-card__actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 16px;
+      padding-top: 13px;
+      border-top: 1px solid var(--border-color, rgba(148,163,184,.2));
+    }
+
+    .donation-method-card__actions button {
+      min-height: 36px;
+      padding: 8px 12px;
+      border-radius: 9px;
+      border: 1px solid var(--border-color, #475569);
+      background: var(--surface-hover, #334155);
+      color: var(--text-primary);
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    /* =====================================================
+       7. LOADING / EMPTY / ACCESS
+    ===================================================== */
+
+    .donation-settings-loading,
+    .donation-method-empty {
+      padding: 25px 15px;
+      text-align: center;
+      color: var(--text-secondary);
+      font-size: 13px;
+      line-height: 1.7;
+    }
+
+    .donation-access-denied {
+      display: none;
+      padding: 25px;
+      text-align: center;
+      border: 1px solid rgba(239,68,68,.3);
+      border-radius: 15px;
+      background: rgba(239,68,68,.08);
+    }
+
+    .donation-access-denied.show {
+      display: block;
+    }
+
+    .donation-access-denied h3 {
+      color: #f87171;
+      margin: 0 0 10px;
+    }
+
+    .donation-access-denied p {
+      color: var(--text-secondary);
+      line-height: 1.7;
+      font-size: 13px;
+    }
+
+    [hidden] {
+      display: none !important;
+    }
+
+    /* =====================================================
+       8. RESPONSIVE
+    ===================================================== */
+
+    @media (max-width: 760px) {
+      .donation-settings-page {
+        padding: 14px;
+      }
+
+      .donation-settings-card {
+        padding: 16px;
+        border-radius: 15px;
+      }
+
+      .donation-method-list {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    @media (max-width: 520px) {
+      .donation-settings-form-grid,
+      .donation-settings-filter {
+        grid-template-columns: 1fr;
+      }
+
+      .donation-settings-field.full {
+        grid-column: auto;
+      }
+
+      .donation-settings-actions {
+        flex-direction: column;
+      }
+
+      .donation-settings-button {
+        width: 100%;
+      }
+    }
+  </style>
+</head>
+
+<body class="dashboard-page auth-pending">
+
+  <!-- =====================================================
+       1. UNIVERSAL APP SHELL
+  ====================================================== -->
+
+  <div class="app-shell">
+
+    <header class="app-header">
+      <div class="header-left">
+        <div class="header-brand">
+          <div class="brand-logo-wrap">
+            <img
+              src="./assets/icons/icon-192.png"
+              class="brand-logo"
+              alt="Logo TARBIYAH"
+            >
+          </div>
+
+          <div class="header-brand-text">
+            <h1>TARBIYAH</h1>
+            <span>Pengaturan Donasi & Infaq</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="header-right">
+        <button
+          type="button"
+          id="btnTheme"
+          class="icon-button"
+          aria-label="Ubah tema"
+          title="Ubah tema"
+        >
+          ☀
+        </button>
+
+        <a
+          href="./notifikasi.html"
+          class="icon-button"
+          aria-label="Notifikasi"
+          title="Notifikasi"
+        >
+          ♧
+        </a>
+      </div>
+    </header>
+
+    <!-- =====================================================
+         2. MAIN CONTENT
+    ====================================================== -->
+
+    <main class="dashboard-main">
+
+      <div class="donation-settings-page">
+
+        <!-- NAVIGASI KEMBALI -->
+        <div class="page-header-nav">
+          <a
+            href="./donasi-infaq.html"
+            class="tarbiyah-page-nav__button"
+            aria-label="Kembali ke Donasi dan Infaq"
+          >
+            <span class="tarbiyah-page-nav__icon">
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <line x1="19" y1="12" x2="5" y2="12"></line>
+                <polyline points="12 19 5 12 12 5"></polyline>
+              </svg>
+            </span>
+
+            <span class="tarbiyah-page-nav__label">
+              Kembali ke Donasi & Infaq
+            </span>
+          </a>
+        </div>
+
+        <!-- JUDUL HALAMAN -->
+        <section class="donation-settings-heading">
+          <h2>Pengaturan Rekening Donasi</h2>
+
+          <p>
+            Kelola rekening bank dan nomor E-Wallet resmi
+            untuk penerimaan donasi dan infaq TARBIYAH.
+            Hanya Admin dan Super Admin yang dapat mengelola data ini.
+          </p>
+        </section>
+
+        <!-- ALERT UTAMA -->
+        <div
+          id="donationSettingsAlert"
+          class="donation-settings-alert"
+          role="status"
+          aria-live="polite"
+        ></div>
+
+        <!-- =================================================
+             3. ACCESS DENIED
+        ================================================== -->
+
+        <section
+          id="donationSettingsAccess"
+          class="donation-access-denied"
+          aria-live="polite"
+          hidden
+        >
+          <h3>Akses Tidak Diizinkan</h3>
+
+          <p>
+            Halaman ini hanya dapat diakses oleh Admin
+            dan Super Admin TARBIYAH.
+          </p>
+        </section>
+
+        <!-- =================================================
+             4. CONTENT
+        ================================================== -->
+
+        <div id="donationSettingsContent" hidden>
+
+          <!-- INFO PENGELOLA -->
+          <div
+            id="donationSettingsUserInfo"
+            class="donation-settings-alert info"
+            role="status"
+          ></div>
+
+          <!-- =================================================
+               5. FORM TAMBAH / EDIT REKENING
+          ================================================== -->
+
+          <section
+            id="donationMethodFormSection"
+            class="donation-settings-card"
+          >
+            <h3 id="donationMethodFormTitle">
+              Tambah Rekening / E-Wallet
+            </h3>
+
+            <form id="donationMethodForm" novalidate>
+
+              <input
+                type="hidden"
+                id="donationMethodId"
+                name="id"
+              >
+
+              <div class="donation-settings-form-grid">
+
+                <!-- JENIS PENYEDIA -->
+                <div class="donation-settings-field">
+                  <label for="providerType">
+                    Jenis Pembayaran
+                  </label>
+
+                  <select
+                    id="providerType"
+                    name="provider_type"
+                    required
+                  >
+                    <option value="">Pilih jenis pembayaran</option>
+                    <option value="bank">Transfer Bank</option>
+                    <option value="e_wallet">E-Wallet</option>
+                  </select>
+                </div>
+
+                <!-- NAMA BANK / E-WALLET -->
+                <div class="donation-settings-field">
+                  <label for="providerName">
+                    Nama Bank / E-Wallet
+                  </label>
+
+                  <input
+                    type="text"
+                    id="providerName"
+                    name="provider_name"
+                    maxlength="100"
+                    placeholder="Contoh: BRI, BCA, DANA, SeaBank"
+                    autocomplete="off"
+                    required
+                  >
+                </div>
+
+                <!-- NOMOR REKENING -->
+                <div class="donation-settings-field">
+                  <label for="accountNumber">
+                    Nomor Rekening / Nomor E-Wallet
+                  </label>
+
+                  <input
+                    type="text"
+                    id="accountNumber"
+                    name="account_number"
+                    maxlength="100"
+                    placeholder="Masukkan nomor rekening"
+                    autocomplete="off"
+                    required
+                  >
+
+                  <small>
+                    Periksa kembali nomor sebelum menyimpan.
+                  </small>
+                </div>
+
+                <!-- NAMA PEMILIK -->
+                <div class="donation-settings-field">
+                  <label for="accountName">
+                    Nama Pemilik Rekening
+                  </label>
+
+                  <input
+                    type="text"
+                    id="accountName"
+                    name="account_name"
+                    maxlength="150"
+                    placeholder="Nama pemilik rekening (opsional)"
+                  >
+                </div>
+
+                <!-- CABANG -->
+                <div class="donation-settings-field">
+                  <label for="accountBranch">
+                    Cabang / Unit
+                  </label>
+
+                  <input
+                    type="text"
+                    id="accountBranch"
+                    name="branch"
+                    maxlength="150"
+                    placeholder="Contoh: Unit Palasari Girang"
+                  >
+                </div>
+
+                <!-- URUTAN -->
+                <div class="donation-settings-field">
+                  <label for="sortOrder">
+                    Urutan Tampilan
+                  </label>
+
+                  <input
+                    type="number"
+                    id="sortOrder"
+                    name="sort_order"
+                    min="0"
+                    step="1"
+                    value="0"
+                    required
+                  >
+
+                  <small>
+                    Angka lebih kecil ditampilkan lebih dahulu.
+                  </small>
+                </div>
+
+                <!-- DESKRIPSI -->
+                <div class="donation-settings-field full">
+                  <label for="accountDescription">
+                    Keterangan
+                  </label>
+
+                  <textarea
+                    id="accountDescription"
+                    name="description"
+                    maxlength="500"
+                    placeholder="Keterangan tambahan (opsional)"
+                  ></textarea>
+                </div>
+
+              </div>
+
+              <!-- TOMBOL FORM -->
+              <div class="donation-settings-actions">
+
+                <button
+                  type="submit"
+                  id="donationMethodSubmit"
+                  class="donation-settings-button primary"
+                >
+                  Simpan Rekening
+                </button>
+
+                <button
+                  type="button"
+                  id="donationMethodCancel"
+                  class="donation-settings-button secondary"
+                  hidden
+                >
+                  Batal Edit
+                </button>
+
+                <button
+                  type="reset"
+                  id="donationMethodReset"
+                  class="donation-settings-button secondary"
+                >
+                  Reset Form
+                </button>
+
+              </div>
+
+            </form>
+          </section>
+
+          <!-- =================================================
+               6. DAFTAR REKENING
+          ================================================== -->
+
+          <section
+            id="donationMethodListSection"
+            class="donation-settings-card"
+          >
+
+            <div style="
+              display:flex;
+              align-items:center;
+              justify-content:space-between;
+              flex-wrap:wrap;
+              gap:12px;
+              margin-bottom:16px;
+            ">
+              <h3 style="margin:0;">
+                Daftar Rekening Pembayaran
+              </h3>
+
+              <button
+                type="button"
+                id="refreshDonationMethods"
+                class="donation-settings-button secondary"
+              >
+                ↻ Muat Ulang
+              </button>
+            </div>
+
+            <!-- FILTER -->
+            <div class="donation-settings-filter">
+
+              <div>
+                <label for="filterProviderType">
+                  Filter Jenis
+                </label>
+
+                <select id="filterProviderType">
+                  <option value="all">Semua Jenis</option>
+                  <option value="bank">Transfer Bank</option>
+                  <option value="e_wallet">E-Wallet</option>
+                </select>
+              </div>
+
+              <div>
+                <label for="filterMethodStatus">
+                  Filter Status
+                </label>
+
+                <select id="filterMethodStatus">
+                  <option value="all">Semua Status</option>
+                  <option value="active">Aktif</option>
+                  <option value="inactive">Nonaktif</option>
+                </select>
+              </div>
+
+            </div>
+
+            <!-- JUMLAH DATA -->
+            <p
+              id="donationMethodCount"
+              class="donation-settings-count"
+            >
+              Daftar rekening pembayaran
+            </p>
+
+            <!-- LOADING -->
+            <div
+              id="donationSettingsLoading"
+              class="donation-settings-loading"
+              hidden
+            >
+              Memuat data rekening pembayaran...
+            </div>
+
+            <!-- EMPTY STATE -->
+            <div
+              id="donationMethodEmpty"
+              class="donation-method-empty"
+              hidden
+            >
+              Belum ada rekening pembayaran yang tersedia.
+            </div>
+
+            <!-- DATA REKENING DIRENDER OLEH JAVASCRIPT -->
+            <div
+              id="donationMethodList"
+              class="donation-method-list"
+            ></div>
+
+          </section>
+
+          <!-- =================================================
+               7. CATATAN KEAMANAN
+          ================================================== -->
+
+          <section class="donation-settings-card">
+            <h3>Catatan Pengelolaan</h3>
+
+            <ul style="
+              margin:0;
+              padding-left:20px;
+              color:var(--text-secondary);
+              font-size:13px;
+              line-height:1.9;
+            ">
+              <li>
+                Hanya Admin dan Super Admin yang dapat mengelola
+                rekening pembayaran.
+              </li>
+
+              <li>
+                Rekening yang dinonaktifkan tidak dihapus permanen
+                dari database.
+              </li>
+
+              <li>
+                Periksa nama penyedia, nomor rekening, dan nama
+                pemilik sebelum menyimpan perubahan.
+              </li>
+
+              <li>
+                Rekening aktif dapat digunakan sebagai tujuan
+                pembayaran setelah integrasi dengan halaman
+                Donasi & Infaq.
+              </li>
+            </ul>
+          </section>
+
+        </div>
+
+        <!-- FOOTER -->
+        <footer class="app-footer">
+          <p>
+            © <span id="donationSettingsYear"></span>
+            TARBIYAH — Pembelajaran Muslim
+          </p>
+        </footer>
+
+      </div>
+
+    </main>
+  </div>
+
+  <!-- =====================================================
+       8. SUPABASE & UNIVERSAL TARBIYAH SCRIPTS
+  ====================================================== -->
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+  <script src="./js/config.js"></script>
+  <script src="./js/supabase-client.js"></script>
+
+  <script src="./js/auth.js"></script>
+  <script src="./js/auth-guard.js"></script>
+
+  <!-- TEMA UNIVERSAL: JANGAN DIHAPUS -->
+  <script src="./js/tarbiyah-theme.js"></script>
+  <script src="./js/theme-manager.js"></script>
+
+  <!-- UNIVERSAL MODULE SHELL -->
+  <script src="./js/module.js"></script>
+  <script src="./js/module-shell.js"></script>
+  <script src="./js/pwa.js"></script>
+
+  <!-- =====================================================
+       9. DONASI SETTINGS MODULE
+       SATU-SATUNYA LOGIC PENGELOLAAN REKENING
+  ====================================================== -->
+
+  <script>
+    (() => {
+      "use strict";
+
+      const year = document.getElementById(
+        "donationSettingsYear"
+      );
+
+      if (year) {
+        year.textContent = new Date().getFullYear();
+      }
+    })();
+  </script>
+
+  <script src="./js/donasi-pengaturan.js"></script>
+
+</body>
+</html>
