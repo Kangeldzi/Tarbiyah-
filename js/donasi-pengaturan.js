@@ -82,7 +82,19 @@
 
         isSaving: false,
 
-        initialized: false
+        initialized: false,
+
+        // -------------------------------------------------
+        // STATE LOGO BANK / E-WALLET
+        // -------------------------------------------------
+
+        selectedLogoFile: null,
+
+        existingLogoPath: null,
+
+        removeExistingLogo: false,
+
+        logoPreviewObjectUrl: null
     };
 
 
@@ -169,6 +181,541 @@
     }
 
 
+       // -----------------------------------------------------
+    // 7A. HELPER LOGO BANK / E-WALLET
+    // -----------------------------------------------------
+
+    const LOGO_CONFIG = {
+        BUCKET: "donation-payment-logos",
+
+        MAX_SIZE: 1024 * 1024,
+
+        ALLOWED_TYPES: [
+            "image/png",
+            "image/jpeg",
+            "image/webp"
+        ]
+    };
+
+
+    // -----------------------------------------------------
+    // 7A.1 STATUS LOGO
+    // -----------------------------------------------------
+
+    function setLogoStatus(message = "", type = "info") {
+        const element = DOM.paymentMethodLogoStatus;
+
+        if (!element) return;
+
+        element.textContent = String(message || "");
+
+        element.classList.remove(
+            "is-error",
+            "is-success"
+        );
+
+        if (type === "error") {
+            element.classList.add("is-error");
+        }
+
+        if (type === "success") {
+            element.classList.add("is-success");
+        }
+    }
+
+
+    // -----------------------------------------------------
+    // 7A.2 BERSIHKAN OBJECT URL PREVIEW
+    // -----------------------------------------------------
+
+    function revokeLogoPreviewObjectUrl() {
+        if (!STATE.logoPreviewObjectUrl) return;
+
+        URL.revokeObjectURL(
+            STATE.logoPreviewObjectUrl
+        );
+
+        STATE.logoPreviewObjectUrl = null;
+    }
+
+
+    // -----------------------------------------------------
+    // 7A.3 TAMPILKAN PREVIEW LOGO
+    // -----------------------------------------------------
+
+    function showLogoPreview(imageUrl) {
+        if (
+            !DOM.paymentMethodLogoPreview ||
+            !DOM.paymentMethodLogoImage
+        ) {
+            return;
+        }
+
+        if (!imageUrl) {
+            DOM.paymentMethodLogoImage.removeAttribute("src");
+
+            DOM.paymentMethodLogoPreview.hidden = true;
+
+            return;
+        }
+
+        DOM.paymentMethodLogoImage.src = imageUrl;
+
+        DOM.paymentMethodLogoPreview.hidden = false;
+    }
+
+
+    // -----------------------------------------------------
+    // 7A.4 RESET PILIHAN LOGO BARU
+    // -----------------------------------------------------
+
+    function resetSelectedLogo() {
+        revokeLogoPreviewObjectUrl();
+
+        STATE.selectedLogoFile = null;
+
+        if (DOM.paymentMethodLogo) {
+            DOM.paymentMethodLogo.value = "";
+        }
+    }
+
+
+    // -----------------------------------------------------
+    // 7A.5 VALIDASI FILE LOGO
+    // -----------------------------------------------------
+
+    function validateLogoFile(file) {
+        if (!file) {
+            return {
+                valid: false,
+                message: "Pilih file logo terlebih dahulu."
+            };
+        }
+
+        if (!LOGO_CONFIG.ALLOWED_TYPES.includes(file.type)) {
+            return {
+                valid: false,
+                message: "Format logo harus PNG, JPEG, atau WebP."
+            };
+        }
+
+        if (file.size > LOGO_CONFIG.MAX_SIZE) {
+            return {
+                valid: false,
+                message: "Ukuran logo maksimal 1 MB."
+            };
+        }
+
+        if (file.size === 0) {
+            return {
+                valid: false,
+                message: "File logo kosong atau tidak valid."
+            };
+        }
+
+        return {
+            valid: true,
+            message: ""
+        };
+    }
+
+
+    // -----------------------------------------------------
+    // 7A.6 PROSES PEMILIHAN FILE LOGO
+    // -----------------------------------------------------
+
+    function handleLogoFileSelection(file) {
+        if (!file) return false;
+
+        const validation = validateLogoFile(file);
+
+        if (!validation.valid) {
+            resetSelectedLogo();
+
+            setLogoStatus(
+                validation.message,
+                "error"
+            );
+
+            return false;
+        }
+
+        try {
+            resetSelectedLogo();
+
+            STATE.selectedLogoFile = file;
+
+            STATE.removeExistingLogo = false;
+
+            const previewUrl = URL.createObjectURL(file);
+
+            STATE.logoPreviewObjectUrl = previewUrl;
+
+            showLogoPreview(previewUrl);
+
+            setLogoStatus(
+                "Logo siap diunggah setelah formulir disimpan.",
+                "success"
+            );
+
+            return true;
+
+        } catch (error) {
+            resetSelectedLogo();
+
+            setLogoStatus(
+                "Gagal menampilkan preview logo.",
+                "error"
+            );
+
+            logError(
+                "Gagal membuat preview logo:",
+                error
+            );
+
+            return false;
+        }
+    }
+
+
+    // -----------------------------------------------------
+    // 7A.7 TANDAI LOGO LAMA UNTUK DIHAPUS
+    // -----------------------------------------------------
+
+    function markExistingLogoForRemoval() {
+        resetSelectedLogo();
+
+        STATE.removeExistingLogo = true;
+
+        STATE.existingLogoPath = null;
+
+        showLogoPreview(null);
+
+        setLogoStatus(
+            "Logo lama akan dihapus setelah formulir disimpan.",
+            "info"
+        );
+    }
+
+    // -----------------------------------------------------
+    // 7B. UPLOAD DAN PENGELOLAAN STORAGE LOGO
+    // -----------------------------------------------------
+
+
+    // -----------------------------------------------------
+    // 7B.1 MEMBUAT NAMA FILE UNIK
+    // -----------------------------------------------------
+
+    function createLogoStoragePath(methodId, file) {
+        if (!methodId || !file) {
+            throw new Error(
+                "ID rekening atau file logo tidak tersedia."
+            );
+        }
+
+        const extensionMap = {
+            "image/png": "png",
+            "image/jpeg": "jpg",
+            "image/webp": "webp"
+        };
+
+        const extension = extensionMap[file.type];
+
+        if (!extension) {
+            throw new Error(
+                "Format file logo tidak didukung."
+            );
+        }
+
+        const uniqueId = (
+            window.crypto &&
+            typeof window.crypto.randomUUID === "function"
+        )
+            ? window.crypto.randomUUID()
+            : (
+                Date.now().toString(36) +
+                "-" +
+                Math.random().toString(36).slice(2)
+            );
+
+        return (
+            methodId +
+            "/" +
+            uniqueId +
+            "." +
+            extension
+        );
+    }
+
+
+    // -----------------------------------------------------
+    // 7B.2 MENGHAPUS OBJEK LOGO DARI STORAGE
+    // -----------------------------------------------------
+
+    async function deleteLogoStorageObject(storagePath) {
+        if (!storagePath) return;
+
+        const {
+            error
+        } = await STATE.supabase
+            .storage
+            .from(LOGO_CONFIG.BUCKET)
+            .remove([storagePath]);
+
+        if (error) {
+            throw error;
+        }
+
+        logInfo(
+            "Objek logo berhasil dihapus dari Storage:",
+            storagePath
+        );
+    }
+
+
+    // -----------------------------------------------------
+    // 7B.3 MENGUNGGAH FILE LOGO
+    // -----------------------------------------------------
+
+    async function uploadLogoStorageObject(methodId, file) {
+        ensureAdminAccess();
+
+        const validation = validateLogoFile(file);
+
+        if (!validation.valid) {
+            throw new Error(validation.message);
+        }
+
+        const storagePath = createLogoStoragePath(
+            methodId,
+            file
+        );
+
+        const {
+            data,
+            error
+        } = await STATE.supabase
+            .storage
+            .from(LOGO_CONFIG.BUCKET)
+            .upload(
+                storagePath,
+                file,
+                {
+                    cacheControl: "3600",
+                    upsert: false,
+                    contentType: file.type
+                }
+            );
+
+        if (error) {
+            throw error;
+        }
+
+        if (!data || !data.path) {
+            throw new Error(
+                "Supabase tidak mengembalikan lokasi file logo."
+            );
+        }
+
+        logInfo(
+            "Logo berhasil diunggah:",
+            data.path
+        );
+
+        return data.path;
+    }
+
+
+    // -----------------------------------------------------
+    // 7B.4 MEMPERBARUI LOGO_PATH DI DATABASE
+    // -----------------------------------------------------
+
+    async function updatePaymentMethodLogoPath(
+        methodId,
+        logoPath
+    ) {
+        ensureAdminAccess();
+
+        if (!methodId) {
+            throw new Error(
+                "ID rekening untuk menyimpan logo tidak ditemukan."
+            );
+        }
+
+        const payload = {
+            logo_path: logoPath || null,
+            updated_by: STATE.currentUser.id,
+            updated_at: new Date().toISOString()
+        };
+
+        const {
+            data,
+            error
+        } = await STATE.supabase
+            .from(CONFIG.TABLE)
+            .update(payload)
+            .eq("id", methodId)
+            .select("id, logo_path")
+            .single();
+
+        if (error) {
+            throw error;
+        }
+
+        if (!data || data.id !== methodId) {
+            throw new Error(
+                "Perubahan lokasi logo tidak dapat dikonfirmasi."
+            );
+        }
+
+        logInfo(
+            "Kolom logo_path berhasil diperbarui:",
+            data
+        );
+
+        return data;
+    }
+
+
+    // -----------------------------------------------------
+    // 7B.5 MENYIMPAN PERUBAHAN LOGO REKENING
+    // -----------------------------------------------------
+
+    async function savePaymentMethodLogo(methodId) {
+        ensureAdminAccess();
+
+        if (!methodId) {
+            throw new Error(
+                "ID rekening tidak tersedia untuk proses logo."
+            );
+        }
+
+        const oldLogoPath =
+            STATE.existingLogoPath || null;
+
+        const selectedFile =
+            STATE.selectedLogoFile || null;
+
+        const shouldRemoveLogo =
+            STATE.removeExistingLogo === true;
+
+        // Tidak ada perubahan logo.
+        if (!selectedFile && !shouldRemoveLogo) {
+            return {
+                changed: false,
+                logo_path: oldLogoPath
+            };
+        }
+
+
+        // -------------------------------------------------
+        // KASUS 1: PENGGUNA MEMINTA MENGHAPUS LOGO LAMA
+        // -------------------------------------------------
+
+        if (shouldRemoveLogo) {
+            await updatePaymentMethodLogoPath(
+                methodId,
+                null
+            );
+
+            if (oldLogoPath) {
+                try {
+                    await deleteLogoStorageObject(
+                        oldLogoPath
+                    );
+                } catch (deleteError) {
+                    logError(
+                        "logo_path sudah dikosongkan, tetapi file logo lama gagal dihapus dari Storage:",
+                        deleteError
+                    );
+
+                    showAlert(
+                        "Logo berhasil dilepas dari rekening, tetapi file lama gagal dibersihkan dari Storage. Periksa Storage Supabase.",
+                        "warning"
+                    );
+                }
+            }
+
+            STATE.existingLogoPath = null;
+            STATE.removeExistingLogo = false;
+
+            return {
+                changed: true,
+                logo_path: null
+            };
+        }
+
+
+        // -------------------------------------------------
+        // KASUS 2: PENGGUNA MENGUNGGAH LOGO BARU
+        // -------------------------------------------------
+
+        let newLogoPath = null;
+
+        try {
+            newLogoPath = await uploadLogoStorageObject(
+                methodId,
+                selectedFile
+            );
+
+            await updatePaymentMethodLogoPath(
+                methodId,
+                newLogoPath
+            );
+
+        } catch (error) {
+            // Rollback file baru jika update database gagal.
+            if (newLogoPath) {
+                try {
+                    await deleteLogoStorageObject(
+                        newLogoPath
+                    );
+                } catch (rollbackError) {
+                    logError(
+                        "Rollback file logo baru gagal:",
+                        rollbackError
+                    );
+                }
+            }
+
+            throw error;
+        }
+
+
+        // -------------------------------------------------
+        // HAPUS LOGO LAMA SETELAH DATABASE BERHASIL
+        // -------------------------------------------------
+
+        if (
+            oldLogoPath &&
+            oldLogoPath !== newLogoPath
+        ) {
+            try {
+                await deleteLogoStorageObject(
+                    oldLogoPath
+                );
+            } catch (deleteError) {
+                logError(
+                    "Logo baru tersimpan, tetapi logo lama gagal dihapus:",
+                    deleteError
+                );
+
+                showAlert(
+                    "Logo baru berhasil disimpan, tetapi file logo lama gagal dibersihkan dari Storage.",
+                    "warning"
+                );
+            }
+        }
+
+        STATE.existingLogoPath = newLogoPath;
+        STATE.removeExistingLogo = false;
+
+        return {
+            changed: true,
+            logo_path: newLogoPath
+        };
+    }
+   
     // -----------------------------------------------------
     // 8. VALIDASI AKSES ADMIN
     // -----------------------------------------------------
@@ -495,6 +1042,30 @@
             "#accountDescription"
         );
 
+        // -------------------------------------------------
+        // REFERENSI DOM LOGO BANK / E-WALLET
+        // -------------------------------------------------
+
+        DOM.paymentMethodLogo = getElement(
+            "#paymentMethodLogo"
+        );
+
+        DOM.paymentMethodLogoPreview = getElement(
+            "#paymentMethodLogoPreview"
+        );
+
+        DOM.paymentMethodLogoImage = getElement(
+            "#paymentMethodLogoImage"
+        );
+
+        DOM.removePaymentMethodLogo = getElement(
+            "#removePaymentMethodLogo"
+        );
+
+        DOM.paymentMethodLogoStatus = getElement(
+            "#paymentMethodLogoStatus"
+        );
+       
         DOM.sortOrder = getElement(
             "#sortOrder"
         );
@@ -631,24 +1202,60 @@
         }
     }
 
-
     // -----------------------------------------------------
-    // 23. PEMBERSIHAN FORM
+    // 23. PEMBERSIHAN FORM + RESET LOGO
     // -----------------------------------------------------
 
     function clearForm() {
+        // Reset seluruh input form.
         if (DOM.form) {
             DOM.form.reset();
         }
 
+        // Bersihkan ID rekening.
         if (DOM.methodId) {
             DOM.methodId.value = "";
         }
 
+        // Kembalikan urutan default.
         if (DOM.sortOrder) {
             DOM.sortOrder.value =
                 CONFIG.DEFAULT_SORT_ORDER;
         }
+
+        // ---------------------------------------------
+        // RESET STATE LOGO
+        // ---------------------------------------------
+
+        STATE.selectedLogoFile = null;
+        STATE.existingLogoPath = null;
+        STATE.removeExistingLogo = false;
+
+        // Hapus URL preview sementara.
+        revokeLogoPreviewObjectUrl();
+
+        // Kosongkan input file.
+        if (DOM.paymentMethodLogo) {
+            DOM.paymentMethodLogo.value = "";
+        }
+
+        // Sembunyikan preview logo.
+        if (DOM.paymentMethodLogoPreview) {
+            DOM.paymentMethodLogoPreview.hidden = true;
+        }
+
+        // Bersihkan gambar preview.
+        if (DOM.paymentMethodLogoImage) {
+            DOM.paymentMethodLogoImage.removeAttribute("src");
+            DOM.paymentMethodLogoImage.alt = "Preview logo";
+        }
+
+        // Bersihkan status logo.
+        setLogoStatus("");
+
+        // ---------------------------------------------
+        // RESET MODE EDITING
+        // ---------------------------------------------
 
         resetEditingState();
 
@@ -668,7 +1275,6 @@
 
         hideAlert();
     }
-
 
     // -----------------------------------------------------
     // 24. MODE FORM TAMBAH
@@ -1098,17 +1704,14 @@
         }
     }
 
-
     // -----------------------------------------------------
-    // 35. RENDER DAFTAR REKENING
+    // 35. RENDER DAFTAR REKENING + LOGO BANK / E-WALLET
     // -----------------------------------------------------
 
     function renderPaymentMethods() {
         if (!DOM.methodList) return;
 
-        if (
-            STATE.filteredMethods.length === 0
-        ) {
+        if (STATE.filteredMethods.length === 0) {
             renderEmptyState();
             return;
         }
@@ -1170,28 +1773,81 @@
                         ? "Nonaktifkan"
                         : "Aktifkan";
 
+                    // -------------------------------------
+                    // URL LOGO REKENING
+                    // -------------------------------------
+
+                    let logoMarkup = `
+                        <div class="donation-method-logo-placeholder">
+                            <span>
+                                ${method.provider_type === "bank" ? "🏦" : "💳"}
+                            </span>
+                        </div>
+                    `;
+
+                    if (method.logo_path) {
+                        try {
+                            const { data } = STATE.supabase
+                                .storage
+                                .from(LOGO_CONFIG.BUCKET)
+                                .getPublicUrl(method.logo_path);
+
+                            const logoUrl = data?.publicUrl;
+
+                            if (logoUrl) {
+                                logoMarkup = `
+                                    <div class="donation-method-logo">
+                                        <img
+                                            src="${escapeHTML(logoUrl)}"
+                                            alt="Logo ${providerName}"
+                                            loading="lazy"
+                                            onerror="
+                                                this.style.display='none';
+                                                this.parentElement.classList.add('logo-error');
+                                            "
+                                        >
+                                    </div>
+                                `;
+                            }
+                        } catch (logoError) {
+                            logError(
+                                "Gagal membuat URL logo rekening.",
+                                logoError
+                            );
+                        }
+                    }
+
                     return `
                         <article
                             class="donation-method-card ${statusClass}"
                             data-method-id="${id}"
                         >
                             <div class="donation-method-card__header">
-                                <div>
-                                    <span class="donation-method-type">
-                                        ${typeLabel}
-                                    </span>
 
-                                    <h3 class="donation-method-name">
-                                        ${providerName}
-                                    </h3>
+                                <div class="donation-method-card__identity">
+
+                                    ${logoMarkup}
+
+                                    <div class="donation-method-card__title">
+                                        <span class="donation-method-type">
+                                            ${typeLabel}
+                                        </span>
+
+                                        <h3 class="donation-method-name">
+                                            ${providerName}
+                                        </h3>
+                                    </div>
+
                                 </div>
 
                                 <span class="donation-method-status ${statusClass}">
                                     ${statusLabel}
                                 </span>
+
                             </div>
 
                             <div class="donation-method-card__body">
+
                                 <p>
                                     <strong>Nomor:</strong>
                                     <span>${accountNumber}</span>
@@ -1221,9 +1877,11 @@
                                     <strong>Diperbarui:</strong>
                                     <span>${updatedAt}</span>
                                 </p>
+
                             </div>
 
                             <div class="donation-method-card__actions">
+
                                 <button
                                     type="button"
                                     class="btn-edit-method"
@@ -1242,7 +1900,9 @@
                                 >
                                     ${toggleLabel}
                                 </button>
+
                             </div>
+
                         </article>
                     `;
                 })
@@ -1395,9 +2055,8 @@ function validatePaymentMethodForm() {
         sort_order: sortOrder
     };
 }
-
     // -----------------------------------------------------
-    // 38. MENGISI FORM DENGAN DATA REKENING
+    // 38. MENGISI FORM DENGAN DATA REKENING + LOGO
     // -----------------------------------------------------
 
     function populatePaymentMethodForm(method) {
@@ -1412,6 +2071,10 @@ function validatePaymentMethodForm() {
                 "Form pengaturan rekening tidak ditemukan."
             );
         }
+
+        // ---------------------------------------------
+        // ISI DATA REKENING
+        // ---------------------------------------------
 
         DOM.methodId.value = method.id;
 
@@ -1444,6 +2107,95 @@ function validatePaymentMethodForm() {
                 Number(method.sort_order) || 0;
         }
 
+        // ---------------------------------------------
+        // SIAPKAN STATE LOGO
+        // ---------------------------------------------
+
+        STATE.selectedLogoFile = null;
+        STATE.existingLogoPath = method.logo_path || null;
+        STATE.removeExistingLogo = false;
+
+        revokeLogoPreviewObjectUrl();
+
+        if (DOM.paymentMethodLogo) {
+            DOM.paymentMethodLogo.value = "";
+        }
+
+        if (DOM.paymentMethodLogoImage) {
+            DOM.paymentMethodLogoImage.removeAttribute("src");
+            DOM.paymentMethodLogoImage.alt =
+                "Logo " + (method.provider_name || "rekening pembayaran");
+        }
+
+        if (DOM.paymentMethodLogoPreview) {
+            DOM.paymentMethodLogoPreview.hidden = true;
+        }
+
+        setLogoStatus("");
+
+        // ---------------------------------------------
+        // TAMPILKAN LOGO YANG SUDAH TERSIMPAN
+        // ---------------------------------------------
+
+        if (STATE.existingLogoPath) {
+            try {
+                const {
+                    data,
+                    error
+                } = STATE.supabase
+                    .storage
+                    .from(LOGO_CONFIG.BUCKET)
+                    .getPublicUrl(STATE.existingLogoPath);
+
+                if (error) {
+                    throw error;
+                }
+
+                const logoUrl = data && data.publicUrl;
+
+                if (!logoUrl) {
+                    throw new Error(
+                        "URL publik logo tidak berhasil diperoleh."
+                    );
+                }
+
+                if (DOM.paymentMethodLogoImage) {
+                    DOM.paymentMethodLogoImage.src = logoUrl;
+                    DOM.paymentMethodLogoImage.alt =
+                        "Logo " + (method.provider_name || "rekening pembayaran");
+                }
+
+                if (DOM.paymentMethodLogoPreview) {
+                    DOM.paymentMethodLogoPreview.hidden = false;
+                }
+
+                setLogoStatus(
+                    "Logo rekening saat ini berhasil dimuat.",
+                    "success"
+                );
+
+            } catch (logoError) {
+                logError(
+                    "Gagal menampilkan logo rekening.",
+                    logoError
+                );
+
+                setLogoStatus(
+                    "Logo tersimpan, tetapi gagal ditampilkan. Periksa konfigurasi Storage.",
+                    "error"
+                );
+            }
+
+        } else {
+            setLogoStatus(
+                "Rekening ini belum memiliki logo."
+            );
+        }
+
+        // ---------------------------------------------
+        // MODE EDIT
+        // ---------------------------------------------
+
         STATE.editingId = method.id;
 
         if (DOM.formTitle) {
@@ -1474,7 +2226,6 @@ function validatePaymentMethodForm() {
             method.id
         );
     }
-
 
     // -----------------------------------------------------
     // 39. MEMULAI PROSES EDIT REKENING
@@ -1672,7 +2423,7 @@ function validatePaymentMethodForm() {
     }
    
     // -----------------------------------------------------
-    // 46. PROSES SIMPAN FORM REKENING
+    // 46. PROSES SIMPAN FORM REKENING + LOGO
     // -----------------------------------------------------
 
     async function submitPaymentMethodForm(event) {
@@ -1684,9 +2435,11 @@ function validatePaymentMethodForm() {
 
         const submitButton = DOM.formSubmit;
 
-        // Simpan status edit sebelum form dibersihkan.
         const isEditing = Boolean(STATE.editingId);
-        const editingId = STATE.editingId;
+
+        let methodSaved = false;
+
+        let savedMethod = null;
 
         try {
             ensureAdminAccess();
@@ -1706,28 +2459,78 @@ function validatePaymentMethodForm() {
                     : "Menambahkan rekening..."
             );
 
+
             // -------------------------------------------------
-            // A. SIMPAN DATA KE DATABASE
+            // 46.1 SIMPAN DATA REKENING
             // -------------------------------------------------
 
             if (isEditing) {
-                await updatePaymentMethod(
-                    editingId,
+                savedMethod = await updatePaymentMethod(
+                    STATE.editingId,
                     formData
                 );
+
             } else {
-                await createPaymentMethod(formData);
+                savedMethod = await createPaymentMethod(
+                    formData
+                );
             }
 
+            if (!savedMethod || !savedMethod.id) {
+                throw new Error(
+                    "ID rekening tidak tersedia setelah penyimpanan."
+                );
+            }
+
+            methodSaved = true;
+
+
             // -------------------------------------------------
-            // B. TANDAI FORM SELESAI
+            // 46.2 PASTIKAN ID REKENING TERSIMPAN DI FORM
+            // -------------------------------------------------
+
+            STATE.editingId = savedMethod.id;
+
+            STATE.existingLogoPath =
+                savedMethod.logo_path || null;
+
+            STATE.removeExistingLogo = false;
+
+            if (DOM.methodId) {
+                DOM.methodId.value = savedMethod.id;
+            }
+
+
+            // -------------------------------------------------
+            // 46.3 PROSES LOGO JIKA DIPILIH / DIHAPUS
+            // -------------------------------------------------
+
+            const logoResult = await savePaymentMethodLogo(
+                savedMethod.id
+            );
+
+
+            // -------------------------------------------------
+            // 46.4 MUAT ULANG DAFTAR REKENING
+            // -------------------------------------------------
+
+            await loadPaymentMethods({
+                silent: true
+            });
+
+
+            // -------------------------------------------------
+            // 46.5 BERSIHKAN FORM SETELAH BERHASIL
             // -------------------------------------------------
 
             clearForm();
 
-            // -------------------------------------------------
-            // C. TAMPILKAN KEBERHASILAN PENYIMPANAN
-            // -------------------------------------------------
+            setLogoStatus(
+                logoResult.changed
+                    ? "Data rekening dan logo berhasil disimpan."
+                    : "Data rekening berhasil disimpan.",
+                "success"
+            );
 
             showAlert(
                 isEditing
@@ -1736,45 +2539,42 @@ function validatePaymentMethodForm() {
                 "success"
             );
 
-            // -------------------------------------------------
-            // D. MUAT ULANG DAFTAR SECARA TERPISAH
-            // -------------------------------------------------
-            // Kegagalan memuat ulang daftar tidak boleh
-            // dianggap sebagai kegagalan penyimpanan database.
-
-            try {
-                await loadPaymentMethods({
-                    silent: true
-                });
-
-                showAlert(
-                    isEditing
-                        ? "Perubahan rekening berhasil disimpan dan daftar berhasil diperbarui."
-                        : "Rekening baru berhasil ditambahkan dan daftar berhasil diperbarui.",
-                    "success"
-                );
-
-            } catch (refreshError) {
-                logError(
-                    "Data berhasil disimpan, tetapi daftar rekening gagal dimuat ulang.",
-                    refreshError
-                );
-
-                showAlert(
-                    "Data rekening berhasil disimpan ke database, tetapi daftar belum berhasil diperbarui. Silakan tekan tombol Muat Ulang.",
-                    "warning"
-                );
-            }
+            logInfo(
+                "Penyimpanan rekening dan proses logo selesai:",
+                {
+                    id: savedMethod.id,
+                    logoChanged: logoResult.changed,
+                    logoPath: logoResult.logo_path
+                }
+            );
 
         } catch (error) {
             logError(
-                "Proses penyimpanan rekening gagal.",
+                "Proses penyimpanan rekening atau logo gagal.",
                 error
             );
 
             const message = getErrorMessage(error);
 
-            if (
+            if (methodSaved) {
+                showAlert(
+                    "Data rekening berhasil disimpan, tetapi proses logo gagal: " +
+                    message +
+                    " Silakan periksa logo lalu tekan Simpan Perubahan untuk mencoba kembali.",
+                    "warning"
+                );
+
+                // Pertahankan mode edit agar pengguna tidak
+                // membuat rekening duplikat saat mencoba ulang.
+                if (savedMethod && savedMethod.id) {
+                    STATE.editingId = savedMethod.id;
+
+                    if (DOM.methodId) {
+                        DOM.methodId.value = savedMethod.id;
+                    }
+                }
+
+            } else if (
                 message.toLowerCase().includes("duplicate") ||
                 message.toLowerCase().includes("unique")
             ) {
@@ -1782,6 +2582,7 @@ function validatePaymentMethodForm() {
                     "Nomor rekening atau E-Wallet tersebut sudah terdaftar.",
                     "warning"
                 );
+
             } else {
                 showAlert(
                     "Gagal menyimpan rekening: " + message,
@@ -2591,6 +3392,31 @@ async function togglePaymentMethodStatus(methodId) {
             DOM.formReset.addEventListener(
                 "click",
                 handleFormReset
+            );
+        }
+
+               // -------------------------------------------------
+        // EVENT LISTENER UPLOAD LOGO BANK / E-WALLET
+        // -------------------------------------------------
+
+        if (DOM.paymentMethodLogo) {
+            DOM.paymentMethodLogo.addEventListener(
+                "change",
+                handleLogoFileSelection
+            );
+        }
+
+        // -------------------------------------------------
+        // EVENT LISTENER HAPUS LOGO
+        // -------------------------------------------------
+
+        if (DOM.removePaymentMethodLogo) {
+            DOM.removePaymentMethodLogo.addEventListener(
+                "click",
+                function (event) {
+                    event.preventDefault();
+                    markExistingLogoForRemoval();
+                }
             );
         }
     }
