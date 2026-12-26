@@ -424,33 +424,48 @@
       }
     }
 
-    /* =====================================================
-   9. HEADER & NAVIGASI — FIX KHUSUS DONASI
-   Menjaga konsistensi Universal TARBIYAH
+/* =====================================================
+   9. HEADER & NAVIGASI UNIVERSAL TARBIYAH
+   Konsistensi desktop dan mobile
 ===================================================== */
 
+/* HEADER */
 .app-header {
     width: 100%;
+    min-height: 68px;
     box-sizing: border-box;
 }
 
-.app-header .brand-logo-wrap {
-    width: 44px;
-    height: 44px;
-    min-width: 44px;
+.app-header .header-left {
+    min-width: 0;
+    flex: 1;
+}
+
+.app-header .header-brand {
     display: flex;
+    align-items: center;
+    gap: 11px;
+    min-width: 0;
+}
+
+.app-header .brand-logo-wrap {
+    width: 44px !important;
+    height: 44px !important;
+    min-width: 44px !important;
+    flex: 0 0 44px !important;
+    display: flex !important;
     align-items: center;
     justify-content: center;
     overflow: hidden;
 }
 
 .app-header .brand-logo {
-    display: block;
-    width: 100%;
-    height: 100%;
-    max-width: 44px;
-    max-height: 44px;
-    object-fit: contain;
+    display: block !important;
+    width: 44px !important;
+    height: 44px !important;
+    max-width: 44px !important;
+    max-height: 44px !important;
+    object-fit: contain !important;
 }
 
 .app-header .header-brand-text {
@@ -461,15 +476,17 @@
     margin: 0;
     font-size: 17px;
     line-height: 1.3;
+    font-weight: 800;
 }
 
 .app-header .header-brand-text span {
     display: block;
+    margin-top: 3px;
     font-size: 11px;
     line-height: 1.4;
 }
 
-/* Navigasi kembali */
+/* TOMBOL KEMBALI */
 .donation-settings-page .page-header-nav {
     display: flex;
     align-items: center;
@@ -479,54 +496,81 @@
 }
 
 .donation-settings-page .tarbiyah-page-nav__button {
-    display: inline-flex;
-    width: auto;
-    max-width: 100%;
-    min-height: 42px;
+    display: inline-flex !important;
+    width: auto !important;
+    min-width: 0;
+    min-height: 43px;
     align-items: center;
-    justify-content: flex-start;
-    gap: 10px;
-    padding: 8px 14px;
+    justify-content: center;
+    gap: 9px;
+    padding: 9px 15px !important;
     box-sizing: border-box;
-    border-radius: 12px;
-    text-decoration: none;
+    border: 1px solid var(--color-primary, #10b981) !important;
+    border-radius: 12px !important;
+    background: rgba(54,181,138,.13) !important;
+    color: var(--color-primary, #10b981) !important;
+    text-decoration: none !important;
+    font-size: 13px;
+    font-weight: 750;
+    transition: background .2s ease, color .2s ease, transform .2s ease;
+}
+
+.donation-settings-page .tarbiyah-page-nav__button:hover {
+    background: var(--color-primary, #10b981) !important;
+    color: #ffffff !important;
+    transform: translateY(-1px);
 }
 
 .donation-settings-page .tarbiyah-page-nav__icon {
-    display: inline-flex;
-    flex: 0 0 24px;
-    width: 24px;
-    height: 24px;
+    display: inline-flex !important;
+    width: 23px !important;
+    height: 23px !important;
+    min-width: 23px !important;
+    flex: 0 0 23px !important;
     align-items: center;
     justify-content: center;
 }
 
 .donation-settings-page .tarbiyah-page-nav__icon svg {
-    display: block;
-    width: 22px !important;
-    height: 22px !important;
-    max-width: 22px;
-    max-height: 22px;
-    flex: 0 0 22px;
+    display: block !important;
+    width: 21px !important;
+    height: 21px !important;
+    max-width: 21px !important;
+    max-height: 21px !important;
+    flex: 0 0 21px !important;
+    stroke: currentColor;
+    stroke-width: 2;
 }
 
 .donation-settings-page .tarbiyah-page-nav__label {
     display: inline-block;
+    color: inherit;
     font-size: 13px;
     line-height: 1.4;
     white-space: normal;
 }
 
+/* RESPONSIVE MOBILE */
 @media (max-width: 520px) {
-    .app-header .brand-logo-wrap {
-        width: 40px;
-        height: 40px;
-        min-width: 40px;
+    .app-header .brand-logo-wrap,
+    .app-header .brand-logo {
+        width: 40px !important;
+        height: 40px !important;
+        max-width: 40px !important;
+        max-height: 40px !important;
     }
 
-    .app-header .brand-logo {
-        max-width: 40px;
-        max-height: 40px;
+    .app-header .brand-logo-wrap {
+        min-width: 40px !important;
+        flex-basis: 40px !important;
+    }
+
+    .app-header .header-brand-text h1 {
+        font-size: 15px;
+    }
+
+    .app-header .header-brand-text span {
+        font-size: 10px;
     }
 
     .donation-settings-page .page-header-nav {
