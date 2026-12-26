@@ -181,7 +181,7 @@
     }
 
 
-       // -----------------------------------------------------
+    // -----------------------------------------------------
     // 7A. HELPER LOGO BANK / E-WALLET
     // -----------------------------------------------------
 
@@ -278,10 +278,10 @@
             DOM.paymentMethodLogo.value = "";
         }
     }
-
-
+    
     // -----------------------------------------------------
     // 7A.5 VALIDASI FILE LOGO
+    // Kompatibel dengan file picker Android
     // -----------------------------------------------------
 
     function validateLogoFile(file) {
@@ -292,10 +292,10 @@
             };
         }
 
-        if (!LOGO_CONFIG.ALLOWED_TYPES.includes(file.type)) {
+        if (file.size <= 0) {
             return {
                 valid: false,
-                message: "Format logo harus PNG, JPEG, atau WebP."
+                message: "File logo kosong atau tidak valid."
             };
         }
 
@@ -306,25 +306,67 @@
             };
         }
 
-        if (file.size === 0) {
+        const fileName = String(file.name || "")
+            .trim()
+            .toLowerCase();
+
+        const rawMime = String(file.type || "")
+            .trim()
+            .toLowerCase();
+
+        const extensionMap = {
+            ".jpg": "image/jpeg",
+            ".jpeg": "image/jpeg",
+            ".png": "image/png",
+            ".webp": "image/webp"
+        };
+
+        const extension = Object.keys(extensionMap)
+            .find(ext => fileName.endsWith(ext));
+
+        if (!extension) {
             return {
                 valid: false,
-                message: "File logo kosong atau tidak valid."
+                message: "Format logo harus PNG, JPEG, atau WebP."
+            };
+        }
+
+        const expectedMime = extensionMap[extension];
+
+        const acceptedMimes = expectedMime === "image/jpeg"
+            ? ["image/jpeg", "image/jpg", "image/pjpeg"]
+            : [expectedMime];
+
+        // MIME kosong diperbolehkan jika ekstensi valid.
+        if (
+            rawMime &&
+            !acceptedMimes.includes(rawMime)
+        ) {
+            return {
+                valid: false,
+                message: "Format file tidak sesuai dengan ekstensi gambar."
             };
         }
 
         return {
             valid: true,
-            message: ""
+            message: "",
+            mimeType: expectedMime,
+            extension: extension.substring(1)
         };
     }
 
 
     // -----------------------------------------------------
     // 7A.6 PROSES PEMILIHAN FILE LOGO
+    // Mengambil File dari event.target.files
     // -----------------------------------------------------
 
-    function handleLogoFileSelection(file) {
+    function handleLogoFileSelection(event) {
+        const input = event?.target;
+
+        const file = input?.files?.[0] || null;
+
         if (!file) return false;
 
         const validation = validateLogoFile(file);
@@ -354,7 +396,7 @@
             showLogoPreview(previewUrl);
 
             setLogoStatus(
-                "Logo siap diunggah setelah formulir disimpan.",
+                "Logo berhasil dipilih dan siap diunggah setelah formulir disimpan.",
                 "success"
             );
 
