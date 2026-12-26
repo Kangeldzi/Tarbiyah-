@@ -1149,77 +1149,148 @@
     });
   }
 
-  /* =======================================================
-     DELETE PARTICIPANT
-     ======================================================= */
+   /* =======================================================
+   DELETE PARTICIPANT — MODAL KONFIRMASI TARBIYAH
+   ======================================================= */
 
-  async function handleDeleteParticipant(event) {
-    const button = event.currentTarget;
+let pendingDeleteButton = null;
+let pendingDeleteParticipantId = null;
 
-    const participantId = button.dataset.participantId;
-    const participantName = button.dataset.participantName;
+function closeDeleteConfirm() {
+  const modal = getElement("dakwahDeleteConfirm");
 
-    if (!participantId) {
-      showAlert(
-        "ID peserta tidak ditemukan.",
-        "error"
-      );
+  if (!modal) return;
 
-      return;
-    }
+  modal.classList.remove("show");
+  modal.setAttribute("aria-hidden", "true");
 
-    const confirmed = window.confirm(
-      `Apakah Anda yakin ingin menghapus "${participantName}" dari daftar peserta dakwah?\n\nData peserta akan dihapus permanen, tetapi laporan kegiatan tetap dipertahankan.`
+  document.body.style.overflow = "";
+
+  pendingDeleteButton = null;
+  pendingDeleteParticipantId = null;
+}
+
+function openDeleteConfirm(button) {
+  const modal = getElement("dakwahDeleteConfirm");
+  const nameElement = getElement("dakwahDeleteParticipantName");
+  const cancelButton = getElement("dakwahDeleteCancel");
+  const proceedButton = getElement("dakwahDeleteProceed");
+
+  if (!modal || !nameElement || !cancelButton || !proceedButton) {
+    showAlert(
+      "Komponen konfirmasi hapus tidak ditemukan.",
+      "error"
+    );
+    return;
+  }
+
+  pendingDeleteButton = button;
+  pendingDeleteParticipantId = button.dataset.participantId;
+
+  nameElement.textContent =
+    button.dataset.participantName || "Peserta tanpa nama";
+
+  proceedButton.disabled = false;
+  proceedButton.innerHTML =
+    '<i class="fas fa-trash-alt"></i> Ya, Hapus';
+
+  modal.classList.add("show");
+  modal.setAttribute("aria-hidden", "false");
+
+  document.body.style.overflow = "hidden";
+
+  cancelButton.focus();
+}
+
+async function handleDeleteParticipant(event) {
+  const button = event.currentTarget;
+
+  const participantId = button.dataset.participantId;
+
+  if (!participantId) {
+    showAlert(
+      "ID peserta tidak ditemukan.",
+      "error"
+    );
+    return;
+  }
+
+  openDeleteConfirm(button);
+}
+
+async function confirmDeleteParticipant() {
+  const button = pendingDeleteButton;
+  const participantId = pendingDeleteParticipantId;
+
+  const proceedButton = getElement("dakwahDeleteProceed");
+  const cancelButton = getElement("dakwahDeleteCancel");
+
+  if (!button || !participantId || !proceedButton) {
+    closeDeleteConfirm();
+    return;
+  }
+
+  proceedButton.disabled = true;
+  cancelButton.disabled = true;
+
+  proceedButton.innerHTML =
+    '<i class="fas fa-spinner fa-spin"></i> Menghapus...';
+
+  try {
+    const {
+      data,
+      error
+    } = await supabase.rpc(
+      CONFIG.deleteParticipantRpc,
+      {
+        p_participant_id: participantId
+      }
     );
 
-    if (!confirmed) return;
+    if (error) {
+      throw error;
+    }
 
-    button.disabled = true;
-    button.textContent = "Menghapus...";
-
-    try {
-      const {
-        data,
-        error
-      } = await supabase.rpc(
-        CONFIG.deleteParticipantRpc,
-        {
-          p_participant_id: participantId
-        }
+    if (data?.success === false) {
+      throw new Error(
+        data.message || "Peserta gagal dihapus."
       );
+    }
 
-      if (error) {
-        throw error;
-      }
+    closeDeleteConfirm();
 
-      if (data?.success === false) {
-        throw new Error(
-          data.message || "Peserta gagal dihapus."
-        );
-      }
+    showAlert(
+      "Peserta berhasil dihapus dari daftar dakwah.",
+      "success"
+    );
 
-      showAlert(
-        "Peserta berhasil dihapus dari daftar dakwah.",
-        "success"
-      );
+    await loadTasks();
 
-      await loadTasks();
+  } catch (error) {
+    logError(
+      "Gagal menghapus peserta dakwah",
+      error
+    );
 
-    } catch (error) {
-      logError(
-        "Gagal menghapus peserta dakwah",
-        error
-      );
+    closeDeleteConfirm();
 
-      showAlert(
-        "Penghapusan gagal: " + getErrorMessage(error),
-        "error"
-      );
+    showAlert(
+      "Penghapusan gagal: " + getErrorMessage(error),
+      "error"
+    );
 
-      button.disabled = false;
-      button.textContent = "Hapus";
+  } finally {
+    if (cancelButton) {
+      cancelButton.disabled = false;
+    }
+
+    if (proceedButton) {
+      proceedButton.disabled = false;
+      proceedButton.innerHTML =
+        '<i class="fas fa-trash-alt"></i> Ya, Hapus';
     }
   }
+}
 
   /* =======================================================
      UPDATE PARTICIPANT STATUS
@@ -1428,6 +1499,47 @@
     }
   }
 
+   /* =======================================================
+   EVENT LISTENERS — DELETE CONFIRMATION MODAL
+   ======================================================= */
+
+function bindDeleteConfirmEvents() {
+  const cancelButton = getElement("dakwahDeleteCancel");
+  const proceedButton = getElement("dakwahDeleteProceed");
+  const modal = getElement("dakwahDeleteConfirm");
+
+  if (cancelButton) {
+    cancelButton.addEventListener(
+      "click",
+      closeDeleteConfirm
+    );
+  }
+
+  if (proceedButton) {
+    proceedButton.addEventListener(
+      "click",
+      confirmDeleteParticipant
+    );
+  }
+
+  if (modal) {
+    modal.addEventListener("click", function (event) {
+      if (event.target === modal) {
+        closeDeleteConfirm();
+      }
+    });
+  }
+
+  document.addEventListener("keydown", function (event) {
+    if (
+      event.key === "Escape" &&
+      modal?.classList.contains("show")
+    ) {
+      closeDeleteConfirm();
+    }
+  });
+}
+   
   /* =======================================================
      INITIALIZATION
      ======================================================= */
@@ -1438,6 +1550,7 @@
 
       bindFormEvents();
       bindHistoryEvents();
+      bindDeleteConfirmEvents();
 
       updateActivityDay();
 
