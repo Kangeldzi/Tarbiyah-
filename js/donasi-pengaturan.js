@@ -1864,25 +1864,413 @@ function validatePaymentMethodForm() {
         return data;
     }
 
+// -----------------------------------------------------
+// 48. KONFIRMASI PERUBAHAN STATUS
+// MODAL KONFIRMASI PROFESIONAL TARBIYAH
+// -----------------------------------------------------
 
-    // -----------------------------------------------------
-    // 48. KONFIRMASI PERUBAHAN STATUS
-    // -----------------------------------------------------
+function confirmStatusChange(method, nextStatus) {
+    return new Promise((resolve) => {
 
-    function confirmStatusChange(method, nextStatus) {
-        const action = nextStatus
-            ? "mengaktifkan"
-            : "menonaktifkan";
+        const isActivating = Boolean(nextStatus);
 
-        const provider = method.provider_name || "rekening";
+        const provider = String(
+            method?.provider_name || "Rekening"
+        );
 
-        const account = method.account_number || "";
+        const account = String(
+            method?.account_number || "-"
+        );
 
-        const message =
-            `Apakah kamu yakin ingin ${action} rekening ${provider} (${account})?`;
+        // -------------------------------------------------
+        // 1. CSS MODAL
+        // -------------------------------------------------
 
-        return window.confirm(message);
-    }
+        if (!document.getElementById("donation-confirm-modal-style")) {
+
+            const style = document.createElement("style");
+
+            style.id = "donation-confirm-modal-style";
+
+            style.textContent = `
+                .donation-confirm-overlay {
+                    position: fixed;
+                    inset: 0;
+                    z-index: 99999;
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
+                    padding: 20px;
+                    background: rgba(2, 6, 23, .72);
+                    backdrop-filter: blur(7px);
+                    -webkit-backdrop-filter: blur(7px);
+                    animation: donationConfirmFade .2s ease;
+                }
+
+                .donation-confirm-dialog {
+                    width: 100%;
+                    max-width: 390px;
+                    padding: 26px 22px 22px;
+                    box-sizing: border-box;
+                    border-radius: 22px;
+                    background: var(--card-bg, var(--surface, #111827));
+                    color: var(--text-primary, #f8fafc);
+                    border: 1px solid var(--border-color, rgba(148,163,184,.25));
+                    box-shadow: 0 25px 70px rgba(0,0,0,.35);
+                    text-align: center;
+                    animation: donationConfirmUp .25s ease;
+                }
+
+                .donation-confirm-icon {
+                    width: 66px;
+                    height: 66px;
+                    margin: 0 auto 17px;
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
+                    border-radius: 50%;
+                    font-size: 29px;
+                    font-weight: 800;
+                }
+
+                .donation-confirm-icon.activate {
+                    color: #10b981;
+                    background: rgba(16,185,129,.13);
+                    border: 1px solid rgba(16,185,129,.3);
+                }
+
+                .donation-confirm-icon.deactivate {
+                    color: #f59e0b;
+                    background: rgba(245,158,11,.13);
+                    border: 1px solid rgba(245,158,11,.3);
+                }
+
+                .donation-confirm-title {
+                    margin: 0 0 9px;
+                    font-size: 20px;
+                    font-weight: 800;
+                    line-height: 1.35;
+                }
+
+                .donation-confirm-description {
+                    margin: 0 0 18px;
+                    color: var(--text-secondary, #94a3b8);
+                    font-size: 13px;
+                    line-height: 1.7;
+                }
+
+                .donation-confirm-account {
+                    padding: 13px;
+                    margin-bottom: 20px;
+                    border-radius: 13px;
+                    background: var(--surface-hover, rgba(148,163,184,.1));
+                    border: 1px solid var(--border-color, rgba(148,163,184,.2));
+                    text-align: left;
+                }
+
+                .donation-confirm-account-label {
+                    display: block;
+                    margin-bottom: 5px;
+                    color: var(--text-secondary, #94a3b8);
+                    font-size: 11px;
+                    font-weight: 700;
+                    text-transform: uppercase;
+                    letter-spacing: .5px;
+                }
+
+                .donation-confirm-account-name {
+                    display: block;
+                    font-size: 15px;
+                    font-weight: 800;
+                    overflow-wrap: anywhere;
+                }
+
+                .donation-confirm-account-number {
+                    display: block;
+                    margin-top: 4px;
+                    color: var(--text-secondary, #94a3b8);
+                    font-size: 13px;
+                    overflow-wrap: anywhere;
+                }
+
+                .donation-confirm-actions {
+                    display: flex;
+                    gap: 10px;
+                }
+
+                .donation-confirm-button {
+                    flex: 1;
+                    min-height: 45px;
+                    padding: 10px 12px;
+                    border: 0;
+                    border-radius: 12px;
+                    font: inherit;
+                    font-size: 13px;
+                    font-weight: 800;
+                    cursor: pointer;
+                    transition: .2s ease;
+                }
+
+                .donation-confirm-button:hover {
+                    filter: brightness(1.08);
+                    transform: translateY(-1px);
+                }
+
+                .donation-confirm-cancel {
+                    color: var(--text-primary, #f8fafc);
+                    background: var(--surface-hover, #334155);
+                    border: 1px solid var(--border-color, #475569);
+                }
+
+                .donation-confirm-submit.activate {
+                    color: #fff;
+                    background: #059669;
+                }
+
+                .donation-confirm-submit.deactivate {
+                    color: #fff;
+                    background: #d97706;
+                }
+
+                .donation-confirm-button:focus-visible {
+                    outline: 3px solid #34d399;
+                    outline-offset: 3px;
+                }
+
+                @keyframes donationConfirmFade {
+                    from { opacity: 0; }
+                    to { opacity: 1; }
+                }
+
+                @keyframes donationConfirmUp {
+                    from {
+                        opacity: 0;
+                        transform: translateY(15px) scale(.97);
+                    }
+                    to {
+                        opacity: 1;
+                        transform: translateY(0) scale(1);
+                    }
+                }
+
+                @media (max-width: 420px) {
+                    .donation-confirm-dialog {
+                        padding: 23px 17px 18px;
+                        border-radius: 18px;
+                    }
+                }
+
+                @media (prefers-reduced-motion: reduce) {
+                    .donation-confirm-overlay,
+                    .donation-confirm-dialog {
+                        animation: none;
+                    }
+                }
+            `;
+
+            document.head.appendChild(style);
+        }
+
+        // -------------------------------------------------
+        // 2. BUAT ELEMEN MODAL
+        // -------------------------------------------------
+
+        const overlay = document.createElement("div");
+
+        overlay.className = "donation-confirm-overlay";
+
+        overlay.setAttribute("role", "presentation");
+
+        const dialog = document.createElement("div");
+
+        dialog.className = "donation-confirm-dialog";
+
+        dialog.setAttribute("role", "alertdialog");
+        dialog.setAttribute("aria-modal", "true");
+        dialog.setAttribute("aria-labelledby", "donationConfirmTitle");
+        dialog.setAttribute("aria-describedby", "donationConfirmDescription");
+
+        const icon = document.createElement("div");
+
+        icon.className =
+            "donation-confirm-icon " +
+            (isActivating ? "activate" : "deactivate");
+
+        icon.textContent = isActivating ? "✓" : "!";
+
+        const title = document.createElement("h3");
+
+        title.id = "donationConfirmTitle";
+
+        title.className = "donation-confirm-title";
+
+        title.textContent = isActivating
+            ? "Aktifkan Rekening?"
+            : "Nonaktifkan Rekening?";
+
+        const description = document.createElement("p");
+
+        description.id = "donationConfirmDescription";
+
+        description.className = "donation-confirm-description";
+
+        description.textContent = isActivating
+            ? "Rekening ini akan diaktifkan dan dapat digunakan sebagai tujuan pembayaran donasi."
+            : "Rekening ini tidak akan ditampilkan sebagai tujuan pembayaran aktif. Data rekening tetap tersimpan dan tidak dihapus.";
+
+        // -------------------------------------------------
+        // 3. INFORMASI REKENING
+        // -------------------------------------------------
+
+        const accountBox = document.createElement("div");
+
+        accountBox.className = "donation-confirm-account";
+
+        const accountLabel = document.createElement("span");
+
+        accountLabel.className = "donation-confirm-account-label";
+
+        accountLabel.textContent = "Rekening yang dipilih";
+
+        const accountName = document.createElement("strong");
+
+        accountName.className = "donation-confirm-account-name";
+
+        accountName.textContent = provider;
+
+        const accountNumber = document.createElement("span");
+
+        accountNumber.className = "donation-confirm-account-number";
+
+        accountNumber.textContent = account;
+
+        accountBox.append(
+            accountLabel,
+            accountName,
+            accountNumber
+        );
+
+        // -------------------------------------------------
+        // 4. TOMBOL AKSI
+        // -------------------------------------------------
+
+        const actions = document.createElement("div");
+
+        actions.className = "donation-confirm-actions";
+
+        const cancelButton = document.createElement("button");
+
+        cancelButton.type = "button";
+
+        cancelButton.className =
+            "donation-confirm-button donation-confirm-cancel";
+
+        cancelButton.textContent = "Batalkan";
+
+        const confirmButton = document.createElement("button");
+
+        confirmButton.type = "button";
+
+        confirmButton.className =
+            "donation-confirm-button donation-confirm-submit " +
+            (isActivating ? "activate" : "deactivate");
+
+        confirmButton.textContent = isActivating
+            ? "Ya, Aktifkan"
+            : "Ya, Nonaktifkan";
+
+        actions.append(
+            cancelButton,
+            confirmButton
+        );
+
+        dialog.append(
+            icon,
+            title,
+            description,
+            accountBox,
+            actions
+        );
+
+        overlay.appendChild(dialog);
+
+        // -------------------------------------------------
+        // 5. PROSES TUTUP MODAL
+        // -------------------------------------------------
+
+        let completed = false;
+
+        const previousOverflow = document.body.style.overflow;
+
+        function closeModal(result) {
+
+            if (completed) return;
+
+            completed = true;
+
+            document.removeEventListener(
+                "keydown",
+                handleKeydown
+            );
+
+            overlay.remove();
+
+            document.body.style.overflow = previousOverflow;
+
+            resolve(result);
+        }
+
+        function handleKeydown(event) {
+
+            if (event.key === "Escape") {
+                event.preventDefault();
+                closeModal(false);
+            }
+
+            if (event.key === "Tab") {
+                event.preventDefault();
+
+                if (document.activeElement === confirmButton) {
+                    cancelButton.focus();
+                } else {
+                    confirmButton.focus();
+                }
+            }
+        }
+
+        cancelButton.addEventListener("click", () => {
+            closeModal(false);
+        });
+
+        confirmButton.addEventListener("click", () => {
+            closeModal(true);
+        });
+
+        overlay.addEventListener("click", (event) => {
+
+            if (event.target === overlay) {
+                closeModal(false);
+            }
+
+        });
+
+        document.addEventListener(
+            "keydown",
+            handleKeydown
+        );
+
+        // -------------------------------------------------
+        // 6. TAMPILKAN MODAL
+        // -------------------------------------------------
+
+        document.body.appendChild(overlay);
+
+        document.body.style.overflow = "hidden";
+
+        confirmButton.focus();
+
+    });
+}
 
 // -----------------------------------------------------
 // 49. PROSES AKTIVASI / NONAKTIVASI
@@ -1903,14 +2291,14 @@ async function togglePaymentMethodStatus(methodId) {
         const nextStatus = !method.is_active;
 
         // Konfirmasi sebelum mengubah status.
-        if (
-            !confirmStatusChange(
-                method,
-                nextStatus
-            )
-        ) {
-            return;
-        }
+       const isConfirmed = await confirmStatusChange(
+       method,
+       nextStatus
+       );
+
+       if (!isConfirmed) {
+       return;
+       } 
 
         hideAlert();
 
