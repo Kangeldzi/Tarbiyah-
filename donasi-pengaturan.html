@@ -578,6 +578,82 @@
     }
 }
     
+/* =====================================================
+   BLOK 2 — PREVIEW LOGO BANK / E-WALLET
+===================================================== */
+
+.donation-logo-preview {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-top: 14px;
+  padding: 14px;
+  border: 1px solid var(--border-color, rgba(148, 163, 184, 0.25));
+  border-radius: 14px;
+  background: var(--card-bg, rgba(148, 163, 184, 0.06));
+}
+
+.donation-logo-preview[hidden] {
+  display: none !important;
+}
+
+.donation-logo-preview img {
+  display: block;
+  width: 100px;
+  height: 72px;
+  padding: 8px;
+  object-fit: contain;
+  border-radius: 10px;
+  background: #ffffff;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+}
+
+.donation-logo-preview__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.donation-settings-button.danger {
+  color: #ffffff;
+  background: #dc2626;
+  border: 1px solid #dc2626;
+}
+
+.donation-settings-button.danger:hover {
+  background: #b91c1c;
+  border-color: #b91c1c;
+}
+
+.donation-logo-status {
+  display: block;
+  margin-top: 8px;
+  font-size: 0.82rem;
+  line-height: 1.5;
+  color: var(--text-secondary, #94a3b8);
+}
+
+.donation-logo-status.is-error {
+  color: #ef4444;
+}
+
+.donation-logo-status.is-success {
+  color: #10b981;
+}
+
+@media (max-width: 480px) {
+  .donation-logo-preview {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .donation-logo-preview img {
+    width: 90px;
+    height: 68px;
+  }
+}
+
   </style>
 </head>
 
@@ -886,8 +962,54 @@
                   Reset Form
                 </button>
 
-              </div>
+                
+<!-- =================================================
+     LOGO BANK / E-WALLET
+================================================== -->
+<div class="donation-settings-field full">
+  <label for="paymentMethodLogo">
+    Logo Bank / E-Wallet
+  </label>
 
+  <input
+    type="file"
+    id="paymentMethodLogo"
+    accept="image/png,image/jpeg,image/webp"
+  >
+
+  <small>
+    Format PNG, JPG/JPEG, atau WebP. Maksimal 1 MB.
+    Logo akan ditampilkan pada halaman Donasi & Infaq.
+  </small>
+
+  <div
+    id="paymentMethodLogoPreview"
+    class="donation-logo-preview"
+    hidden
+  >
+    <img
+      id="paymentMethodLogoImage"
+      src=""
+      alt="Preview logo pembayaran"
+    >
+
+    <div class="donation-logo-preview__actions">
+      <button
+        type="button"
+        id="removePaymentMethodLogo"
+        class="donation-settings-button danger"
+      >
+        Hapus Logo
+      </button>
+    </div>
+  </div>
+
+  <span
+    id="paymentMethodLogoStatus"
+    class="donation-logo-status"
+    aria-live="polite"
+  ></span>
+</div>
             </form>
           </section>
 
