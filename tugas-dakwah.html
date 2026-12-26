@@ -430,6 +430,146 @@
     .dakwah-history-panel img {
       display: none !important;
     }
+
+    /* =========================================
+   MODAL KONFIRMASI HAPUS PESERTA DAKWAH
+========================================= */
+
+.dakwah-confirm-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 99999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(0, 0, 0, 0.68);
+  backdrop-filter: blur(7px);
+  -webkit-backdrop-filter: blur(7px);
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity .25s ease, visibility .25s ease;
+}
+
+.dakwah-confirm-overlay.show {
+  opacity: 1;
+  visibility: visible;
+}
+
+.dakwah-confirm-modal {
+  width: 100%;
+  max-width: 390px;
+  padding: 26px 22px 22px;
+  border: 1px solid var(--border-color);
+  border-radius: 22px;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  text-align: center;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, .35);
+  transform: translateY(15px) scale(.96);
+  transition: transform .25s ease;
+}
+
+.dakwah-confirm-overlay.show .dakwah-confirm-modal {
+  transform: translateY(0) scale(1);
+}
+
+.dakwah-confirm-icon {
+  width: 68px;
+  height: 68px;
+  margin: 0 auto 17px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 20px;
+  background: rgba(239, 68, 68, .13);
+  border: 1px solid rgba(239, 68, 68, .25);
+  color: #ef4444;
+  font-size: 30px;
+}
+
+.dakwah-confirm-modal h3 {
+  margin: 0 0 10px;
+  color: var(--text-primary);
+  font-family: var(--font-heading);
+  font-size: 19px;
+  font-weight: 800;
+}
+
+.dakwah-confirm-modal p {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+.dakwah-confirm-name {
+  display: block;
+  margin: 14px 0;
+  padding: 11px 14px;
+  border: 1px solid rgba(239, 68, 68, .2);
+  border-radius: 11px;
+  background: rgba(239, 68, 68, .07);
+  color: #ef4444;
+  font-size: 14px;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+
+.dakwah-confirm-warning {
+  margin-top: 12px !important;
+  font-size: 11px !important;
+}
+
+.dakwah-confirm-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 23px;
+}
+
+.dakwah-confirm-actions button {
+  flex: 1;
+  min-height: 45px;
+  border-radius: 11px;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: all .2s ease;
+}
+
+.dakwah-confirm-cancel {
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+  border: 1px solid var(--border-color);
+}
+
+.dakwah-confirm-cancel:hover {
+  border-color: var(--color-primary);
+}
+
+.dakwah-confirm-delete {
+  background: #dc2626;
+  color: #fff;
+  border: 1px solid #dc2626;
+}
+
+.dakwah-confirm-delete:hover {
+  background: #b91c1c;
+}
+
+.dakwah-confirm-actions button:disabled {
+  opacity: .6;
+  cursor: not-allowed;
+}
+
+@media (max-width: 380px) {
+  .dakwah-confirm-modal {
+    padding: 22px 17px;
+  }
+}
+    
   </style>
 </head>
 
@@ -651,6 +791,62 @@
 
     </main>
   </div>
+
+  <!-- MODAL KONFIRMASI HAPUS PESERTA -->
+<div
+  id="dakwahDeleteConfirm"
+  class="dakwah-confirm-overlay"
+  aria-hidden="true"
+>
+  <div
+    class="dakwah-confirm-modal"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="dakwahDeleteTitle"
+    aria-describedby="dakwahDeleteDescription"
+  >
+
+    <div class="dakwah-confirm-icon">
+      <i class="fas fa-trash-alt" aria-hidden="true"></i>
+    </div>
+
+    <h3 id="dakwahDeleteTitle">Hapus Peserta?</h3>
+
+    <p id="dakwahDeleteDescription">
+      Apakah kamu yakin ingin menghapus peserta berikut?
+    </p>
+
+    <div
+      id="dakwahDeleteParticipantName"
+      class="dakwah-confirm-name"
+    ></div>
+
+    <p class="dakwah-confirm-warning">
+      <i class="fas fa-exclamation-circle"></i>
+      Data peserta akan dihapus permanen. Laporan kegiatan dakwah tetap dipertahankan.
+    </p>
+
+    <div class="dakwah-confirm-actions">
+      <button
+        type="button"
+        id="dakwahDeleteCancel"
+        class="dakwah-confirm-cancel"
+      >
+        Batal
+      </button>
+
+      <button
+        type="button"
+        id="dakwahDeleteProceed"
+        class="dakwah-confirm-delete"
+      >
+        <i class="fas fa-trash-alt"></i>
+        Ya, Hapus
+      </button>
+    </div>
+
+  </div>
+</div>
   
   <!-- SUPABASE & SCRIPTS -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
