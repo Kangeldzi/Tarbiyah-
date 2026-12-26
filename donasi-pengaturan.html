@@ -734,6 +734,147 @@
   }
 }
 
+ 
+/* =====================================================
+   9. HEADER TARBIYAH - HORIZONTAL ALIGNMENT
+   Toggle Tema dan Notifikasi sejajar dengan judul
+===================================================== */
+
+.app-header {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 12px;
+  box-sizing: border-box;
+}
+
+/* BAGIAN LOGO DAN JUDUL */
+
+.app-header > .header-left {
+  display: flex !important;
+  flex: 1 1 auto;
+  min-width: 0;
+  align-items: center !important;
+}
+
+.app-header .header-brand {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  min-width: 0;
+  gap: 10px;
+}
+
+.app-header .header-brand-text {
+  min-width: 0;
+}
+
+.app-header .header-brand-text h1 {
+  margin: 0;
+  line-height: 1.15;
+}
+
+.app-header .header-brand-text span {
+  display: block;
+  margin-top: 3px;
+  line-height: 1.3;
+}
+
+/* TOMBOL TEMA DAN NOTIFIKASI */
+
+.app-header > .header-right {
+  display: flex !important;
+  flex-direction: row !important;
+  flex: 0 0 auto;
+  align-items: center !important;
+  justify-content: flex-end !important;
+  flex-wrap: nowrap !important;
+  gap: 10px !important;
+  margin-left: auto;
+}
+
+/* UKURAN DAN BENTUK IKON SERAGAM */
+
+.app-header .icon-button {
+  display: inline-flex !important;
+  flex: 0 0 42px !important;
+  align-items: center !important;
+  justify-content: center !important;
+
+  width: 42px !important;
+  min-width: 42px !important;
+  height: 42px !important;
+  min-height: 42px !important;
+
+  padding: 0 !important;
+  margin: 0 !important;
+
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+
+  font-size: 1.35rem;
+  line-height: 1;
+  text-decoration: none;
+
+  box-sizing: border-box;
+  transition: all .2s ease;
+}
+
+.app-header .icon-button:hover {
+  border-color: var(--color-primary);
+  background: var(--bg-tertiary);
+}
+
+.app-header .icon-button svg {
+  display: block;
+  width: 21px;
+  height: 21px;
+  flex-shrink: 0;
+}
+
+/* RESPONSIVE HANDPHONE */
+
+@media (max-width: 480px) {
+  .app-header {
+    padding: 10px 12px !important;
+    gap: 8px;
+  }
+
+  .app-header .brand-logo-wrap {
+    flex: 0 0 38px;
+    width: 38px;
+    height: 38px;
+  }
+
+  .app-header .header-brand {
+    gap: 8px;
+  }
+
+  .app-header .header-brand-text h1 {
+    font-size: 1.05rem;
+  }
+
+  .app-header .header-brand-text span {
+    font-size: .68rem;
+  }
+
+  .app-header > .header-right {
+    gap: 7px !important;
+  }
+
+  .app-header .icon-button {
+    flex-basis: 38px !important;
+    width: 38px !important;
+    min-width: 38px !important;
+    height: 38px !important;
+    min-height: 38px !important;
+  }
+}
+ 
   </style>
 </head>
 
