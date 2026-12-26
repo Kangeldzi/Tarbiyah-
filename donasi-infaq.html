@@ -527,7 +527,7 @@
 
 }
 
-    /* =====================================================
+/* =====================================================
    3A. REKENING RESMI TARBIYAH
    PREMIUM ACCOUNT CARDS
 ===================================================== */
@@ -920,6 +920,80 @@
         padding: 13px;
     }
 
+}
+
+/* =====================================================
+   BLOK 14 — LOGO BANK / E-WALLET
+   Halaman Publik Donasi & Infaq
+===================================================== */
+
+/* Wadah logo atau ikon rekening */
+.donation-account-card__icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    flex: 0 0 58px;
+    width: 58px;
+    height: 48px;
+
+    overflow: hidden;
+    padding: 5px;
+
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    border-radius: 10px;
+
+    background: #ffffff;
+    color: #10b981;
+
+    font-size: 1.25rem;
+}
+
+/* Gambar logo */
+.donation-account-card__icon img {
+    display: block;
+
+    width: 100%;
+    height: 100%;
+
+    object-fit: contain;
+    object-position: center;
+}
+
+/* Ikon cadangan ketika logo belum tersedia */
+.donation-account-card__icon i {
+    display: block;
+    font-size: 1.2rem;
+    color: #10b981;
+}
+
+/* Identitas penyedia pembayaran */
+.donation-account-card__provider {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+
+    min-width: 0;
+}
+
+/* Nama Bank / E-Wallet */
+.donation-account-card__provider-name {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    line-height: 1.4;
+}
+
+/* Penyesuaian layar HP */
+@media (max-width: 480px) {
+    .donation-account-card__icon {
+        flex-basis: 52px;
+        width: 52px;
+        height: 44px;
+    }
+
+    .donation-account-card__provider {
+        gap: 10px;
+    }
 }
     
 </style>
@@ -1971,8 +2045,9 @@
   }
 
 
+
   // -----------------------------------------------------
-  // RENDER KARTU REKENING
+  // RENDER KARTU REKENING + LOGO BANK / E-WALLET
   // -----------------------------------------------------
 
   function renderDonationAccount(container, accounts, type) {
@@ -1980,7 +2055,7 @@
 
     container.replaceChildren();
 
-    if (!accounts || accounts.length === 0) {
+    if (!Array.isArray(accounts) || accounts.length === 0) {
       const empty = document.createElement("div");
 
       empty.className = "donation-account-empty";
@@ -1993,46 +2068,68 @@
       return;
     }
 
+    const client = getClient();
+
     accounts.forEach(account => {
       const card = document.createElement("article");
-
       card.className = "donation-account-card";
 
-
       // HEADER KARTU
-
       const header = document.createElement("div");
-
       header.className = "donation-account-card__header";
 
       const provider = document.createElement("div");
-
       provider.className = "donation-account-card__provider";
 
-      const icon = document.createElement("span");
+      // LOGO BANK / E-WALLET
+      const logoWrapper = document.createElement("span");
+      logoWrapper.className = "donation-account-card__icon";
+      logoWrapper.setAttribute("aria-hidden", "true");
 
-      icon.className = "donation-account-card__icon";
+      if (account.logo_path && client) {
+        const { data: logoData } = client.storage
+          .from("donation-payment-logos")
+          .getPublicUrl(account.logo_path);
 
-      icon.setAttribute("aria-hidden", "true");
+        if (logoData?.publicUrl) {
+          const logoImage = document.createElement("img");
 
-      icon.innerHTML = type === "bank"
-        ? '<i class="fas fa-university"></i>'
-        : '<i class="fas fa-wallet"></i>';
+          logoImage.src = logoData.publicUrl;
+          logoImage.alt = "";
+          logoImage.loading = "lazy";
+          logoImage.decoding = "async";
+
+          logoImage.onerror = () => {
+            logoImage.remove();
+
+            logoWrapper.innerHTML = type === "bank"
+              ? '<i class="fas fa-university"></i>'
+              : '<i class="fas fa-wallet"></i>';
+          };
+
+          logoWrapper.appendChild(logoImage);
+        }
+      }
+
+      // Ikon cadangan jika logo belum tersedia
+      if (!logoWrapper.hasChildNodes()) {
+        logoWrapper.innerHTML = type === "bank"
+          ? '<i class="fas fa-university"></i>'
+          : '<i class="fas fa-wallet"></i>';
+      }
 
       const providerName = document.createElement("span");
 
       providerName.className =
         "donation-account-card__provider-name";
 
-      providerName.textContent = account.provider_name || "Penyedia Pembayaran";
+      providerName.textContent =
+        account.provider_name || "Penyedia Pembayaran";
 
-      provider.append(icon, providerName);
-
+      provider.append(logoWrapper, providerName);
       header.appendChild(provider);
 
-
       // LABEL NOMOR REKENING
-
       const numberLabel = document.createElement("span");
 
       numberLabel.className = "donation-account-card__label";
@@ -2041,9 +2138,7 @@
         ? "Nomor Rekening"
         : "Nomor E-Wallet";
 
-
       // NOMOR REKENING
-
       const number = document.createElement("strong");
 
       number.className = "donation-account-card__number";
@@ -2052,13 +2147,10 @@
         account.account_number
       );
 
-
       // DETAIL REKENING
-
       const details = document.createElement("div");
 
       details.className = "donation-account-card__details";
-
 
       if (account.account_name) {
         const accountName = document.createElement("div");
@@ -2067,18 +2159,14 @@
           "donation-account-card__detail";
 
         const label = document.createElement("span");
-
         label.textContent = "Atas nama:";
 
         const value = document.createElement("strong");
-
         value.textContent = account.account_name;
 
         accountName.append(label, value);
-
         details.appendChild(accountName);
       }
-
 
       if (account.branch) {
         const branch = document.createElement("div");
@@ -2087,18 +2175,14 @@
           "donation-account-card__detail";
 
         const label = document.createElement("span");
-
         label.textContent = "Cabang:";
 
         const value = document.createElement("strong");
-
         value.textContent = account.branch;
 
         branch.append(label, value);
-
         details.appendChild(branch);
       }
-
 
       if (account.description) {
         const description = document.createElement("div");
@@ -2111,9 +2195,7 @@
         details.appendChild(description);
       }
 
-
-      // TOMBOL SALIN
-
+      // TOMBOL SALIN NOMOR
       const actions = document.createElement("div");
 
       actions.className = "donation-account-card__actions";
@@ -2121,13 +2203,11 @@
       const copyButton = document.createElement("button");
 
       copyButton.type = "button";
-
       copyButton.className = "donation-account-copy";
 
       copyButton.innerHTML =
         '<i class="fas fa-copy" aria-hidden="true"></i>' +
         '<span>Salin Nomor</span>';
-
 
       copyButton.addEventListener("click", async () => {
         const accountNumber = normalizeAccountNumber(
@@ -2138,17 +2218,16 @@
           if (navigator.clipboard && window.isSecureContext) {
             await navigator.clipboard.writeText(accountNumber);
           } else {
-            const temporaryInput = document.createElement("textarea");
+            const temporaryInput =
+              document.createElement("textarea");
 
             temporaryInput.value = accountNumber;
-
             temporaryInput.setAttribute("readonly", "");
 
             temporaryInput.style.position = "fixed";
             temporaryInput.style.opacity = "0";
 
             document.body.appendChild(temporaryInput);
-
             temporaryInput.select();
 
             const copied = document.execCommand("copy");
@@ -2177,7 +2256,10 @@
           }, 1800);
 
         } catch (error) {
-          console.error("Gagal menyalin nomor rekening:", error);
+          console.error(
+            "Gagal menyalin nomor rekening:",
+            error
+          );
 
           showMessage(
             "Nomor tidak dapat disalin otomatis. Silakan salin secara manual.",
@@ -2188,9 +2270,7 @@
 
       actions.appendChild(copyButton);
 
-
       // SUSUN KARTU
-
       card.append(
         header,
         numberLabel,
@@ -2239,8 +2319,8 @@
       const { data, error } = await client
         .from("donation_payment_methods")
         .select(
-          "id, provider_type, provider_name, account_number, account_name, branch, description, sort_order"
-        )
+        "id, provider_type, provider_name, account_number, account_name, branch, description, sort_order, logo_path"
+      )
         .eq("is_active", true)
         .order("sort_order", { ascending: true })
         .order("provider_name", { ascending: true });
