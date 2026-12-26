@@ -654,6 +654,86 @@
   }
 }
 
+  
+/* =====================================================
+   BLOK 11 — TAMPILAN LOGO BANK / E-WALLET
+===================================================== */
+
+.donation-method-card__identity {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+.donation-method-card__title {
+  min-width: 0;
+}
+
+.donation-method-logo,
+.donation-method-logo-placeholder {
+  flex: 0 0 76px;
+  width: 76px;
+  height: 64px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 12px;
+  background: #ffffff;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+}
+
+.donation-method-logo img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 6px;
+  object-fit: contain;
+}
+
+.donation-method-logo-placeholder {
+  background: rgba(148, 163, 184, 0.10);
+  border: 1px dashed rgba(148, 163, 184, 0.4);
+}
+
+.donation-method-logo-placeholder span {
+  font-size: 28px;
+  line-height: 1;
+}
+
+.donation-method-logo.logo-error {
+  background: rgba(148, 163, 184, 0.10);
+}
+
+.donation-method-name {
+  margin: 5px 0 0;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 520px) {
+  .donation-method-card__header {
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .donation-method-card__identity {
+    gap: 10px;
+  }
+
+  .donation-method-logo,
+  .donation-method-logo-placeholder {
+    flex-basis: 64px;
+    width: 64px;
+    height: 56px;
+    border-radius: 10px;
+  }
+
+  .donation-method-logo-placeholder span {
+    font-size: 24px;
+  }
+}
+
   </style>
 </head>
 
