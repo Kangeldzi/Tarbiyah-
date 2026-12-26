@@ -1551,18 +1551,19 @@
             } = await STATE.supabase
                 .from(CONFIG.TABLE)
                 .select(`
-                    id,
-                    provider_type,
-                    provider_name,
-                    account_number,
-                    account_name,
-                    branch,
-                    description,
-                    is_active,
-                    sort_order,
-                    created_at,
-                    updated_at
-                `)
+                       id,
+                       provider_type,
+                       provider_name,
+                       account_number,
+                       account_name,
+                       branch,
+                       description,
+                       logo_path,
+                       is_active,
+                       sort_order,
+                       created_at,
+                       updated_at
+                       `)
                 .order("sort_order", {
                     ascending: true
                 })
