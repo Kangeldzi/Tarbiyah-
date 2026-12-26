@@ -1262,147 +1262,139 @@
                 String(methodId)
         ) || null;
     }
+   
+// -----------------------------------------------------
+// 37. VALIDASI DATA FORM
+// -----------------------------------------------------
 
+function validatePaymentMethodForm() {
+    const providerType = cleanInput(
+        DOM.providerType?.value
+    );
 
-    
-    // -----------------------------------------------------
-    // 37. VALIDASI DATA FORM
-    // -----------------------------------------------------
+    const providerName = cleanInput(
+        DOM.providerName?.value
+    );
 
-    function validatePaymentMethodForm() {
-        const providerType = cleanInput(
-            DOM.providerType?.value
+    // Normalisasi menghapus spasi di antara karakter nomor.
+    // Contoh: "0852 1848 3129" menjadi "085218483129".
+    const accountNumber = normalizeAccountNumber(
+        cleanInput(DOM.accountNumber?.value)
+    );
+
+    const accountName = cleanInput(
+        DOM.accountName?.value
+    );
+
+    const branch = cleanInput(
+        DOM.branch?.value
+    );
+
+    const description = cleanInput(
+        DOM.description?.value
+    );
+
+    const sortOrderValue = cleanInput(
+        DOM.sortOrder?.value
+    );
+
+    if (
+        !Object.values(CONFIG.PROVIDER_TYPES)
+            .includes(providerType)
+    ) {
+        throw new Error(
+            "Pilih jenis pembayaran Bank atau E-Wallet."
         );
-
-        const providerName = cleanInput(
-            DOM.providerName?.value
-        );
-
-        const accountNumber = cleanInput(
-            DOM.accountNumber?.value
-        );
-
-        const accountName = cleanInput(
-            DOM.accountName?.value
-        );
-
-        const branch = cleanInput(
-            DOM.branch?.value
-        );
-
-        const description = cleanInput(
-            DOM.description?.value
-        );
-
-        const sortOrderValue = cleanInput(
-            DOM.sortOrder?.value
-        );
-
-        if (
-            !Object.values(CONFIG.PROVIDER_TYPES)
-                .includes(providerType)
-        ) {
-            throw new Error(
-                "Pilih jenis pembayaran Bank atau E-Wallet."
-            );
-        }
-
-        if (!providerName) {
-            throw new Error(
-                "Nama bank atau penyedia E-Wallet wajib diisi."
-            );
-        }
-
-        if (
-            providerName.length >
-            CONFIG.MAX_PROVIDER_NAME_LENGTH
-        ) {
-            throw new Error(
-                "Nama penyedia pembayaran terlalu panjang."
-            );
-        }
-
-        if (!accountNumber) {
-            throw new Error(
-                "Nomor rekening atau nomor E-Wallet wajib diisi."
-            );
-        }
-
-        if (
-            accountNumber.length >
-            CONFIG.MAX_ACCOUNT_NUMBER_LENGTH
-        ) {
-            throw new Error(
-                "Nomor rekening atau E-Wallet terlalu panjang."
-            );
-        }
-
-        // Izinkan angka, huruf, spasi, tanda hubung,
-        // dan tanda plus untuk nomor rekening/nomor HP.
-
-        if (!/^[a-zA-Z0-9\s+.-]+$/.test(accountNumber)) {
-            throw new Error(
-                "Nomor rekening hanya boleh berisi angka, huruf, spasi, +, titik, atau tanda hubung."
-            );
-        }
-
-        if (
-            accountName.length >
-            CONFIG.MAX_ACCOUNT_NAME_LENGTH
-        ) {
-            throw new Error(
-                "Nama pemilik rekening terlalu panjang."
-            );
-        }
-
-        if (
-            branch.length >
-            CONFIG.MAX_DESCRIPTION_LENGTH
-        ) {
-            throw new Error(
-                "Nama cabang terlalu panjang."
-            );
-        }
-
-        if (
-            description.length >
-            CONFIG.MAX_DESCRIPTION_LENGTH
-        ) {
-            throw new Error(
-                "Keterangan terlalu panjang."
-            );
-        }
-
-        const sortOrder = sortOrderValue === ""
-            ? CONFIG.DEFAULT_SORT_ORDER
-            : Number(sortOrderValue);
-
-        if (
-            !Number.isInteger(sortOrder) ||
-            sortOrder < 0
-        ) {
-            throw new Error(
-                "Urutan tampilan harus berupa bilangan bulat nol atau lebih."
-            );
-        }
-
-        return {
-            provider_type: providerType,
-
-            provider_name: providerName,
-
-            account_number: accountNumber,
-
-            account_name: accountName || null,
-
-            branch: branch || null,
-
-            description: description || null,
-
-            sort_order: sortOrder
-        };
     }
 
+    if (!providerName) {
+        throw new Error(
+            "Nama bank atau penyedia E-Wallet wajib diisi."
+        );
+    }
+
+    if (
+        providerName.length >
+        CONFIG.MAX_PROVIDER_NAME_LENGTH
+    ) {
+        throw new Error(
+            "Nama penyedia pembayaran terlalu panjang."
+        );
+    }
+
+    if (!accountNumber) {
+        throw new Error(
+            "Nomor rekening atau nomor E-Wallet wajib diisi."
+        );
+    }
+
+    if (
+        accountNumber.length >
+        CONFIG.MAX_ACCOUNT_NUMBER_LENGTH
+    ) {
+        throw new Error(
+            "Nomor rekening atau E-Wallet terlalu panjang."
+        );
+    }
+
+    // Izinkan angka, huruf, tanda +, titik, dan tanda hubung.
+    // Spasi sudah dihapus oleh normalizeAccountNumber().
+    if (!/^[a-zA-Z0-9+.-]+$/.test(accountNumber)) {
+        throw new Error(
+            "Nomor rekening hanya boleh berisi angka, huruf, +, titik, atau tanda hubung."
+        );
+    }
+
+    if (
+        accountName.length >
+        CONFIG.MAX_ACCOUNT_NAME_LENGTH
+    ) {
+        throw new Error(
+            "Nama pemilik rekening terlalu panjang."
+        );
+    }
+
+    if (
+        branch.length >
+        CONFIG.MAX_DESCRIPTION_LENGTH
+    ) {
+        throw new Error(
+            "Nama cabang terlalu panjang."
+        );
+    }
+
+    if (
+        description.length >
+        CONFIG.MAX_DESCRIPTION_LENGTH
+    ) {
+        throw new Error(
+            "Keterangan terlalu panjang."
+        );
+    }
+
+    const sortOrder = sortOrderValue === ""
+        ? CONFIG.DEFAULT_SORT_ORDER
+        : Number(sortOrderValue);
+
+    if (
+        !Number.isInteger(sortOrder) ||
+        sortOrder < 0
+    ) {
+        throw new Error(
+            "Urutan tampilan harus berupa bilangan bulat nol atau lebih."
+        );
+    }
+
+    return {
+        provider_type: providerType,
+        provider_name: providerName,
+        account_number: accountNumber,
+        account_name: accountName || null,
+        branch: branch || null,
+        description: description || null,
+        sort_order: sortOrder
+    };
+}
 
     // -----------------------------------------------------
     // 38. MENGISI FORM DENGAN DATA REKENING
@@ -1678,13 +1670,11 @@
 
         return data;
     }
-
-
+   
     // -----------------------------------------------------
     // 46. PROSES SIMPAN FORM REKENING
     // -----------------------------------------------------
 
-    
     async function submitPaymentMethodForm(event) {
         if (event) {
             event.preventDefault();
@@ -1694,7 +1684,9 @@
 
         const submitButton = DOM.formSubmit;
 
+        // Simpan status edit sebelum form dibersihkan.
         const isEditing = Boolean(STATE.editingId);
+        const editingId = STATE.editingId;
 
         try {
             ensureAdminAccess();
@@ -1714,20 +1706,28 @@
                     : "Menambahkan rekening..."
             );
 
+            // -------------------------------------------------
+            // A. SIMPAN DATA KE DATABASE
+            // -------------------------------------------------
+
             if (isEditing) {
                 await updatePaymentMethod(
-                    STATE.editingId,
+                    editingId,
                     formData
                 );
             } else {
                 await createPaymentMethod(formData);
             }
 
-            await loadPaymentMethods({
-                silent: true
-            });
+            // -------------------------------------------------
+            // B. TANDAI FORM SELESAI
+            // -------------------------------------------------
 
             clearForm();
+
+            // -------------------------------------------------
+            // C. TAMPILKAN KEBERHASILAN PENYIMPANAN
+            // -------------------------------------------------
 
             showAlert(
                 isEditing
@@ -1735,6 +1735,36 @@
                     : "Rekening pembayaran baru berhasil ditambahkan.",
                 "success"
             );
+
+            // -------------------------------------------------
+            // D. MUAT ULANG DAFTAR SECARA TERPISAH
+            // -------------------------------------------------
+            // Kegagalan memuat ulang daftar tidak boleh
+            // dianggap sebagai kegagalan penyimpanan database.
+
+            try {
+                await loadPaymentMethods({
+                    silent: true
+                });
+
+                showAlert(
+                    isEditing
+                        ? "Perubahan rekening berhasil disimpan dan daftar berhasil diperbarui."
+                        : "Rekening baru berhasil ditambahkan dan daftar berhasil diperbarui.",
+                    "success"
+                );
+
+            } catch (refreshError) {
+                logError(
+                    "Data berhasil disimpan, tetapi daftar rekening gagal dimuat ulang.",
+                    refreshError
+                );
+
+                showAlert(
+                    "Data rekening berhasil disimpan ke database, tetapi daftar belum berhasil diperbarui. Silakan tekan tombol Muat Ulang.",
+                    "warning"
+                );
+            }
 
         } catch (error) {
             logError(
@@ -1768,7 +1798,6 @@
             );
         }
     }
-
 
 
     // -----------------------------------------------------
@@ -1855,66 +1884,93 @@
         return window.confirm(message);
     }
 
+// -----------------------------------------------------
+// 49. PROSES AKTIVASI / NONAKTIVASI
+// -----------------------------------------------------
 
-    // -----------------------------------------------------
-    // 49. PROSES AKTIVASI / NONAKTIVASI
-    // -----------------------------------------------------
+async function togglePaymentMethodStatus(methodId) {
+    try {
+        ensureAdminAccess();
 
-    async function togglePaymentMethodStatus(methodId) {
-        try {
-            ensureAdminAccess();
+        const method = findPaymentMethod(methodId);
 
-            const method = findPaymentMethod(methodId);
-
-            if (!method) {
-                throw new Error(
-                    "Rekening tidak ditemukan."
-                );
-            }
-
-            const nextStatus = !method.is_active;
-
-            if (
-                !confirmStatusChange(
-                    method,
-                    nextStatus
-                )
-            ) {
-                return;
-            }
-
-            hideAlert();
-
-            await updatePaymentMethodStatus(
-                methodId,
-                nextStatus
+        if (!method) {
+            throw new Error(
+                "Rekening tidak ditemukan."
             );
+        }
 
+        const nextStatus = !method.is_active;
+
+        // Konfirmasi sebelum mengubah status.
+        if (
+            !confirmStatusChange(
+                method,
+                nextStatus
+            )
+        ) {
+            return;
+        }
+
+        hideAlert();
+
+        // 1. Simpan perubahan status ke database.
+        await updatePaymentMethodStatus(
+            methodId,
+            nextStatus
+        );
+
+        // 2. Perubahan database sudah berhasil.
+        // Tampilkan pemberitahuan sebelum memuat ulang daftar.
+        showAlert(
+            nextStatus
+                ? "Rekening berhasil diaktifkan."
+                : "Rekening berhasil dinonaktifkan. Data tetap tersimpan.",
+            "success"
+        );
+
+        // 3. Muat ulang daftar secara terpisah.
+        // Kegagalan memuat daftar tidak boleh dianggap
+        // sebagai kegagalan perubahan status database.
+        try {
             await loadPaymentMethods({
                 silent: true
             });
 
             showAlert(
                 nextStatus
-                    ? "Rekening berhasil diaktifkan."
-                    : "Rekening berhasil dinonaktifkan. Data tetap tersimpan.",
+                    ? "Rekening berhasil diaktifkan dan daftar telah diperbarui."
+                    : "Rekening berhasil dinonaktifkan. Data tetap tersimpan dan daftar telah diperbarui.",
                 "success"
             );
 
-        } catch (error) {
+        } catch (reloadError) {
             logError(
-                "Gagal mengubah status rekening.",
-                error
+                "Status rekening berhasil diubah, tetapi daftar gagal dimuat ulang.",
+                reloadError
             );
 
             showAlert(
-                "Perubahan status rekening gagal: " +
-                getErrorMessage(error),
-                "error"
+                nextStatus
+                    ? "Status rekening berhasil diaktifkan, tetapi daftar belum berhasil diperbarui. Silakan tekan tombol Muat Ulang."
+                    : "Status rekening berhasil dinonaktifkan dan data tetap tersimpan, tetapi daftar belum berhasil diperbarui. Silakan tekan tombol Muat Ulang.",
+                "warning"
             );
         }
-    }
 
+    } catch (error) {
+        logError(
+            "Gagal mengubah status rekening.",
+            error
+        );
+
+        showAlert(
+            "Perubahan status rekening gagal: " +
+            getErrorMessage(error),
+            "error"
+        );
+    }
+}
 
     // -----------------------------------------------------
     // 50. PENGAMAN STATUS REKENING
