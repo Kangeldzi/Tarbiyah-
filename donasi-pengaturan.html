@@ -782,30 +782,6 @@
 }
 
 /* TOMBOL TEMA DAN NOTIFIKASI */
-
-/* TOMBOL IKON (TOGGLE TEMA TERKUNCI) */
-    .icon-button {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      width: 42px;
-      height: 42px;
-      border: 1px solid var(--border-color);
-      border-radius: 12px;
-      background: var(--bg-secondary);
-      color: var(--text-primary);
-      cursor: pointer;
-      font-size: 1.25rem;
-      text-decoration: none;
-      transition: all .2s ease;
-    }
-
-    .icon-button:hover {
-      border-color: var(--color-primary);
-      background: var(--bg-tertiary);
-    }
-
-
     
 .app-header > .header-right {
   display: flex !important;
@@ -898,7 +874,67 @@
     min-height: 38px !important;
   }
 }
+
  
+/* =========================================================
+   FIX BORDER IKON HEADER DONASI
+   Bingkai kotak Toggle Tema dan Notifikasi
+========================================================= */
+
+.app-header.donation-page-header
+.donation-header-actions .icon-button {
+  display: inline-flex !important;
+
+  width: 42px !important;
+  min-width: 42px !important;
+  max-width: 42px !important;
+
+  height: 42px !important;
+  min-height: 42px !important;
+
+  align-items: center !important;
+  justify-content: center !important;
+
+  border: 1px solid rgba(148, 163, 184, 0.35) !important;
+  border-radius: 12px !important;
+
+  background: rgba(255, 255, 255, 0.045) !important;
+
+  color: var(--text-primary, #f1f5f9) !important;
+
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,0.04),
+    0 2px 8px rgba(0,0,0,0.10) !important;
+
+  text-decoration: none !important;
+  box-sizing: border-box !important;
+}
+
+/* Efek interaksi */
+
+.app-header.donation-page-header
+.donation-header-actions .icon-button:hover {
+  border-color: #10b981 !important;
+  background: rgba(16, 185, 129, 0.12) !important;
+}
+
+/* Ukuran khusus handphone */
+
+@media screen and (max-width: 600px) {
+  .app-header.donation-page-header
+  .donation-header-actions .icon-button {
+    width: 38px !important;
+    min-width: 38px !important;
+    max-width: 38px !important;
+
+    height: 38px !important;
+    min-height: 38px !important;
+
+    border: 1px solid rgba(148, 163, 184, 0.35) !important;
+    border-radius: 11px !important;
+  }
+}
+
   </style>
 </head>
 
