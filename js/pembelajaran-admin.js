@@ -654,7 +654,213 @@ const ROLE_CONTENT_MANAGER = [
         .tl-editor-toolbar { gap:5px; }
         .tl-editor-toolbar button { min-width:32px; padding:6px 8px; }
       }
-    `;
+
+      
+/* =====================================================
+   MODAL KONFIRMASI HAPUS PROGRAM / MATERI
+   Desain mengikuti modal Hapus Peserta TARBIYAH
+===================================================== */
+
+.tl-delete-confirm {
+  position: fixed;
+  inset: 0;
+  z-index: 10050;
+
+  display: none;
+  align-items: center;
+  justify-content: center;
+
+  padding: 20px;
+  background: rgba(5, 15, 13, .72);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+}
+
+.tl-delete-confirm.open {
+  display: flex;
+  animation: tlDeleteFadeIn .2s ease;
+}
+
+.tl-delete-dialog {
+  width: 100%;
+  max-width: 410px;
+  padding: 26px 22px 22px;
+
+  border: 1px solid var(--border-color, #dce8e5);
+  border-radius: 20px;
+
+  background: var(--card-bg, #fff);
+  color: var(--text-color, #183b37);
+
+  box-shadow: 0 24px 70px rgba(0,0,0,.30);
+
+  text-align: center;
+  animation: tlDeleteScaleIn .22s ease;
+}
+
+.tl-delete-warning-icon {
+  width: 66px;
+  height: 66px;
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  margin: 0 auto 16px;
+
+  border: 1px solid rgba(239,68,68,.25);
+  border-radius: 50%;
+
+  background: rgba(239,68,68,.12);
+
+  font-size: 34px;
+  line-height: 1;
+
+  animation: tlDeletePulse 2s ease-in-out infinite;
+}
+
+.tl-delete-dialog h3 {
+  margin: 0 0 10px;
+  font-size: 21px;
+  font-weight: 800;
+  line-height: 1.3;
+}
+
+.tl-delete-description {
+  margin: 0 0 18px;
+  color: var(--text-secondary, #74817d);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.tl-delete-identity {
+  margin-bottom: 16px;
+  padding: 13px 15px;
+
+  border: 1px solid var(--border-color, #dce8e5);
+  border-radius: 12px;
+
+  background: rgba(128,145,140,.08);
+  text-align: left;
+}
+
+.tl-delete-identity-label {
+  display: block;
+  margin-bottom: 6px;
+
+  color: var(--text-secondary, #74817d);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+
+.tl-delete-identity-name {
+  display: block;
+  overflow-wrap: anywhere;
+
+  color: var(--text-color, #183b37);
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1.5;
+}
+
+.tl-delete-warning-text {
+  margin: 0 0 20px;
+
+  color: var(--text-secondary, #74817d);
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.tl-delete-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.tl-delete-actions button {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+
+  padding: 10px 12px;
+
+  border: 1px solid transparent;
+  border-radius: 11px;
+
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 800;
+
+  cursor: pointer;
+  transition: .2s ease;
+}
+
+.tl-delete-cancel {
+  border-color: var(--border-color, #dce8e5) !important;
+  background: transparent !important;
+  color: var(--text-color, #183b37) !important;
+}
+
+.tl-delete-cancel:hover {
+  background: rgba(128,145,140,.12) !important;
+}
+
+.tl-delete-proceed {
+  border-color: #b91c1c !important;
+  background: #dc2626 !important;
+  color: #fff !important;
+  box-shadow: 0 4px 12px rgba(220,38,38,.18);
+}
+
+.tl-delete-proceed:hover {
+  background: #b91c1c !important;
+  transform: translateY(-1px);
+}
+
+.tl-delete-proceed:disabled {
+  opacity: .65;
+  cursor: wait;
+  transform: none;
+}
+
+@keyframes tlDeleteFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes tlDeleteScaleIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes tlDeletePulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.05); }
+}
+
+@media (max-width: 480px) {
+  .tl-delete-confirm {
+    padding: 16px;
+  }
+
+  .tl-delete-dialog {
+    padding: 23px 17px 18px;
+    border-radius: 18px;
+  }
+
+  .tl-delete-dialog h3 {
+    font-size: 19px;
+  }
+}
+`;
 
     document.head.appendChild(style);
   }
@@ -727,6 +933,77 @@ const ROLE_CONTENT_MANAGER = [
     `;
 
     document.body.appendChild(modal);
+
+   
+    // MODAL KONFIRMASI PENGHAPUSAN PROGRAM / MATERI
+    const deleteModal = document.createElement("div");
+
+    deleteModal.id = "tlDeleteConfirm";
+    deleteModal.className = "tl-delete-confirm";
+
+    deleteModal.setAttribute("aria-hidden", "true");
+
+    deleteModal.innerHTML = `
+      <div
+        class="tl-delete-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="tlDeleteTitle"
+        aria-describedby="tlDeleteDescription"
+      >
+
+        <div class="tl-delete-warning-icon" aria-hidden="true">
+          ⚠️
+        </div>
+
+        <h3 id="tlDeleteTitle">Hapus Program?</h3>
+
+        <p
+          id="tlDeleteDescription"
+          class="tl-delete-description"
+        >
+          Apakah Anda yakin ingin menghapus data berikut?
+        </p>
+
+        <div class="tl-delete-identity">
+          <span class="tl-delete-identity-label">
+            Nama Program / Materi
+          </span>
+
+          <strong
+            id="tlDeleteItemName"
+            class="tl-delete-identity-name"
+          ></strong>
+        </div>
+
+        <p class="tl-delete-warning-text">
+          Data yang telah dihapus tidak dapat dikembalikan.
+          Pastikan Anda telah memeriksa data sebelum melanjutkan.
+        </p>
+
+        <div class="tl-delete-actions">
+          <button
+            type="button"
+            class="tl-delete-cancel"
+            data-delete-action="cancel"
+          >
+            Batal
+          </button>
+
+          <button
+            type="button"
+            class="tl-delete-proceed"
+            data-delete-action="confirm"
+          >
+            Ya, Hapus
+          </button>
+        </div>
+
+      </div>
+    `;
+
+    document.body.appendChild(deleteModal);
+
   }
 
  let activeTab = "program";
@@ -2203,19 +2480,124 @@ const ROLE_CONTENT_MANAGER = [
   }
 
 
-  async function deleteItem(table, item, label) {
+ 
+  // =====================================================
+  // MODAL KONFIRMASI HAPUS PROGRAM / MATERI
+  // =====================================================
+
+  let pendingDeleteItem = null;
+  let pendingDeleteTable = null;
+  let pendingDeleteLabel = null;
+
+  function closeDeleteConfirm() {
+    const modal = document.getElementById("tlDeleteConfirm");
+
+    if (!modal) return;
+
+    modal.classList.remove("open");
+    modal.setAttribute("aria-hidden", "true");
+
+    document.body.style.overflow = "";
+
+    pendingDeleteItem = null;
+    pendingDeleteTable = null;
+    pendingDeleteLabel = null;
+  }
+
+  function openDeleteConfirm(table, item, label) {
+    const modal = document.getElementById("tlDeleteConfirm");
+
+    if (!modal) {
+      alert("Modal konfirmasi penghapusan tidak ditemukan.");
+      errorLog("Elemen #tlDeleteConfirm tidak ditemukan.");
+      return;
+    }
+
+    pendingDeleteTable = table;
+    pendingDeleteItem = item;
+    pendingDeleteLabel = label;
+
+    const title = document.getElementById("tlDeleteTitle");
+    const description = document.getElementById("tlDeleteDescription");
+    const itemName = document.getElementById("tlDeleteItemName");
+
+    const isProgram = label === "program";
+
+    title.textContent = isProgram
+      ? "Hapus Program?"
+      : "Hapus Materi?";
+
+    description.textContent = isProgram
+      ? "Apakah Anda yakin ingin menghapus program pembelajaran berikut?"
+      : "Apakah Anda yakin ingin menghapus materi pembelajaran berikut?";
+
+    itemName.textContent = item.title || "(Tanpa judul)";
+
+    const confirmButton = modal.querySelector(
+      '[data-delete-action="confirm"]'
+    );
+
+    if (confirmButton) {
+      confirmButton.disabled = false;
+      confirmButton.textContent = "Ya, Hapus";
+    }
+
+    modal.classList.add("open");
+    modal.setAttribute("aria-hidden", "false");
+
+    document.body.style.overflow = "hidden";
+
+    modal.querySelector(
+      '[data-delete-action="cancel"]'
+    )?.focus();
+  }
+
+  // =====================================================
+  // TOMBOL HAPUS — MEMBUKA MODAL, BUKAN LANGSUNG HAPUS
+  // =====================================================
+
+  function deleteItem(table, item, label) {
     if (!canDelete()) {
       alert("Anda tidak memiliki izin menghapus.");
       return;
     }
 
-    const confirmed = confirm(
-      `Yakin ingin menghapus ${label} "${item.title}"?`
+    openDeleteConfirm(table, item, label);
+  }
+
+  // =====================================================
+  // EKSEKUSI PENGHAPUSAN SETELAH KONFIRMASI
+  // =====================================================
+
+  async function confirmDeleteItem() {
+    if (!pendingDeleteItem || !pendingDeleteTable) {
+      closeDeleteConfirm();
+      return;
+    }
+
+    if (!canDelete()) {
+      closeDeleteConfirm();
+      alert("Anda tidak memiliki izin menghapus.");
+      return;
+    }
+
+    const item = pendingDeleteItem;
+    const table = pendingDeleteTable;
+    const label = pendingDeleteLabel;
+
+    const modal = document.getElementById("tlDeleteConfirm");
+
+    const confirmButton = modal?.querySelector(
+      '[data-delete-action="confirm"]'
     );
 
-    if (!confirmed) return;
+    if (confirmButton) {
+      confirmButton.disabled = true;
+      confirmButton.textContent = "Menghapus...";
+    }
 
     try {
+      // MEKANISME SUPABASE LAMA TETAP DIPERTAHANKAN
       const { error } = await db
         .from(table)
         .delete()
@@ -2223,19 +2605,23 @@ const ROLE_CONTENT_MANAGER = [
 
       if (error) throw error;
 
+      closeDeleteConfirm();
+
       await loadData();
+
       log(`${label} berhasil dihapus.`);
 
     } catch (error) {
       errorLog(error);
+
+      closeDeleteConfirm();
 
       alert(
         error.message ||
         `Gagal menghapus ${label}. Periksa relasi data dan izin RLS.`
       );
     }
-  }
-
+  } 
 
   function bindEvents() {
     const panel = document.getElementById("tlAdminPanel");
@@ -2309,6 +2695,43 @@ const ROLE_CONTENT_MANAGER = [
 
     document.addEventListener("keydown", event => {
       if (event.key === "Escape") closeModal();
+    });
+
+   
+    // EVENT MODAL KONFIRMASI HAPUS
+    const deleteModal = document.getElementById("tlDeleteConfirm");
+
+    deleteModal?.addEventListener("click", event => {
+      // Klik area gelap di luar kotak modal = batal
+      if (event.target === deleteModal) {
+        closeDeleteConfirm();
+        return;
+      }
+
+      const button = event.target.closest("[data-delete-action]");
+
+      if (!button || button.disabled) return;
+
+      const action = button.dataset.deleteAction;
+
+      if (action === "cancel") {
+        closeDeleteConfirm();
+        return;
+      }
+
+      if (action === "confirm") {
+        confirmDeleteItem();
+      }
+    });
+
+    // Tombol Escape hanya menutup modal konfirmasi
+    document.addEventListener("keydown", event => {
+      if (
+        event.key === "Escape" &&
+        deleteModal?.classList.contains("open")
+      ) {
+        closeDeleteConfirm();
+      }
     });
   }
 
