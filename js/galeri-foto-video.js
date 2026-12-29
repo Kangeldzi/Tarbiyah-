@@ -1144,51 +1144,195 @@
   // Super Admin, Admin, dan Mentor.
   // ==========================================================
 
+   
+  // =====================================================
+  // EDIT METADATA
+  // =====================================================
+
   function editItem(id) {
+    const item = state.items.find(x => String(x.id) === String(id));
+
+    if (!item || !state.isAdmin) return;
+
+    openGalleryActionModal("edit", item);
+  }
+
+  async function updateItem(id, patch) {
+    try {
+      const { data, error } = await state.client
+        .from(CFG.table)
+        .update({
+          ...patch,
+          updated_at: new Date().toISOString()
+        })
+        .eq("id", id)
+        .select("id")
+        .maybeSingle();
+
+      if (error) throw error;
+
+      if (!data) {
+        throw new Error(
+          "Tidak ada metadata yang diperbarui. Periksa policy UPDATE."
+        );
+      }
+
+      notify("Metadata galeri berhasil diperbarui.");
+      await loadItems();
+      return true;
+
+    } catch (e) {
+      console.error(e);
+      notify(e.message || "Perubahan gagal disimpan.", true);
+      return false;
+    }
+  }
+
+  // =====================================================
+  // ARSIPKAN MEDIA
+  // =====================================================
+
+  async function setStatus(id, status) {
     if (!state.isAdmin) return;
 
-    const item = state.items.find(
-      x => String(x.id) === String(id)
-    );
+    if (status === "archived") {
+      const item = state.items.find(x => String(x.id) === String(id));
+      if (!item) return;
 
-    if (!item) return;
-
-    const title = prompt(
-      "Ubah judul media:",
-      item.title || ""
-    );
-
-    if (title === null) return;
-
-    const description = prompt(
-      "Ubah deskripsi:",
-      item.description || ""
-    );
-
-    if (description === null) return;
-
-    const category = prompt(
-      "Kategori (Kegiatan, Kajian, Dokumentasi, Pengumuman, Lainnya):",
-      item.category || "Kegiatan"
-    );
-
-    if (category === null) return;
-
-    if (!CFG.categories.includes(category.trim())) {
-      notify(
-        "Kategori tidak sesuai pilihan.",
-        true
-      );
-
+      openGalleryActionModal("archive", item);
       return;
     }
 
-    updateItem(id, {
-      title: clean(title),
-      description: clean(description) || null,
-      category: category.trim()
-    });
+    // Konfirmasi Terbitkan tetap menggunakan mekanisme lama.
+    const patch = { status };
+
+    if (status === "published") {
+      patch.published_by = state.user.id;
+      patch.published_at = new Date().toISOString();
+    }
+
+    if (!confirm(`Ubah status media menjadi ${statusLabel(status)}?`)) {
+      return;
+    }
+
+    await updateItem(id, patch);
   }
+
+  // =====================================================
+  // HAPUS METADATA — SUPER ADMIN
+  // =====================================================
+
+  async function deleteMetadata(id) {
+    if (!state.isSuperAdmin) return;
+
+    const item = state.items.find(x => String(x.id) === String(id));
+    if (!item) return;
+
+    openGalleryActionModal("delete", item);
+  }
+
+  // =====================================================
+  // PROSES TINDAKAN MODAL
+  // =====================================================
+
+  async function submitGalleryAction() {
+    const id = galleryActionItemId;
+    const mode = galleryActionMode;
+
+    if (!id || !mode) return;
+
+    const item = state.items.find(x => String(x.id) === String(id));
+
+    if (!item) {
+      closeGalleryActionModal();
+      notify("Data media tidak ditemukan.", true);
+      return;
+    }
+
+    const modal = document.getElementById("galleryActionModal");
+    const button = modal?.querySelector(
+      '[data-gallery-modal-action="confirm"], [data-gallery-modal-action="save"]'
+    );
+
+    if (button) {
+      button.disabled = true;
+      button.textContent = "Memproses...";
+    }
+
+    try {
+      if (mode === "edit") {
+        if (!state.isAdmin) throw new Error("Akses Edit tidak diizinkan.");
+
+        const form = document.getElementById("galleryActionForm");
+        if (!form) throw new Error("Form Edit tidak ditemukan.");
+
+        const formData = new FormData(form);
+        const title = clean(formData.get("title"));
+        const description = clean(formData.get("description"));
+        const category = clean(formData.get("category"));
+
+        if (!title) throw new Error("Judul media wajib diisi.");
+        if (!CFG.categories.includes(category)) {
+          throw new Error("Kategori tidak sesuai pilihan.");
+        }
+
+        const success = await updateItem(id, {
+          title,
+          description: description || null,
+          category
+        });
+
+        if (success) closeGalleryActionModal();
+        return;
+      }
+
+      if (mode === "archive") {
+        if (!state.isAdmin) throw new Error("Akses Arsipkan tidak diizinkan.");
+
+        const success = await updateItem(id, {
+          status: "archived"
+        });
+
+        if (success) closeGalleryActionModal();
+        return;
+      }
+
+      if (mode === "delete") {
+        if (!state.isSuperAdmin) {
+          throw new Error("Hanya Super Admin yang dapat menghapus metadata.");
+        }
+
+        const { error } = await state.client
+          .from(CFG.table)
+          .delete()
+          .eq("id", id);
+
+        if (error) throw error;
+
+        closeGalleryActionModal();
+
+        notify("Metadata dihapus. File asli tetap aman.");
+        await loadItems();
+        return;
+      }
+
+    } catch (e) {
+      console.error("[TARBIYAH GALERI] Tindakan modal:", e);
+      notify(e.message || "Tindakan gagal diproses.", true);
+
+    } finally {
+      if (button) {
+        button.disabled = false;
+        button.textContent =
+          mode === "edit"
+            ? "Simpan Perubahan"
+            : mode === "archive"
+              ? "Ya, Arsipkan"
+              : "Ya, Hapus Metadata";
+      }
+    }
+  }
+
 
   async function updateItem(id, patch) {
     if (!state.isAdmin) return;
@@ -1332,6 +1476,300 @@
         true
       );
     }
+  }
+
+   
+  // =====================================================
+  // MODAL AKSI GALERI: EDIT, ARSIPKAN, HAPUS METADATA
+  // =====================================================
+
+  let galleryActionItemId = null;
+  let galleryActionMode = null;
+
+  function ensureGalleryActionModal() {
+    if (document.getElementById("galleryActionModal")) return;
+
+    if (!document.getElementById("gallery-action-modal-style")) {
+      const style = document.createElement("style");
+      style.id = "gallery-action-modal-style";
+      style.textContent = `
+        .gallery-action-modal {
+          position:fixed;
+          inset:0;
+          z-index:10000;
+          display:none;
+          align-items:center;
+          justify-content:center;
+          padding:16px;
+          background:rgba(2,12,9,.76);
+          backdrop-filter:blur(7px);
+        }
+        .gallery-action-modal.open {
+          display:flex;
+          animation:galleryModalFade .2s ease;
+        }
+        .gallery-action-dialog {
+          width:min(100%,420px);
+          max-height:90vh;
+          overflow-y:auto;
+          padding:25px 21px 20px;
+          border:1px solid rgba(148,163,184,.25);
+          border-radius:21px;
+          background:var(--bg-secondary,#fff);
+          color:var(--text-primary,#17221d);
+          box-shadow:0 24px 70px rgba(0,0,0,.35);
+          animation:galleryModalPop .22s ease;
+        }
+        .gallery-action-icon {
+          display:grid;
+          place-items:center;
+          width:68px;
+          height:68px;
+          margin:0 auto 15px;
+          border-radius:50%;
+          background:rgba(239,68,68,.12);
+          border:1px solid rgba(239,68,68,.2);
+          font-size:32px;
+        }
+        .gallery-action-icon.edit {
+          background:rgba(16,185,129,.12);
+          border-color:rgba(16,185,129,.25);
+        }
+        .gallery-action-icon.archive {
+          background:rgba(245,158,11,.13);
+          border-color:rgba(245,158,11,.25);
+        }
+        .gallery-action-dialog h3 {
+          margin:0 0 9px;
+          text-align:center;
+          font-size:19px;
+          font-weight:800;
+        }
+        .gallery-action-description {
+          margin:0 0 17px;
+          text-align:center;
+          color:var(--text-secondary,#64748b);
+          font-size:12px;
+          line-height:1.7;
+        }
+        .gallery-action-name {
+          margin:0 0 17px;
+          padding:12px;
+          border:1px solid rgba(148,163,184,.25);
+          border-radius:11px;
+          background:rgba(148,163,184,.08);
+          text-align:center;
+          font-size:13px;
+          font-weight:700;
+          overflow-wrap:anywhere;
+        }
+        .gallery-action-field {
+          display:block;
+          margin:0 0 13px;
+          font-size:12px;
+          font-weight:700;
+        }
+        .gallery-action-field input,
+        .gallery-action-field textarea,
+        .gallery-action-field select {
+          display:block;
+          width:100%;
+          margin-top:7px;
+          padding:11px 12px;
+          border:1px solid var(--border-color,#cbd5e1);
+          border-radius:10px;
+          background:var(--bg-primary,#fff);
+          color:var(--text-primary,inherit);
+          font:inherit;
+          font-size:13px;
+          box-sizing:border-box;
+        }
+        .gallery-action-field textarea {
+          min-height:90px;
+          resize:vertical;
+        }
+        .gallery-action-warning {
+          margin:0 0 17px;
+          color:#dc6868;
+          text-align:center;
+          font-size:11px;
+          line-height:1.7;
+        }
+        .gallery-action-buttons {
+          display:flex;
+          gap:10px;
+          margin-top:18px;
+        }
+        .gallery-action-buttons button {
+          flex:1;
+          min-height:44px;
+          padding:10px;
+          border:1px solid rgba(148,163,184,.3);
+          border-radius:10px;
+          font-size:12px;
+          font-weight:750;
+          cursor:pointer;
+        }
+        .gallery-action-cancel {
+          background:var(--bg-tertiary,#e2e8f0);
+          color:var(--text-primary,inherit);
+        }
+        .gallery-action-primary {
+          background:#059669;
+          border-color:#059669 !important;
+          color:#fff;
+        }
+        .gallery-action-primary.archive {
+          background:#d97706;
+          border-color:#d97706 !important;
+        }
+        .gallery-action-primary.danger {
+          background:#dc2626;
+          border-color:#dc2626 !important;
+        }
+        .gallery-action-buttons button:disabled {
+          opacity:.6;
+          cursor:not-allowed;
+        }
+        @keyframes galleryModalFade {
+          from {opacity:0} to {opacity:1}
+        }
+        @keyframes galleryModalPop {
+          from {opacity:0;transform:translateY(12px) scale(.97)}
+          to {opacity:1;transform:translateY(0) scale(1)}
+        }
+        @media(prefers-reduced-motion:reduce) {
+          .gallery-action-modal,
+          .gallery-action-dialog {animation:none}
+        }
+      `;
+      document.head.appendChild(style);
+    }
+
+    const modal = document.createElement("div");
+    modal.id = "galleryActionModal";
+    modal.className = "gallery-action-modal";
+    modal.setAttribute("aria-hidden", "true");
+    modal.innerHTML = `
+      <div class="gallery-action-dialog"
+           role="dialog"
+           aria-modal="true"
+           aria-labelledby="galleryActionTitle">
+        <div class="gallery-action-content"
+             id="galleryActionContent"></div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+  }
+
+  function closeGalleryActionModal() {
+    const modal = document.getElementById("galleryActionModal");
+    if (!modal) return;
+
+    modal.classList.remove("open");
+    modal.setAttribute("aria-hidden", "true");
+    document.body.style.overflow = "";
+
+    galleryActionItemId = null;
+    galleryActionMode = null;
+  }
+
+  function openGalleryActionModal(mode, item) {
+    ensureGalleryActionModal();
+
+    galleryActionItemId = item.id;
+    galleryActionMode = mode;
+
+    const modal = document.getElementById("galleryActionModal");
+    const content = document.getElementById("galleryActionContent");
+
+    const title = esc(item.title || "(Tanpa judul)");
+
+    if (mode === "edit") {
+      content.innerHTML = `
+        <div class="gallery-action-icon edit">✏️</div>
+        <h3 id="galleryActionTitle">Edit Metadata Galeri</h3>
+        <p class="gallery-action-description">
+          Perbarui informasi media berikut.
+        </p>
+
+        <form id="galleryActionForm">
+          <label class="gallery-action-field">
+            Judul Media
+            <input name="title" type="text" maxlength="180"
+                   required value="${esc(item.title || "")}">
+          </label>
+
+          <label class="gallery-action-field">
+            Deskripsi
+            <textarea name="description"
+                      maxlength="3000">${esc(item.description || "")}</textarea>
+          </label>
+
+          <label class="gallery-action-field">
+            Kategori
+            <select name="category" required>
+              ${CFG.categories.map(category =>
+                `<option value="${esc(category)}"
+                  ${item.category === category ? "selected" : ""}>
+                  ${esc(category)}
+                </option>`
+              ).join("")}
+            </select>
+          </label>
+
+          <div class="gallery-action-buttons">
+            <button type="button" class="gallery-action-cancel"
+                    data-gallery-modal-action="cancel">Batal</button>
+            <button type="submit" class="gallery-action-primary"
+                    data-gallery-modal-action="save">Simpan Perubahan</button>
+          </div>
+        </form>
+      `;
+    } else {
+      const archive = mode === "archive";
+      content.innerHTML = `
+        <div class="gallery-action-icon ${archive ? "archive" : ""}">
+          ⚠️
+        </div>
+
+        <h3 id="galleryActionTitle">
+          ${archive ? "Arsipkan Media?" : "Hapus Metadata?"}
+        </h3>
+
+        <p class="gallery-action-description">
+          ${archive
+            ? "Apakah Anda yakin ingin mengarsipkan media ini?"
+            : "Apakah Anda yakin ingin menghapus metadata media ini dari Galeri?"}
+        </p>
+
+        <div class="gallery-action-name">${title}</div>
+
+        <p class="gallery-action-warning">
+          ${archive
+            ? "Media akan dipindahkan ke status Arsip dan tidak ditampilkan sebagai publikasi aktif."
+            : "Metadata Galeri akan dihapus. File asli di Storage sumber TIDAK akan dihapus."}
+        </p>
+
+        <div class="gallery-action-buttons">
+          <button type="button" class="gallery-action-cancel"
+                  data-gallery-modal-action="cancel">Batal</button>
+          <button type="button"
+                  class="gallery-action-primary ${archive ? "archive" : "danger"}"
+                  data-gallery-modal-action="confirm">
+            ${archive ? "Ya, Arsipkan" : "Ya, Hapus Metadata"}
+          </button>
+        </div>
+      `;
+    }
+
+    modal.classList.add("open");
+    modal.setAttribute("aria-hidden", "false");
+    document.body.style.overflow = "hidden";
+
+    modal.querySelector(
+      mode === "edit" ? '[name="title"]' : '[data-gallery-modal-action="cancel"]'
+    )?.focus();
   }
 
   // ==========================================================
@@ -2073,6 +2511,50 @@
   // ==========================================================
 
   function bindEvents() {
+
+     
+    // -----------------------------------------------------
+    // EVENT MODAL EDIT / ARSIPKAN / HAPUS METADATA
+    // -----------------------------------------------------
+
+    ensureGalleryActionModal();
+
+    const actionModal = document.getElementById("galleryActionModal");
+
+    actionModal.addEventListener("click", event => {
+      if (event.target === actionModal) {
+        closeGalleryActionModal();
+        return;
+      }
+
+      const button = event.target.closest("[data-gallery-modal-action]");
+      if (!button || button.disabled) return;
+
+      const action = button.dataset.galleryModalAction;
+
+      if (action === "cancel") {
+        closeGalleryActionModal();
+      } else if (action === "confirm") {
+        submitGalleryAction();
+      }
+    });
+
+    actionModal.addEventListener("submit", event => {
+      if (event.target.id !== "galleryActionForm") return;
+
+      event.preventDefault();
+      submitGalleryAction();
+    });
+
+    document.addEventListener("keydown", event => {
+      if (
+        event.key === "Escape" &&
+        actionModal.classList.contains("open")
+      ) {
+        closeGalleryActionModal();
+      }
+    });
+
     // Form upload.
     el.form?.addEventListener(
       "submit",
