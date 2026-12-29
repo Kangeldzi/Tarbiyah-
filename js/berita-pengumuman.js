@@ -2413,23 +2413,293 @@
     }
   }
 
+   
+  /* =====================================================
+     15A. MODAL KONFIRMASI HAPUS PERMANEN
+     ===================================================== */
+
+  function ensureDeleteModal() {
+    if (document.getElementById("newsDeleteConfirm")) return;
+
+    if (!document.getElementById("news-delete-confirm-style")) {
+      const style = document.createElement("style");
+      style.id = "news-delete-confirm-style";
+
+      style.textContent = `
+        .news-delete-confirm {
+          position:fixed;
+          inset:0;
+          z-index:9999;
+          display:none;
+          align-items:center;
+          justify-content:center;
+          padding:18px;
+          background:rgba(2,12,9,.72);
+          backdrop-filter:blur(7px);
+        }
+
+        .news-delete-confirm.open {
+          display:flex;
+          animation:newsDeleteFade .2s ease;
+        }
+
+        .news-delete-dialog {
+          width:min(100%,390px);
+          padding:27px 23px 22px;
+          border:1px solid var(--border-color);
+          border-radius:22px;
+          background:var(--bg-secondary);
+          color:var(--text-primary);
+          text-align:center;
+          box-shadow:0 24px 70px rgba(0,0,0,.32);
+          animation:newsDeletePop .24s ease;
+        }
+
+        .news-delete-warning-icon {
+          display:grid;
+          place-items:center;
+          width: seventy;
+          width:72px;
+          height:72px;
+          margin:0 auto 17px;
+          border:1px solid rgba(239,68,68,.2);
+          border-radius:50%;
+          background:rgba(239,68,68,.12);
+          font-size:35px;
+          animation:newsDeletePulse 1.8s ease-in-out infinite;
+        }
+
+        .news-delete-dialog h3 {
+          margin:0 0 10px;
+          color:var(--text-primary);
+          font:800 19px/1.35 var(--font-heading,Poppins,sans-serif);
+        }
+
+        .news-delete-description {
+          margin:0 auto 15px;
+          max-width:310px;
+          color:var(--text-secondary);
+          font-size:12px;
+          line-height:1.8;
+        }
+
+        .news-delete-identity {
+          margin:0 0 19px;
+          padding:12px 14px;
+          border:1px solid rgba(239,68,68,.2);
+          border-radius:12px;
+          background:rgba(239,68,68,.07);
+          color:var(--text-primary);
+          font-size:12px;
+          font-weight:700;
+          line-height:1.6;
+          overflow-wrap:anywhere;
+        }
+
+        .news-delete-warning-text {
+          margin:0 0 19px;
+          color:#ef7777;
+          font-size:11px;
+          line-height:1.7;
+        }
+
+        .news-delete-actions {
+          display:flex;
+          gap:10px;
+        }
+
+        .news-delete-actions button {
+          flex:1;
+          min-height:44px;
+          border:1px solid var(--border-color);
+          border-radius:11px;
+          font:700 12px inherit;
+          cursor:pointer;
+          transition:.2s ease;
+        }
+
+        .news-delete-cancel {
+          color:var(--text-primary);
+          background:var(--bg-tertiary);
+        }
+
+        .news-delete-confirm-button {
+          border-color:#dc2626 !important;
+          color:#fff;
+          background:#dc2626;
+        }
+
+        .news-delete-confirm-button:hover {
+          background:#b91c1c;
+          transform:translateY(-1px);
+        }
+
+        .news-delete-actions button:disabled {
+          opacity:.6;
+          cursor:not-allowed;
+          transform:none;
+        }
+
+        @keyframes newsDeleteFade {
+          from { opacity:0; }
+          to { opacity:1; }
+        }
+
+        @keyframes newsDeletePop {
+          from { opacity:0; transform:translateY(12px) scale(.97); }
+          to { opacity:1; transform:translateY(0) scale(1); }
+        }
+
+        @keyframes newsDeletePulse {
+          0%,100% { transform:scale(1); }
+          50% { transform:scale(1.06); }
+        }
+
+        @media(max-width:420px) {
+          .news-delete-dialog {
+            padding:24px 17px 18px;
+            border-radius:19px;
+          }
+        }
+
+        @media(prefers-reduced-motion:reduce) {
+          .news-delete-confirm,
+          .news-delete-dialog,
+          .news-delete-warning-icon {
+            animation:none !important;
+          }
+        }
+      `;
+
+      document.head.appendChild(style);
+    }
+
+    const modal = document.createElement("div");
+    modal.id = "newsDeleteConfirm";
+    modal.className = "news-delete-confirm";
+    modal.setAttribute("aria-hidden", "true");
+
+    modal.innerHTML = `
+      <div
+        class="news-delete-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="newsDeleteTitle"
+        aria-describedby="newsDeleteDescription"
+      >
+        <div class="news-delete-warning-icon" aria-hidden="true">⚠️</div>
+
+        <h3 id="newsDeleteTitle">Hapus Permanen?</h3>
+
+        <p
+          class="news-delete-description"
+          id="newsDeleteDescription"
+        >
+          Apakah Anda yakin ingin menghapus publikasi ini secara permanen?
+        </p>
+
+        <div class="news-delete-identity" id="newsDeleteIdentity">
+          Nama publikasi
+        </div>
+
+        <p class="news-delete-warning-text">
+          Perhatian! Data yang telah dihapus tidak dapat dipulihkan kembali.
+        </p>
+
+        <div class="news-delete-actions">
+          <button
+            type="button"
+            class="news-delete-cancel"
+            data-news-delete-action="cancel"
+          >Batal</button>
+
+          <button
+            type="button"
+            class="news-delete-confirm-button"
+            data-news-delete-action="confirm"
+          >Ya, Hapus Permanen</button>
+        </div>
+      </div>
+    `;
+
+    document.body.appendChild(modal);
+  }
+
+  let pendingDeleteArticleId = null;
+
+  function closeNewsDeleteModal() {
+    const modal = document.getElementById("newsDeleteConfirm");
+    if (!modal) return;
+
+    modal.classList.remove("open");
+    modal.setAttribute("aria-hidden", "true");
+    document.body.style.overflow = "";
+    pendingDeleteArticleId = null;
+  }
+
+  function openNewsDeleteModal(id) {
+    const article =
+      state.adminArticles.find(item => item.id === id) ||
+      state.articles.find(item => item.id === id);
+
+    if (!article) {
+      notify("Data publikasi tidak ditemukan.");
+      return;
+    }
+
+    ensureDeleteModal();
+
+    pendingDeleteArticleId = id;
+
+    const identity = document.getElementById("newsDeleteIdentity");
+    if (identity) identity.textContent = article.title || "(Tanpa judul)";
+
+    const modal = document.getElementById("newsDeleteConfirm");
+    modal.classList.add("open");
+    modal.setAttribute("aria-hidden", "false");
+    document.body.style.overflow = "hidden";
+
+    modal.querySelector('[data-news-delete-action="cancel"]')?.focus();
+  }
+
   /* =====================================================
      16. HAPUS PUBLIKASI — SUPER ADMIN SAJA
      ===================================================== */
-
-  async function deleteArticle(id) {
+   
+  function deleteArticle(id) {
     if (!state.isSuperAdmin || state.saving) {
       notify("Hanya Super Admin yang dapat menghapus publikasi.");
       return;
     }
 
-    const confirmed = window.confirm(
-      "Hapus publikasi ini secara permanen? Tindakan ini tidak dapat dibatalkan."
+    openNewsDeleteModal(id);
+  }
+
+  async function confirmDeleteArticle() {
+    const id = pendingDeleteArticleId;
+
+    if (!id) {
+      closeNewsDeleteModal();
+      return;
+    }
+
+    if (!state.isSuperAdmin || state.saving) {
+      closeNewsDeleteModal();
+      notify("Hanya Super Admin yang dapat menghapus publikasi.");
+      return;
+    }
+
+    const modal = document.getElementById("newsDeleteConfirm");
+    const confirmButton = modal?.querySelector(
+      '[data-news-delete-action="confirm"]'
     );
 
-    if (!confirmed) return;
-
     state.saving = true;
+
+    if (confirmButton) {
+      confirmButton.disabled = true;
+      confirmButton.textContent = "Menghapus...";
+    }
 
     try {
       const { error } = await state.supabase
@@ -2444,6 +2714,8 @@
         showDetailPlaceholder();
       }
 
+      closeNewsDeleteModal();
+
       notify("Publikasi berhasil dihapus.");
 
       $("[data-news-admin-form-host]")?.replaceChildren();
@@ -2456,6 +2728,8 @@
     } catch (error) {
       errorLog("Hapus publikasi:", error);
 
+      closeNewsDeleteModal();
+
       notify(
         error.message ||
         "Penghapusan gagal. Periksa hak akses Super Admin."
@@ -2463,8 +2737,14 @@
 
     } finally {
       state.saving = false;
+
+      if (confirmButton) {
+        confirmButton.disabled = false;
+        confirmButton.textContent = "Ya, Hapus Permanen";
+      }
     }
   }
+
 
   /* =====================================================
      17. EVENT LISTENERS
@@ -2473,6 +2753,48 @@
   function bindEvents() {
     if (state.initialized) return;
     state.initialized = true;
+
+ 
+    // -----------------------------------------------------
+    // MODAL KONFIRMASI HAPUS PERMANEN
+    // -----------------------------------------------------
+
+    ensureDeleteModal();
+
+    const deleteModal = document.getElementById("newsDeleteConfirm");
+
+    deleteModal?.addEventListener("click", event => {
+      if (event.target === deleteModal) {
+        closeNewsDeleteModal();
+        return;
+      }
+
+      const button = event.target.closest(
+        "[data-news-delete-action]"
+      );
+
+      if (!button || button.disabled) return;
+
+      const action = button.dataset.newsDeleteAction;
+
+      if (action === "cancel") {
+        closeNewsDeleteModal();
+        return;
+      }
+
+      if (action === "confirm") {
+        confirmDeleteArticle();
+      }
+    });
+
+    document.addEventListener("keydown", event => {
+      if (
+        event.key === "Escape" &&
+        deleteModal?.classList.contains("open")
+      ) {
+        closeNewsDeleteModal();
+      }
+    });
 
     elements.form?.addEventListener("submit", event => {
       event.preventDefault();
