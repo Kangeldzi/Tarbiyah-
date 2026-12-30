@@ -1,2664 +1,2068 @@
+/* =========================================================
+ * TARBIYAH — PRESENSI IMPORT / EXPORT
+ * Version : 3.0.0
+ * File    : js/presensi-import-export.js
+ *
+ * FITUR:
+ * 1. Export presensi aktif.
+ * 2. Export arsip presensi pertemuan.
+ * 3. Export arsip presensi topik.
+ * 4. Export inventaris pertemuan dan topik.
+ * 5. Export master anggota sesuai hak akses.
+ * 6. Template dan Import Excel presensi aktif.
+ *
+ * KEAMANAN:
+ * - Tidak menggunakan service_role.
+ * - Tetap tunduk pada Supabase RLS.
+ * - Import hanya Admin / Super Admin.
+ * - Import melalui Edge Function yang sudah tersedia.
+ * - Tidak mengubah atau menghapus data historis.
+ * ========================================================= */
 
-/* ============================================================
-   TARBIYAH — PUSAT IMPORT / EXPORT PRESENSI
-   File    : js/presensi-import-export.js
-   Version : 3.0.0
-
-   FITUR:
-   - Export presensi terbaru.
-   - Export arsip presensi pertemuan.
-   - Export arsip presensi topik.
-   - Export inventaris pertemuan dan topik.
-   - Export inventaris agenda terbaru.
-   - Master anggota sesuai kewenangan akun.
-   - Template Excel multi-sheet.
-   - Import multi-agenda melalui Edge Function.
-   - Validasi, pratinjau, dan pemrosesan bertahap.
-
-   KEAMANAN:
-   - Mengikuti Supabase RLS.
-   - Tidak menggunakan service_role di browser.
-   - Tidak mengubah atau menghapus data historis.
-   - Tidak mencampur arsip dengan presensi terbaru.
-   - Import hanya untuk Admin dan Super Admin.
-   - Import diproses server melalui Edge Function.
-   ============================================================ */
-
-(function (window, document) {
+(function () {
   "use strict";
 
-  if (window.TARBIYAH_PRESENSI_IMPORT_EXPORT) {
-    console.info("[TARBIYAH EXCEL] Modul sudah aktif.");
-    return;
-  }
+  if (window.TARBIYAH_PRESENSI_EXCEL) return;
 
-  /* ==========================================================
-     1. KONFIGURASI
-  ========================================================== */
-
-  const VERSION = "3.0.0";
-
-  const CONFIG = {
-    excelLibrary:
+  const CONFIG = Object.freeze({
+    version: "3.0.0",
+    excelJSUrl:
       "https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js",
 
     importFunction: "member-attendance-excel-import",
 
     pageSize: 500,
-    idChunkSize: 200,
+    memberChunkSize: 200,
     importBatchSize: 500,
 
     maxFileSize: 10 * 1024 * 1024,
     maxImportRows: 5000,
-    maxAgendaOptions: 500,
 
-    timezone: "Asia/Jakarta",
+    workbookName: "TARBIYAH_PRESENSI",
+    dateFormat: "dd mmmm yyyy hh:mm"
+  });
 
-    sheets: {
-      dashboard: "Dashboard",
-      members: "Master Anggota",
-      attendance: "Data Presensi",
-      meetingArchive: "Arsip Presensi Pertemuan",
-      topicArchive: "Arsip Presensi Topik",
-      meetings: "Inventaris Pertemuan",
-      topics: "Inventaris Topik",
-      agendas: "Inventaris Agenda",
-      guide: "Petunjuk"
-    }
-  };
+  const STATE = {
+    initialized: false,
+    busy: false,
+    excelReady: false,
 
-  const state = {
     user: null,
     roles: [],
-    busy: false,
-    excelPromise: null,
-    previewRows: [],
-    previewInvalid: [],
+    role: "anggota",
+    memberId: null,
+
+    members: [],
     agendas: [],
-    selectedAgenda: "",
-    initialized: false
+
+    workbookRows: [],
+    previewRows: [],
+    validationErrors: [],
+
+    selectedFile: null
   };
+
+  const DOM = {};
+
+  const TABLE = Object.freeze({
+    members: "members",
+    profiles: "profiles",
+    latestAttendance: "kajian_attendance",
+    meetingAttendance: "historical_meeting_attendance",
+    topicAttendance: "historical_topic_attendance",
+    meetings: "historical_meetings",
+    topics: "historical_topics",
+    agendas: "kajian_agenda",
+    mentorAssignments: "mentor_assignments"
+  });
 
   const $ = (selector, root = document) =>
     root.querySelector(selector);
 
   const $$ = (selector, root = document) =>
-    [...root.querySelectorAll(selector)];
+    Array.from(root.querySelectorAll(selector));
 
-  const log = (...args) =>
-    console.info("[TARBIYAH EXCEL]", ...args);
-
-  const warn = (...args) =>
-    console.warn("[TARBIYAH EXCEL]", ...args);
-
-  /* ==========================================================
-     2. SUPABASE DAN IDENTITAS
-  ========================================================== */
-
-  function getClient() {
-    if (
-      window.TARBIYAH_BACKEND_READY !== true ||
-      !window.tarbiyahSupabase
-    ) {
-      throw new Error(
-        "Koneksi Supabase TARBIYAH belum siap."
-      );
-    }
-
-    return window.tarbiyahSupabase;
+  function log(...args) {
+    console.info("[TARBIYAH PRESENSI EXCEL]", ...args);
   }
 
-  function normalizeRole(role) {
-    if (typeof role === "string") {
-      return role.trim().toLowerCase();
+  function warn(...args) {
+    console.warn("[TARBIYAH PRESENSI EXCEL]", ...args);
+  }
+
+  function getSupabase() {
+    return window.tarbiyahSupabase || null;
+  }
+
+  function escapeHTML(value) {
+    return String(value ?? "").replace(/[&<>"']/g, char => ({
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#039;"
+    })[char]);
+  }
+
+  function normalizeRole(value) {
+    if (typeof value === "string") {
+      return value.trim().toLowerCase().replace(/[\s-]+/g, "_");
     }
 
-    if (role && typeof role === "object") {
-      return String(
-        role.role_name ||
-        role.name ||
-        role.role ||
-        role.key ||
+    if (value && typeof value === "object") {
+      return normalizeRole(
+        value.role ||
+        value.role_name ||
+        value.name ||
+        value.slug ||
         ""
-      ).trim().toLowerCase();
+      );
     }
 
     return "";
   }
 
-  async function loadIdentity() {
-    const api = window.TARBIYAH_PRESENSI_API;
+  function getEffectiveRole(roles) {
+    const normalized = roles.map(normalizeRole);
 
     if (
-      !api ||
-      typeof api.getCurrentUser !== "function" ||
-      typeof api.getCurrentRoles !== "function"
-    ) {
-      throw new Error(
-        "Presensi API belum tersedia. Periksa urutan script."
-      );
-    }
+      normalized.includes("super_admin") ||
+      normalized.includes("superadmin")
+    ) return "super_admin";
 
-    state.user = await api.getCurrentUser();
-    state.roles = await api.getCurrentRoles();
+    if (normalized.includes("admin")) return "admin";
+    if (normalized.includes("mentor")) return "mentor";
 
-    if (!state.user?.id) {
-      throw new Error("Sesi pengguna tidak ditemukan.");
-    }
-
-    return state.user;
-  }
-
-  function hasRole(name) {
-    return state.roles.some(
-      role => normalizeRole(role) === name
-    );
+    return "anggota";
   }
 
   function isAdmin() {
-    return hasRole("admin") || hasRole("super_admin");
+    return ["admin", "super_admin"].includes(STATE.role);
   }
 
-  function isSuperAdmin() {
-    return hasRole("super_admin");
-  }
+  function showMessage(message, type = "info") {
+    const target = DOM.message || $("#px-message");
 
-  function isMentor() {
-    return hasRole("mentor");
-  }
-
-  function isMember() {
-    return hasRole("anggota");
-  }
-
-  function getScopeName() {
-    if (isSuperAdmin()) return "Super Admin";
-    if (isAdmin()) return "Admin";
-    if (isMentor()) return "Mentor";
-    return "Anggota";
-  }
-
-  /* ==========================================================
-     3. LIBRARY EXCELJS
-  ========================================================== */
-
-  function loadExcelLibrary() {
-    if (window.ExcelJS) {
-      return Promise.resolve(window.ExcelJS);
+    if (!target) {
+      if (type === "error") console.error(message);
+      else console.info(message);
+      return;
     }
 
-    if (state.excelPromise) {
-      return state.excelPromise;
-    }
+    target.textContent = message;
+    target.dataset.type = type;
+    target.className = `px-message px-message--${type}`;
+    target.hidden = false;
+  }
 
-    state.excelPromise = new Promise((resolve, reject) => {
-      const script = document.createElement("script");
+  function clearMessage() {
+    if (!DOM.message) return;
+    DOM.message.textContent = "";
+    DOM.message.hidden = true;
+  }
 
-      script.src = CONFIG.excelLibrary;
-      script.async = true;
+  function setBusy(value, message = "") {
+    STATE.busy = Boolean(value);
 
-      script.onload = () => {
-        if (window.ExcelJS) {
-          resolve(window.ExcelJS);
-        } else {
-          reject(
-            new Error("Library ExcelJS tidak tersedia.")
-          );
-        }
-      };
+    const root = DOM.root;
+    if (root) root.dataset.busy = String(STATE.busy);
 
-      script.onerror = () => {
-        reject(
-          new Error(
-            "Gagal memuat ExcelJS. Periksa koneksi internet."
-          )
-        );
-      };
-
-      document.head.appendChild(script);
-    }).catch(error => {
-      state.excelPromise = null;
-      throw error;
+    $$("button", root || document).forEach(button => {
+      if (button.dataset.pxAction) {
+        button.disabled = STATE.busy;
+      }
     });
 
-    return state.excelPromise;
+    if (message) showMessage(message, "info");
   }
 
-  /* ==========================================================
-     4. HELPER UMUM
-  ========================================================== */
+  function updateActionButtons() {
+    const hasRows = STATE.previewRows.length > 0;
+    const hasErrors = STATE.validationErrors.length > 0;
 
-  function chunks(array, size = CONFIG.idChunkSize) {
-    const result = [];
+    const importButton = $('[data-px-action="import"]');
 
-    for (let i = 0; i < array.length; i += size) {
-      result.push(array.slice(i, i + size));
+    if (importButton) {
+      importButton.disabled =
+        STATE.busy ||
+        !isAdmin() ||
+        !hasRows ||
+        hasErrors;
     }
 
-    return result;
+    const validateButton = $('[data-px-action="validate"]');
+    if (validateButton) {
+      validateButton.disabled =
+        STATE.busy ||
+        !STATE.selectedFile;
+    }
   }
 
-  function unique(values) {
-    return [
+  async function loadExcelJS() {
+    if (window.ExcelJS) {
+      STATE.excelReady = true;
+      return window.ExcelJS;
+    }
+
+    if (window.__TARBIYAH_EXCELJS_PROMISE) {
+      await window.__TARBIYAH_EXCELJS_PROMISE;
+      STATE.excelReady = Boolean(window.ExcelJS);
+      return window.ExcelJS;
+    }
+
+    window.__TARBIYAH_EXCELJS_PROMISE = new Promise(
+      (resolve, reject) => {
+        const script = document.createElement("script");
+
+        script.src = CONFIG.excelJSUrl;
+        script.async = true;
+
+        script.onload = () => {
+          if (window.ExcelJS) resolve(window.ExcelJS);
+          else reject(new Error("ExcelJS gagal dimuat."));
+        };
+
+        script.onerror = () =>
+          reject(new Error("Tidak dapat memuat pustaka ExcelJS."));
+
+        document.head.appendChild(script);
+      }
+    );
+
+    await window.__TARBIYAH_EXCELJS_PROMISE;
+
+    STATE.excelReady = Boolean(window.ExcelJS);
+    return window.ExcelJS;
+  }
+
+  async function getCurrentSession() {
+    const api = window.TARBIYAH_PRESENSI_API;
+
+    if (api && typeof api.getCurrentUser === "function") {
+      const user = await api.getCurrentUser();
+      if (user) return user;
+    }
+
+    const supabase = getSupabase();
+    if (!supabase) throw new Error("Supabase belum tersedia.");
+
+    const { data, error } = await supabase.auth.getUser();
+
+    if (error) throw error;
+    if (!data || !data.user) {
+      throw new Error("Sesi pengguna tidak ditemukan. Silakan login kembali.");
+    }
+
+    return data.user;
+  }
+
+  async function getCurrentRoles() {
+    const api = window.TARBIYAH_PRESENSI_API;
+
+    if (api && typeof api.getCurrentRoles === "function") {
+      const result = await api.getCurrentRoles();
+
+      if (Array.isArray(result)) return result;
+      if (result) return [result];
+    }
+
+    const user = STATE.user;
+    if (user && Array.isArray(user.roles)) return user.roles;
+
+    return [];
+  }
+
+  async function loadIdentity() {
+    STATE.user = await getCurrentSession();
+    STATE.roles = await getCurrentRoles();
+    STATE.role = getEffectiveRole(STATE.roles);
+
+    const supabase = getSupabase();
+
+    const { data, error } = await supabase
+      .from(TABLE.members)
+      .select("*")
+      .eq("user_id", STATE.user.id)
+      .limit(1);
+
+    if (error) throw error;
+
+    STATE.memberId = data?.[0]?.id || null;
+
+    if (STATE.role === "anggota" && !STATE.memberId) {
+      warn("Akun anggota belum terhubung dengan data members.");
+    }
+
+    log("Identitas siap:", STATE.role);
+  }
+
+  async function fetchAllRows(tableName, configureQuery) {
+    const supabase = getSupabase();
+    const output = [];
+
+    for (let offset = 0; ; offset += CONFIG.pageSize) {
+      let query = supabase
+        .from(tableName)
+        .select("*")
+        .range(offset, offset + CONFIG.pageSize - 1);
+
+      if (typeof configureQuery === "function") {
+        query = configureQuery(query);
+      }
+
+      const { data, error } = await query;
+
+      if (error) {
+        throw new Error(
+          `Gagal mengambil data ${tableName}: ${error.message}`
+        );
+      }
+
+      const rows = data || [];
+      output.push(...rows);
+
+      if (rows.length < CONFIG.pageSize) break;
+    }
+
+    return output;
+  }
+
+  async function fetchRowsByMemberIds(tableName, memberIds) {
+    const ids = [...new Set((memberIds || []).filter(Boolean))];
+    if (!ids.length) return [];
+
+    const output = [];
+
+    for (
+      let start = 0;
+      start < ids.length;
+      start += CONFIG.memberChunkSize
+    ) {
+      const chunk = ids.slice(
+        start,
+        start + CONFIG.memberChunkSize
+      );
+
+      const rows = await fetchAllRows(tableName, query =>
+        query.in("member_id", chunk)
+      );
+
+      output.push(...rows);
+    }
+
+    return output;
+  }
+
+  async function resolveAccessibleMembers() {
+    if (isAdmin()) {
+      return fetchAllRows(TABLE.members);
+    }
+
+    if (STATE.role === "mentor") {
+      const assignments = await fetchAllRows(
+        TABLE.mentorAssignments,
+        query => query
+          .eq("mentor_user_id", STATE.user.id)
+          .eq("is_active", true)
+      );
+
+      const memberIds = [
+        ...new Set(assignments.map(row => row.member_id).filter(Boolean))
+      ];
+
+      if (!memberIds.length) return [];
+
+      const members = [];
+
+      for (
+        let start = 0;
+        start < memberIds.length;
+        start += CONFIG.memberChunkSize
+      ) {
+        const chunk = memberIds.slice(
+          start,
+          start + CONFIG.memberChunkSize
+        );
+
+        const rows = await fetchAllRows(TABLE.members, query =>
+          query.in("id", chunk)
+        );
+
+        members.push(...rows);
+      }
+
+      return members;
+    }
+
+    if (!STATE.memberId) return [];
+
+    return fetchAllRows(TABLE.members, query =>
+      query.eq("id", STATE.memberId)
+    );
+  }
+
+  function getMemberIds() {
+    return STATE.members
+      .map(member => member.id)
+      .filter(Boolean);
+  }
+
+  async function fetchScopedAttendance(tableName) {
+    if (isAdmin()) {
+      return fetchAllRows(tableName);
+    }
+
+    return fetchRowsByMemberIds(tableName, getMemberIds());
+  }
+
+  async function fetchScopedLatestAttendance() {
+    return fetchScopedAttendance(TABLE.latestAttendance);
+  }
+
+  async function fetchHistoricalMeetingAttendance() {
+    return fetchScopedAttendance(TABLE.meetingAttendance);
+  }
+
+  async function fetchHistoricalTopicAttendance() {
+    return fetchScopedAttendance(TABLE.topicAttendance);
+  }
+
+  async function fetchInventory() {
+    const meetings = await fetchAllRows(TABLE.meetings);
+    const topics = await fetchAllRows(TABLE.topics);
+
+    let agendas = [];
+
+    try {
+      agendas = await fetchAllRows(TABLE.agendas, query =>
+        query.in("status", ["published", "completed"])
+      );
+    } catch (error) {
+      warn("Inventaris agenda terbaru tidak dapat dimuat:", error.message);
+    }
+
+    STATE.agendas = agendas;
+
+    return { meetings, topics, agendas };
+  }
+
+  async function fetchProfiles() {
+    const userIds = [
       ...new Set(
-        values.filter(
-          value =>
-            value !== null &&
-            value !== undefined &&
-            value !== ""
-        )
+        STATE.members.map(member => member.user_id).filter(Boolean)
       )
     ];
+
+    if (!userIds.length) return [];
+
+    const output = [];
+
+    for (
+      let start = 0;
+      start < userIds.length;
+      start += CONFIG.memberChunkSize
+    ) {
+      const chunk = userIds.slice(
+        start,
+        start + CONFIG.memberChunkSize
+      );
+
+      const rows = await fetchAllRows(TABLE.profiles, query =>
+        query.in("id", chunk)
+      );
+
+      output.push(...rows);
+    }
+
+    return output;
   }
 
-  function asText(value) {
-    if (value === null || value === undefined) return "";
-    return String(value);
+  function mapById(rows) {
+    return new Map(
+      (rows || [])
+        .filter(row => row && row.id)
+        .map(row => [row.id, row])
+    );
   }
 
-  function normalizeHeader(value) {
-    return asText(value)
-      .trim()
-      .toLowerCase()
-      .replace(/[\s\-\/]+/g, "_");
+  function firstValue(...values) {
+    for (const value of values) {
+      if (value !== undefined && value !== null && value !== "") {
+        return value;
+      }
+    }
+    return "";
   }
 
-  function isUUID(value) {
-    return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
-      .test(asText(value).trim());
+  function memberName(member, profile) {
+    return firstValue(
+      member?.full_name,
+      member?.name,
+      member?.nama,
+      profile?.full_name,
+      profile?.name,
+      profile?.display_name,
+      member?.username,
+      ""
+    );
   }
 
   function formatDate(value) {
     if (!value) return "";
 
     const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return value;
 
-    if (Number.isNaN(date.getTime())) {
-      return asText(value);
+    return date;
+  }
+
+  function addWorksheet(workbook, name, columns, rows) {
+    const sheet = workbook.addWorksheet(name);
+
+    sheet.columns = columns.map(column => ({
+      header: column.header,
+      key: column.key,
+      width: column.width || 20
+    }));
+
+    if (rows?.length) {
+      sheet.addRows(rows);
     }
 
-    return new Intl.DateTimeFormat("id-ID", {
-      dateStyle: "long",
-      timeZone: CONFIG.timezone
-    }).format(date);
-  }
+    sheet.views = [{ state: "frozen", ySplit: 1 }];
+    sheet.autoFilter = {
+      from: "A1",
+      to: {
+        row: 1,
+        column: Math.max(columns.length, 1)
+      }
+    };
 
-  function formatDateTime(value) {
-    if (!value) return "";
+    sheet.getRow(1).font = {
+      bold: true,
+      color: { argb: "FFFFFFFF" }
+    };
 
-    const date = new Date(value);
+    sheet.getRow(1).fill = {
+      type: "pattern",
+      pattern: "solid",
+      fgColor: { argb: "FF047857" }
+    };
 
-    if (Number.isNaN(date.getTime())) {
-      return asText(value);
-    }
+    sheet.getRow(1).alignment = {
+      vertical: "middle",
+      wrapText: true
+    };
 
-    return new Intl.DateTimeFormat("id-ID", {
-      dateStyle: "long",
-      timeStyle: "short",
-      timeZone: CONFIG.timezone
-    }).format(date);
-  }
-
-  function getErrorMessage(error) {
-    return (
-      error?.message ||
-      error?.details ||
-      error?.hint ||
-      "Terjadi kesalahan yang tidak diketahui."
-    );
-  }
-
-  function setMessage(message, type = "info") {
-    const element = $("#px-message");
-
-    if (!element) return;
-
-    element.hidden = false;
-    element.dataset.type = type;
-    element.textContent = message;
-  }
-
-  function setBusy(value) {
-    state.busy = Boolean(value);
-
-    $$("[data-px-action]").forEach(button => {
-      button.disabled = state.busy;
+    sheet.eachRow((row, rowNumber) => {
+      if (rowNumber > 1) {
+        row.alignment = {
+          vertical: "top",
+          wrapText: true
+        };
+      }
     });
 
-    const agenda = $("#px-agenda");
+    return sheet;
+  }
 
-    if (agenda) {
-      agenda.disabled = state.busy;
+  function createMemberRows(profiles) {
+    const profileMap = mapById(profiles);
+
+    return STATE.members.map(member => {
+      const profile = profileMap.get(member.user_id) || {};
+
+      return {
+        id: member.id || "",
+        user_id: member.user_id || "",
+        member_number: firstValue(
+          member.member_number,
+          member.member_no,
+          member.nomor_anggota
+        ),
+        name: memberName(member, profile),
+        email: firstValue(profile.email, member.email),
+        phone: firstValue(
+          member.phone,
+          member.phone_number,
+          member.no_hp
+        ),
+        status: firstValue(member.status, member.member_status),
+        created_at: formatDate(member.created_at)
+      };
+    });
+  }
+
+  function createAttendanceRows(rows, members, profiles) {
+    const memberMap = mapById(members);
+    const profileMap = mapById(profiles);
+
+    return rows.map(row => {
+      const member = memberMap.get(row.member_id) || {};
+      const profile = profileMap.get(member.user_id) || {};
+
+      return {
+        id: row.id || "",
+        member_id: row.member_id || "",
+        member_number: firstValue(
+          member.member_number,
+          member.member_no,
+          member.nomor_anggota
+        ),
+        member_name: memberName(member, profile),
+        agenda_id: row.agenda_id || "",
+        meeting_id: row.meeting_id || "",
+        topic_id: row.topic_id || "",
+        attendance_status: firstValue(
+          row.attendance_status,
+          row.status
+        ),
+        attendance_note: firstValue(
+          row.attendance_note,
+          row.note
+        ),
+        attendance_method: firstValue(
+          row.attendance_method,
+          row.method
+        ),
+        attended_at: formatDate(row.attended_at),
+        archive_state: row.archive_state || "",
+        archive_reason: row.archive_reason || "",
+        archive_changed_at: formatDate(row.archive_changed_at),
+        archive_changed_by: row.archive_changed_by || "",
+        recorded_by: firstValue(row.recorded_by, row.scanned_by),
+        created_at: formatDate(row.created_at),
+        updated_at: formatDate(row.updated_at)
+      };
+    });
+  }
+
+  function createMeetingInventoryRows(meetings, agendas) {
+    const historical = meetings.map(row => ({
+      source_type: "Arsip pertemuan historis",
+      id: row.id || "",
+      meeting_number: row.meeting_number ?? "",
+      meeting_date: row.meeting_date || "",
+      title: row.title || "",
+      location: row.location_name || "",
+      description: row.description || "",
+      status: row.archive_state || "",
+      archive_reason: row.archive_reason || "",
+      created_at: formatDate(row.created_at)
+    }));
+
+    const latest = agendas.map(row => ({
+      source_type: "Agenda kajian terbaru",
+      id: row.id || "",
+      meeting_number: row.meeting_number ?? "",
+      meeting_date: firstValue(row.meeting_date, row.agenda_date, row.date),
+      title: firstValue(row.title, row.agenda_title, row.name),
+      location: firstValue(row.location_name, row.location, row.place),
+      description: firstValue(row.description, row.notes),
+      status: row.status || "",
+      archive_reason: "",
+      created_at: formatDate(row.created_at)
+    }));
+
+    return [...historical, ...latest];
+  }
+
+  function createTopicInventoryRows(topics, meetings) {
+    const meetingMap = mapById(meetings);
+
+    return topics.map(topic => {
+      const meeting = meetingMap.get(topic.meeting_id) || {};
+
+      return {
+        id: topic.id || "",
+        meeting_id: topic.meeting_id || "",
+        meeting_title: meeting.title || "",
+        meeting_date: meeting.meeting_date || "",
+        topic_number: topic.topic_number ?? "",
+        title: topic.title || "",
+        description: topic.description || "",
+        sort_order: topic.sort_order ?? "",
+        archive_state: topic.archive_state || "",
+        archive_reason: topic.archive_reason || "",
+        created_at: formatDate(topic.created_at)
+      };
+    });
+  }
+
+  function createDashboardRows(data) {
+    return [
+      { item: "Versi modul", value: CONFIG.version },
+      { item: "Waktu ekspor", value: new Date() },
+      { item: "Peran pengguna", value: STATE.role },
+      { item: "Cakupan data", value: isAdmin()
+        ? "Seluruh data yang diizinkan RLS"
+        : STATE.role === "mentor"
+          ? "Anggota binaan aktif"
+          : "Data anggota sendiri"
+      },
+      { item: "Jumlah anggota", value: data.members.length },
+      { item: "Presensi aktif", value: data.latest.length },
+      { item: "Arsip presensi pertemuan", value: data.meetingAttendance.length },
+      { item: "Arsip presensi topik", value: data.topicAttendance.length },
+      { item: "Inventaris pertemuan historis", value: data.meetings.length },
+      { item: "Agenda kajian terbaru", value: data.agendas.length },
+      { item: "Inventaris topik", value: data.topics.length },
+      {
+        item: "Catatan",
+        value: "Inventaris bukan catatan presensi dan tidak dihitung sebagai kehadiran."
+      }
+    ];
+  }
+
+  async function exportWorkbook() {
+    if (STATE.busy) return;
+
+    setBusy(true, "Mengambil data presensi sesuai hak akses...");
+
+    try {
+      const ExcelJS = await loadExcelJS();
+
+      STATE.members = await resolveAccessibleMembers();
+
+      const [
+        latest,
+        meetingAttendance,
+        topicAttendance,
+        inventory,
+        profiles
+      ] = await Promise.all([
+        fetchScopedLatestAttendance(),
+        fetchHistoricalMeetingAttendance(),
+        fetchHistoricalTopicAttendance(),
+        fetchInventory(),
+        fetchProfiles()
+      ]);
+
+      const data = {
+        members: STATE.members,
+        latest,
+        meetingAttendance,
+        topicAttendance,
+        meetings: inventory.meetings,
+        topics: inventory.topics,
+        agendas: inventory.agendas
+      };
+
+      const workbook = new ExcelJS.Workbook();
+
+      workbook.creator = "TARBIYAH";
+      workbook.created = new Date();
+      workbook.modified = new Date();
+      workbook.subject = "Ekspor data presensi TARBIYAH";
+      workbook.title = "Laporan Presensi TARBIYAH";
+
+      addWorksheet(
+        workbook,
+        "Dashboard",
+        [
+          { header: "Informasi", key: "item", width: 38 },
+          { header: "Nilai", key: "value", width: 65 }
+        ],
+        createDashboardRows(data)
+      );
+
+      addWorksheet(
+        workbook,
+        "Master Anggota",
+        [
+          { header: "ID Anggota", key: "id", width: 38 },
+          { header: "User ID", key: "user_id", width: 38 },
+          { header: "Nomor Anggota", key: "member_number", width: 20 },
+          { header: "Nama Anggota", key: "name", width: 32 },
+          { header: "Email", key: "email", width: 32 },
+          { header: "Nomor Telepon", key: "phone", width: 20 },
+          { header: "Status", key: "status", width: 18 },
+          { header: "Dibuat", key: "created_at", width: 24 }
+        ],
+        createMemberRows(profiles)
+      );
+
+      const attendanceColumns = [
+        { header: "ID Presensi", key: "id", width: 38 },
+        { header: "ID Anggota", key: "member_id", width: 38 },
+        { header: "Nomor Anggota", key: "member_number", width: 20 },
+        { header: "Nama Anggota", key: "member_name", width: 30 },
+        { header: "Agenda ID", key: "agenda_id", width: 38 },
+        { header: "Meeting ID", key: "meeting_id", width: 38 },
+        { header: "Topic ID", key: "topic_id", width: 38 },
+        { header: "Status Kehadiran", key: "attendance_status", width: 22 },
+        { header: "Catatan", key: "attendance_note", width: 35 },
+        { header: "Metode", key: "attendance_method", width: 18 },
+        { header: "Waktu Kehadiran", key: "attended_at", width: 25 },
+        { header: "Status Arsip", key: "archive_state", width: 18 },
+        { header: "Alasan Arsip", key: "archive_reason", width: 32 },
+        { header: "Arsip Diubah Pada", key: "archive_changed_at", width: 25 },
+        { header: "Arsip Diubah Oleh", key: "archive_changed_by", width: 38 },
+        { header: "Dicatat Oleh", key: "recorded_by", width: 38 },
+        { header: "Dibuat Pada", key: "created_at", width: 25 },
+        { header: "Diperbarui Pada", key: "updated_at", width: 25 }
+      ];
+
+      addWorksheet(
+        workbook,
+        "Data Presensi",
+        attendanceColumns,
+        createAttendanceRows(latest, STATE.members, profiles)
+      );
+
+      addWorksheet(
+        workbook,
+        "Arsip Presensi Pertemuan",
+        attendanceColumns,
+        createAttendanceRows(
+          meetingAttendance,
+          STATE.members,
+          profiles
+        )
+      );
+
+      addWorksheet(
+        workbook,
+        "Arsip Presensi Topik",
+        attendanceColumns,
+        createAttendanceRows(
+          topicAttendance,
+          STATE.members,
+          profiles
+        )
+      );
+
+      addWorksheet(
+        workbook,
+        "Inventaris Pertemuan",
+        [
+          { header: "Jenis Sumber", key: "source_type", width: 30 },
+          { header: "ID", key: "id", width: 38 },
+          { header: "Nomor Pertemuan", key: "meeting_number", width: 20 },
+          { header: "Tanggal", key: "meeting_date", width: 20 },
+          { header: "Judul", key: "title", width: 35 },
+          { header: "Lokasi", key: "location", width: 30 },
+          { header: "Deskripsi", key: "description", width: 45 },
+          { header: "Status", key: "status", width: 18 },
+          { header: "Alasan Arsip", key: "archive_reason", width: 35 },
+          { header: "Dibuat Pada", key: "created_at", width: 25 }
+        ],
+        createMeetingInventoryRows(
+          inventory.meetings,
+          inventory.agendas
+        )
+      );
+
+      addWorksheet(
+        workbook,
+        "Inventaris Topik",
+        [
+          { header: "ID Topik", key: "id", width: 38 },
+          { header: "Meeting ID", key: "meeting_id", width: 38 },
+          { header: "Judul Pertemuan", key: "meeting_title", width: 35 },
+          { header: "Tanggal Pertemuan", key: "meeting_date", width: 20 },
+          { header: "Nomor Topik", key: "topic_number", width: 16 },
+          { header: "Judul Topik", key: "title", width: 35 },
+          { header: "Deskripsi", key: "description", width: 45 },
+          { header: "Urutan", key: "sort_order", width: 12 },
+          { header: "Status Arsip", key: "archive_state", width: 18 },
+          { header: "Alasan Arsip", key: "archive_reason", width: 35 },
+          { header: "Dibuat Pada", key: "created_at", width: 25 }
+        ],
+        createTopicInventoryRows(inventory.topics, inventory.meetings)
+      );
+
+      addWorksheet(
+        workbook,
+        "Petunjuk",
+        [
+          { header: "Bagian", key: "section", width: 30 },
+          { header: "Keterangan", key: "description", width: 100 }
+        ],
+        [
+          {
+            section: "Data Presensi",
+            description: "Data presensi aktif. Sheet ini menjadi sumber format untuk Import."
+          },
+          {
+            section: "Arsip Presensi Pertemuan",
+            description: "Riwayat presensi pertemuan dari tabel historical_meeting_attendance."
+          },
+          {
+            section: "Arsip Presensi Topik",
+            description: "Riwayat presensi topik dari tabel historical_topic_attendance."
+          },
+          {
+            section: "Inventaris Pertemuan",
+            description: "Daftar pertemuan historis dan agenda kajian terbaru. Baris inventaris bukan bukti kehadiran."
+          },
+          {
+            section: "Inventaris Topik",
+            description: "Daftar topik yang terhubung dengan pertemuan historis. Bukan catatan kehadiran."
+          },
+          {
+            section: "Import",
+            description: "Import hanya membaca sheet Data Presensi dan hanya untuk Admin/Super Admin."
+          },
+          {
+            section: "Keamanan",
+            description: "Ekspor mengikuti data yang dapat dibaca oleh akun melalui Supabase RLS."
+          },
+          {
+            section: "Waktu Kehadiran",
+            description: "Kolom attended_at dipertahankan dari sumber. Tidak diganti dengan created_at."
+          }
+        ]
+      );
+
+      const buffer = await workbook.xlsx.writeBuffer();
+      const blob = new Blob(
+        [buffer],
+        {
+          type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        }
+      );
+
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+
+      const date = new Date().toISOString().slice(0, 10);
+
+      link.href = url;
+      link.download = `${CONFIG.workbookName}_${date}.xlsx`;
+
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+
+      URL.revokeObjectURL(url);
+
+      showMessage(
+        "Ekspor berhasil. Data aktif, arsip historis, dan inventaris telah dipisahkan.",
+        "success"
+      );
+
+      log("Ekspor selesai.", {
+        members: data.members.length,
+        latest: data.latest.length,
+        meetingArchive: data.meetingAttendance.length,
+        topicArchive: data.topicAttendance.length,
+        meetings: data.meetings.length,
+        topics: data.topics.length,
+        agendas: data.agendas.length
+      });
+
+    } catch (error) {
+      console.error(error);
+      showMessage(
+        error.message || "Ekspor gagal. Periksa koneksi dan hak akses.",
+        "error"
+      );
+    } finally {
+      setBusy(false);
+      updateActionButtons();
     }
   }
 
-  function downloadBuffer(buffer, filename) {
-    const blob = new Blob(
-      [buffer],
+  function addImportTemplateSheet(workbook) {
+    const sheet = workbook.addWorksheet("Data Presensi");
+
+    sheet.columns = [
+      { header: "agenda_id", key: "agenda_id", width: 38 },
+      { header: "member_id", key: "member_id", width: 38 },
+      { header: "attendance_status", key: "attendance_status", width: 22 },
+      { header: "attendance_note", key: "attendance_note", width: 35 },
+      { header: "attended_at", key: "attended_at", width: 28 }
+    ];
+
+    sheet.addRow({
+      agenda_id: "",
+      member_id: "",
+      attendance_status: "hadir",
+      attendance_note: "",
+      attended_at: ""
+    });
+
+    sheet.views = [{ state: "frozen", ySplit: 1 }];
+    sheet.getRow(1).font = { bold: true };
+
+    return sheet;
+  }
+
+  async function downloadTemplate() {
+    if (STATE.busy) return;
+
+    setBusy(true, "Menyiapkan template Excel...");
+
+    try {
+      const ExcelJS = await loadExcelJS();
+      const workbook = new ExcelJS.Workbook();
+
+      workbook.creator = "TARBIYAH";
+      workbook.created = new Date();
+      workbook.title = "Template Import Presensi TARBIYAH";
+
+      addImportTemplateSheet(workbook);
+
+      const guide = workbook.addWorksheet("Petunjuk");
+      guide.addRows([
+        ["PETUNJUK IMPORT PRESENSI TARBIYAH"],
+        ["Gunakan sheet Data Presensi untuk mengisi data."],
+        ["agenda_id wajib diisi dengan ID agenda yang valid."],
+        ["member_id wajib diisi dengan ID anggota yang valid."],
+        ["attendance_status wajib diisi sesuai status yang diterima sistem."],
+        ["attendance_note boleh dikosongkan."],
+        ["attended_at boleh dikosongkan jika tidak tersedia."],
+        ["Jangan mengubah nama kolom."],
+        ["Import hanya untuk Admin dan Super Admin."],
+        ["Data historis tidak boleh dimasukkan melalui fitur ini."]
+      ]);
+
+      const buffer = await workbook.xlsx.writeBuffer();
+      const blob = new Blob([buffer], {
+        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+      });
+
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+
+      link.href = url;
+      link.download = "TEMPLATE_IMPORT_PRESENSI_TARBIYAH.xlsx";
+
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+
+      URL.revokeObjectURL(url);
+
+      showMessage("Template berhasil dibuat.", "success");
+
+    } catch (error) {
+      console.error(error);
+      showMessage(error.message || "Gagal membuat template.", "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function loadAgendaOptions() {
+    const select = DOM.agenda || $("#px-agenda");
+    if (!select) return;
+
+    try {
+      const agendas = await fetchAllRows(TABLE.agendas, query =>
+        query.in("status", ["published", "completed"])
+      );
+
+      STATE.agendas = agendas;
+
+      const currentValue = select.value;
+
+      select.innerHTML =
+        '<option value="">Pilih agenda kajian</option>';
+
+      agendas.forEach(agenda => {
+        const option = document.createElement("option");
+
+        option.value = agenda.id;
+
+        const title = firstValue(
+          agenda.title,
+          agenda.agenda_title,
+          agenda.name,
+          "Agenda tanpa judul"
+        );
+
+        const date = firstValue(
+          agenda.meeting_date,
+          agenda.agenda_date,
+          agenda.date
+        );
+
+        option.textContent = date
+          ? `${title} — ${date}`
+          : title;
+
+        select.appendChild(option);
+      });
+
+      if (
+        currentValue &&
+        agendas.some(item => item.id === currentValue)
+      ) {
+        select.value = currentValue;
+      }
+
+    } catch (error) {
+      warn("Gagal memuat daftar agenda:", error);
+      showMessage(
+        "Daftar agenda tidak dapat dimuat. Periksa hak akses dan koneksi.",
+        "error"
+      );
+    }
+  }
+
+  function normalizeImportRow(row, index) {
+    const get = key => row[key] ?? row[key.toUpperCase()] ?? "";
+
+    return {
+      rowNumber: index + 2,
+      agenda_id: String(get("agenda_id")).trim(),
+      member_id: String(get("member_id")).trim(),
+      attendance_status: String(
+        get("attendance_status")
+      ).trim().toLowerCase(),
+      attendance_note: String(get("attendance_note") || "").trim(),
+      attended_at: get("attended_at") || null
+    };
+  }
+
+  function validateImportRows(rows) {
+    const errors = [];
+    const valid = [];
+
+    if (!Array.isArray(rows) || !rows.length) {
+      errors.push("Tidak ditemukan baris data pada sheet Data Presensi.");
+      return { valid, errors };
+    }
+
+    if (rows.length > CONFIG.maxImportRows) {
+      errors.push(
+        `Jumlah baris melebihi batas ${CONFIG.maxImportRows}.`
+      );
+      return { valid, errors };
+    }
+
+    const seen = new Set();
+
+    rows.forEach((row, index) => {
+      const item = normalizeImportRow(row, index);
+      const rowErrors = [];
+
+      if (!item.agenda_id) {
+        rowErrors.push("agenda_id kosong");
+      }
+
+      if (!item.member_id) {
+        rowErrors.push("member_id kosong");
+      }
+
+      if (!item.attendance_status) {
+        rowErrors.push("attendance_status kosong");
+      }
+
+      const duplicateKey =
+        `${item.agenda_id}:${item.member_id}`;
+
+      if (seen.has(duplicateKey)) {
+        rowErrors.push("kombinasi agenda dan anggota duplikat");
+      }
+
+      seen.add(duplicateKey);
+
+      if (item.agenda_id && item.member_id && item.attendance_status) {
+        if (!rowErrors.length) valid.push(item);
+      }
+
+      if (rowErrors.length) {
+        errors.push(
+          `Baris ${item.rowNumber}: ${rowErrors.join(", ")}.`
+        );
+      }
+    });
+
+    return { valid, errors };
+  }
+
+  async function readImportFile(file) {
+    if (!file) throw new Error("Pilih file Excel terlebih dahulu.");
+
+    if (!/\.(xlsx)$/i.test(file.name)) {
+      throw new Error("Format file harus .xlsx.");
+    }
+
+    if (file.size > CONFIG.maxFileSize) {
+      throw new Error("Ukuran file melebihi batas 10 MB.");
+    }
+
+    const ExcelJS = await loadExcelJS();
+    const workbook = new ExcelJS.Workbook();
+
+    await workbook.xlsx.load(await file.arrayBuffer());
+
+    const sheet = workbook.getWorksheet("Data Presensi");
+
+    if (!sheet) {
+      throw new Error('Sheet "Data Presensi" tidak ditemukan.');
+    }
+
+    const headers = [];
+
+    sheet.getRow(1).eachCell((cell, columnNumber) => {
+      headers[columnNumber] = String(
+        cell.value ?? ""
+      ).trim().toLowerCase();
+    });
+
+    const required = [
+      "agenda_id",
+      "member_id",
+      "attendance_status"
+    ];
+
+    const missing = required.filter(
+      name => !headers.includes(name)
+    );
+
+    if (missing.length) {
+      throw new Error(
+        `Kolom wajib tidak ditemukan: ${missing.join(", ")}`
+      );
+    }
+
+    const rows = [];
+
+    for (let rowNumber = 2; rowNumber <= sheet.rowCount; rowNumber++) {
+      const row = sheet.getRow(rowNumber);
+      const item = {};
+
+      headers.forEach((header, columnNumber) => {
+        if (!header) return;
+
+        const cell = row.getCell(columnNumber);
+        let value = cell.value;
+
+        if (value && typeof value === "object" && value.text) {
+          value = value.text;
+        }
+
+        item[header] = value ?? "";
+      });
+
+      if (
+        Object.values(item).some(value =>
+          String(value ?? "").trim() !== ""
+        )
+      ) {
+        rows.push(item);
+      }
+    }
+
+    return rows;
+  }
+
+  function renderPreview() {
+    const target = DOM.preview || $("#px-preview-area");
+    if (!target) return;
+
+    const rows = STATE.previewRows;
+    const errors = STATE.validationErrors;
+
+    let html = `
+      <div class="px-preview-summary">
+        <strong>${rows.length}</strong> baris valid
+        <span>•</span>
+        <strong>${errors.length}</strong> kesalahan
+      </div>
+    `;
+
+    if (errors.length) {
+      html += `
+        <div class="px-preview-errors">
+          <strong>Perlu diperbaiki:</strong>
+          <ul>
+            ${errors.map(error =>
+              `<li>${escapeHTML(error)}</li>`
+            ).join("")}
+          </ul>
+        </div>
+      `;
+    }
+
+    if (rows.length) {
+      html += `
+        <div class="px-preview-table-wrap">
+          <table class="px-preview-table">
+            <thead>
+              <tr>
+                <th>Baris</th>
+                <th>Agenda ID</th>
+                <th>Member ID</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${rows.slice(0, 100).map(row => `
+                <tr>
+                  <td>${row.rowNumber}</td>
+                  <td>${escapeHTML(row.agenda_id)}</td>
+                  <td>${escapeHTML(row.member_id)}</td>
+                  <td>${escapeHTML(row.attendance_status)}</td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+          ${rows.length > 100
+            ? `<p>Pratinjau menampilkan 100 dari ${rows.length} baris.</p>`
+            : ""}
+        </div>
+      `;
+    }
+
+    target.innerHTML = html;
+    target.hidden = false;
+
+    updateActionButtons();
+  }
+
+  async function validateSelectedFile() {
+    if (STATE.busy) return;
+
+    const fileInput = DOM.file || $("#px-file");
+    const file = fileInput?.files?.[0];
+
+    if (!file) {
+      showMessage("Silakan pilih file Excel terlebih dahulu.", "warning");
+      return;
+    }
+
+    setBusy(true, "Membaca dan memvalidasi file...");
+
+    STATE.selectedFile = file;
+    STATE.previewRows = [];
+    STATE.validationErrors = [];
+
+    try {
+      const rawRows = await readImportFile(file);
+      const result = validateImportRows(rawRows);
+
+      STATE.previewRows = result.valid;
+      STATE.validationErrors = result.errors;
+
+      renderPreview();
+
+      if (result.errors.length) {
+        showMessage(
+          `Validasi selesai dengan ${result.errors.length} kesalahan. Perbaiki file sebelum Import.`,
+          "warning"
+        );
+      } else {
+        showMessage(
+          `${result.valid.length} baris lolos validasi awal.`,
+          "success"
+        );
+      }
+
+    } catch (error) {
+      console.error(error);
+      STATE.previewRows = [];
+      STATE.validationErrors = [error.message];
+
+      renderPreview();
+      showMessage(error.message, "error");
+
+    } finally {
+      setBusy(false);
+      updateActionButtons();
+    }
+  }
+
+  async function verifyImportRowsAgainstDatabase(rows) {
+    const supabase = getSupabase();
+
+    const agendaIds = [
+      ...new Set(rows.map(row => row.agenda_id))
+    ];
+
+    const memberIds = [
+      ...new Set(rows.map(row => row.member_id))
+    ];
+
+    const agendas = [];
+
+    for (
+      let start = 0;
+      start < agendaIds.length;
+      start += CONFIG.memberChunkSize
+    ) {
+      const chunk = agendaIds.slice(
+        start,
+        start + CONFIG.memberChunkSize
+      );
+
+      const { data, error } = await supabase
+        .from(TABLE.agendas)
+        .select("id,status")
+        .in("id", chunk);
+
+      if (error) throw error;
+      agendas.push(...(data || []));
+    }
+
+    const agendaMap = mapById(agendas);
+    const allowedAgendaStatuses = ["published", "completed"];
+
+    const missingAgendas = agendaIds.filter(id => {
+      const agenda = agendaMap.get(id);
+      return !agenda ||
+        !allowedAgendaStatuses.includes(
+          String(agenda.status || "").toLowerCase()
+        );
+    });
+
+    if (missingAgendas.length) {
+      throw new Error(
+        "Terdapat Agenda ID yang tidak ditemukan atau statusnya bukan published/completed."
+      );
+    }
+
+    const accessibleMembers = await resolveAccessibleMembers();
+    const accessibleIds = new Set(
+      accessibleMembers.map(member => member.id)
+    );
+
+    const missingMembers = memberIds.filter(
+      id => !accessibleIds.has(id)
+    );
+
+    if (missingMembers.length) {
+      throw new Error(
+        "Terdapat Member ID yang tidak termasuk dalam cakupan akses akun ini."
+      );
+    }
+
+    return true;
+  }
+
+  async function invokeImportFunction(agendaId, rows) {
+    const supabase = getSupabase();
+
+    /*
+     * Kontrak pemanggilan dipertahankan:
+     * satu agenda per permintaan, dengan payload { agenda_id, rows }.
+     * Otorisasi dan validasi akhir tetap dilakukan Edge Function.
+     */
+    const { data, error } = await supabase.functions.invoke(
+      CONFIG.importFunction,
       {
-        type:
-          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        body: {
+          agenda_id: agendaId,
+          rows
+        }
       }
     );
 
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
+    if (error) {
+      throw new Error(
+        error.message || "Edge Function Import gagal dijalankan."
+      );
+    }
 
-    link.href = url;
-    link.download = filename;
+    if (data?.error) {
+      throw new Error(data.error);
+    }
 
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
+    return data || {};
+  }
 
-    window.setTimeout(
-      () => URL.revokeObjectURL(url),
-      1500
+  async function importValidatedRows() {
+    if (STATE.busy) return;
+
+    if (!isAdmin()) {
+      showMessage(
+        "Import hanya dapat dilakukan oleh Admin dan Super Admin.",
+        "error"
+      );
+      return;
+    }
+
+    if (!STATE.previewRows.length || STATE.validationErrors.length) {
+      showMessage(
+        "Data belum valid. Silakan lakukan validasi terlebih dahulu.",
+        "warning"
+      );
+      return;
+    }
+
+    const confirmed = window.confirm(
+      `Anda akan mengimpor ${STATE.previewRows.length} baris presensi aktif.\n\n` +
+      "Data arsip historis tidak akan diubah.\n\n" +
+      "Lanjutkan Import?"
     );
+
+    if (!confirmed) return;
+
+    setBusy(true, "Memeriksa agenda dan anggota...");
+
+    try {
+      await verifyImportRowsAgainstDatabase(STATE.previewRows);
+
+      const grouped = new Map();
+
+      STATE.previewRows.forEach(item => {
+        if (!grouped.has(item.agenda_id)) {
+          grouped.set(item.agenda_id, []);
+        }
+
+        grouped.get(item.agenda_id).push({
+          member_id: item.member_id,
+          attendance_status: item.attendance_status,
+          attendance_note: item.attendance_note,
+          attended_at: item.attended_at
+        });
+      });
+
+      let successRows = 0;
+      const reports = [];
+
+      for (const [agendaId, rows] of grouped.entries()) {
+        for (
+          let start = 0;
+          start < rows.length;
+          start += CONFIG.importBatchSize
+        ) {
+          const batch = rows.slice(
+            start,
+            start + CONFIG.importBatchSize
+          );
+
+          const result = await invokeImportFunction(
+            agendaId,
+            batch
+          );
+
+          successRows += batch.length;
+
+          reports.push({
+            agenda_id: agendaId,
+            sent: batch.length,
+            response: result
+          });
+        }
+      }
+
+      STATE.previewRows = [];
+      STATE.validationErrors = [];
+      STATE.selectedFile = null;
+
+      if (DOM.file) DOM.file.value = "";
+
+      if (DOM.preview) {
+        DOM.preview.innerHTML = "";
+        DOM.preview.hidden = true;
+      }
+
+      showMessage(
+        `Permintaan Import berhasil dikirim. Total baris diproses: ${successRows}. Periksa ringkasan respons server.`,
+        "success"
+      );
+
+      log("Import selesai:", reports);
+
+    } catch (error) {
+      console.error(error);
+
+      showMessage(
+        error.message || "Import gagal. Tidak ada konfirmasi keberhasilan.",
+        "error"
+      );
+
+    } finally {
+      setBusy(false);
+      updateActionButtons();
+    }
   }
 
-  function safeTableName(name) {
-    return name.replace(/[^A-Za-z0-9_]/g, "");
-  }
-
-  /* ==========================================================
-     5. STYLE PANEL
-  ========================================================== */
+   /* =========================================================
+   * 10. UI / PANEL
+   * ========================================================= */
 
   function injectStyles() {
-    if ($("#tarbiyah-excel-style")) return;
+    if ($("#tarbiyah-presensi-excel-style")) return;
 
     const style = document.createElement("style");
-
-    style.id = "tarbiyah-excel-style";
+    style.id = "tarbiyah-presensi-excel-style";
 
     style.textContent = `
-      .px-panel {
-        margin-top: 20px;
-        padding: 20px;
-        border: 1px solid var(--border-color);
-        border-radius: 18px;
-        background: var(--bg-secondary);
-        color: var(--text-primary);
+      #tarbiyah-presensi-excel {
+        margin: 18px 0;
+        padding: 18px;
+        border: 1px solid var(--border-color, rgba(148,163,184,.25));
+        border-radius: 16px;
+        background: var(--card-bg, rgba(15,23,42,.45));
+        color: var(--text-color, inherit);
       }
 
-      .px-header {
-        display: flex;
-        align-items: flex-start;
-        justify-content: space-between;
-        gap: 14px;
-        flex-wrap: wrap;
-        margin-bottom: 18px;
+      #tarbiyah-presensi-excel .px-heading {
+        display:flex;
+        flex-wrap:wrap;
+        align-items:center;
+        justify-content:space-between;
+        gap:10px;
+        margin-bottom:14px;
       }
 
-      .px-eyebrow {
-        color: #34d399;
-        font-size: 10px;
-        font-weight: 800;
-        letter-spacing: .14em;
+      #tarbiyah-presensi-excel .px-heading h3 {
+        margin:0;
+        font-size:1.05rem;
       }
 
-      .px-heading {
-        margin: 6px 0;
-        font-family: var(--font-heading);
-        font-size: 20px;
-        font-weight: 800;
+      #tarbiyah-presensi-excel .px-version {
+        font-size:.75rem;
+        opacity:.7;
       }
 
-      .px-description {
-        max-width: 700px;
-        margin: 0;
-        color: var(--text-secondary);
-        font-size: 12px;
-        line-height: 1.7;
+      #tarbiyah-presensi-excel .px-description {
+        font-size:.88rem;
+        line-height:1.6;
+        opacity:.85;
+        margin:0 0 14px;
       }
 
-      .px-live {
-        padding: 8px 12px;
-        border: 1px solid rgba(16,185,129,.3);
-        border-radius: 30px;
-        background: rgba(16,185,129,.09);
-        color: #34d399;
-        font-size: 10px;
-        font-weight: 800;
-        white-space: nowrap;
+      #tarbiyah-presensi-excel .px-actions {
+        display:flex;
+        flex-wrap:wrap;
+        gap:9px;
       }
 
-      .px-grid {
-        display: grid;
-        grid-template-columns: repeat(2,minmax(0,1fr));
-        gap: 13px;
+      #tarbiyah-presensi-excel .px-btn {
+        display:inline-flex;
+        align-items:center;
+        justify-content:center;
+        gap:7px;
+        min-height:40px;
+        padding:9px 14px;
+        border:1px solid var(--border-color, rgba(148,163,184,.3));
+        border-radius:10px;
+        background:var(--input-bg, rgba(148,163,184,.1));
+        color:var(--text-color, inherit);
+        font:inherit;
+        font-size:.86rem;
+        font-weight:600;
+        cursor:pointer;
       }
 
-      .px-card {
-        padding: 16px;
-        border: 1px solid var(--border-color);
-        border-radius: 14px;
-        background: var(--bg-primary);
+      #tarbiyah-presensi-excel .px-btn-primary {
+        background:#047857;
+        border-color:#047857;
+        color:#fff;
       }
 
-      .px-card h4 {
-        margin: 0 0 8px;
-        font-family: var(--font-heading);
-        font-size: 14px;
+      #tarbiyah-presensi-excel .px-btn:disabled {
+        opacity:.45;
+        cursor:not-allowed;
       }
 
-      .px-card p {
-        min-height: 58px;
-        margin: 0 0 14px;
-        color: var(--text-secondary);
-        font-size: 11px;
-        line-height: 1.7;
+      #tarbiyah-presensi-excel .px-import-card {
+        margin-top:16px;
+        padding:14px;
+        border:1px solid var(--border-color, rgba(148,163,184,.25));
+        border-radius:12px;
       }
 
-      .px-actions {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 8px;
+      #tarbiyah-presensi-excel .px-import-card h4 {
+        margin:0 0 10px;
+        font-size:.95rem;
       }
 
-      .px-button {
-        min-height: 42px;
-        padding: 10px 14px;
-        border: 1px solid rgba(16,185,129,.3);
-        border-radius: 10px;
-        background: rgba(16,185,129,.09);
-        color: var(--text-primary);
-        font-family: inherit;
-        font-size: 11px;
-        font-weight: 800;
-        cursor: pointer;
+      #tarbiyah-presensi-excel .px-field {
+        display:grid;
+        gap:6px;
+        margin:10px 0;
       }
 
-      .px-button.primary {
-        border-color: #047857;
-        background: #047857;
-        color: white;
+      #tarbiyah-presensi-excel .px-field label {
+        font-size:.82rem;
+        font-weight:600;
       }
 
-      .px-button:disabled {
-        opacity: .45;
-        cursor: not-allowed;
+      #tarbiyah-presensi-excel input,
+      #tarbiyah-presensi-excel select {
+        width:100%;
+        min-height:40px;
+        padding:8px 10px;
+        border:1px solid var(--border-color, #64748b);
+        border-radius:9px;
+        background:var(--input-bg, transparent);
+        color:var(--text-color, inherit);
+        font:inherit;
       }
 
-      .px-select {
-        width: 100%;
-        min-height: 42px;
-        margin: 8px 0 12px;
-        padding: 9px 12px;
-        border: 1px solid var(--border-color);
-        border-radius: 10px;
-        background: var(--bg-secondary);
-        color: var(--text-primary);
-        font: inherit;
-        font-size: 12px;
+      #tarbiyah-presensi-excel .px-message {
+        margin-top:12px;
+        padding:10px 12px;
+        border-radius:9px;
+        font-size:.84rem;
+        line-height:1.5;
       }
 
-      .px-note {
-        margin-top: 14px;
-        padding: 13px;
-        border: 1px solid var(--border-color);
-        border-radius: 12px;
-        background: var(--bg-primary);
-        color: var(--text-secondary);
-        font-size: 11px;
-        line-height: 1.8;
+      #tarbiyah-presensi-excel .px-message[hidden] {
+        display:none;
       }
 
-      .px-message {
-        margin-top: 13px;
-        padding: 12px;
-        border: 1px solid var(--border-color);
-        border-radius: 10px;
-        background: var(--bg-primary);
-        color: var(--text-secondary);
-        font-size: 11px;
-        line-height: 1.7;
+      #tarbiyah-presensi-excel .px-message--success {
+        background:rgba(16,185,129,.12);
+        border:1px solid rgba(16,185,129,.35);
       }
 
-      .px-message[data-type="success"] {
-        color: #34d399;
-        border-color: rgba(16,185,129,.35);
+      #tarbiyah-presensi-excel .px-message--error {
+        background:rgba(239,68,68,.12);
+        border:1px solid rgba(239,68,68,.35);
       }
 
-      .px-message[data-type="error"] {
-        color: #f87171;
-        border-color: rgba(248,113,113,.35);
+      #tarbiyah-presensi-excel .px-message--warning {
+        background:rgba(245,158,11,.12);
+        border:1px solid rgba(245,158,11,.35);
       }
 
-      .px-hidden {
-        display: none !important;
+      #tarbiyah-presensi-excel .px-message--info {
+        background:rgba(59,130,246,.1);
+        border:1px solid rgba(59,130,246,.25);
       }
 
-      .px-preview-wrap {
-        max-height: 360px;
-        margin-top: 14px;
-        overflow: auto;
-        border: 1px solid var(--border-color);
-        border-radius: 12px;
+      #tarbiyah-presensi-excel .px-preview-summary {
+        margin:12px 0;
+        font-size:.86rem;
       }
 
-      .px-preview {
-        width: 100%;
-        min-width: 850px;
-        border-collapse: collapse;
-        font-size: 10px;
+      #tarbiyah-presensi-excel .px-preview-errors {
+        padding:10px;
+        border:1px solid rgba(239,68,68,.35);
+        border-radius:9px;
+        background:rgba(239,68,68,.08);
+        font-size:.82rem;
       }
 
-      .px-preview th,
-      .px-preview td {
-        padding: 10px;
-        border-bottom: 1px solid var(--border-color);
-        text-align: left;
-        white-space: nowrap;
+      #tarbiyah-presensi-excel .px-preview-errors ul {
+        margin:8px 0 0;
+        padding-left:20px;
       }
 
-      .px-preview th {
-        position: sticky;
-        top: 0;
-        background: #124c3a;
-        color: white;
+      #tarbiyah-presensi-excel .px-preview-table-wrap {
+        max-width:100%;
+        overflow:auto;
+        margin-top:12px;
       }
 
-      .px-counts {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 8px;
-        margin-top: 12px;
+      #tarbiyah-presensi-excel .px-preview-table {
+        width:100%;
+        border-collapse:collapse;
+        font-size:.78rem;
       }
 
-      .px-count {
-        padding: 7px 10px;
-        border: 1px solid var(--border-color);
-        border-radius: 30px;
-        color: var(--text-secondary);
-        font-size: 10px;
+      #tarbiyah-presensi-excel .px-preview-table th,
+      #tarbiyah-presensi-excel .px-preview-table td {
+        padding:8px;
+        border:1px solid var(--border-color, rgba(148,163,184,.25));
+        text-align:left;
+        white-space:nowrap;
       }
 
-      @media(max-width:650px) {
-        .px-panel { padding: 14px; }
-        .px-grid { grid-template-columns: 1fr; }
-        .px-heading { font-size: 17px; }
-        .px-card p { min-height: auto; }
+      #tarbiyah-presensi-excel .px-preview-table th {
+        background:rgba(4,120,87,.12);
+      }
+
+      #tarbiyah-presensi-excel [data-px-import-card][hidden] {
+        display:none;
+      }
+
+      @media(max-width:600px) {
+        #tarbiyah-presensi-excel {
+          padding:13px;
+        }
+
+        #tarbiyah-presensi-excel .px-actions {
+          display:grid;
+          grid-template-columns:1fr 1fr;
+        }
+
+        #tarbiyah-presensi-excel .px-btn {
+          width:100%;
+          font-size:.8rem;
+          padding:9px 7px;
+        }
       }
     `;
 
     document.head.appendChild(style);
   }
 
-  /* ==========================================================
-     6. PANEL HTML
-  ========================================================== */
+  function createPanelMarkup() {
+    return `
+      <section id="tarbiyah-presensi-excel"
+               aria-label="Import dan Export Presensi">
 
-  function buildPanel() {
-    if ($("#tarbiyah-presensi-excel")) return;
-
-    const historyElement = $(
-      "[data-attendance-history]"
-    );
-
-    const historySection =
-      historyElement?.closest(".attendance-panel");
-
-    if (!historySection) {
-      warn(
-        "Bagian riwayat presensi tidak ditemukan. Panel tidak dibuat."
-      );
-      return;
-    }
-
-    const panel = document.createElement("section");
-
-    panel.id = "tarbiyah-presensi-excel";
-    panel.className = "px-panel";
-
-    panel.innerHTML = `
-      <div class="px-header">
-        <div>
-          <div class="px-eyebrow">
-            TARBIYAH • MANAGEMENT SYSTEM
-          </div>
-
-          <h3 class="px-heading">
-            Pusat Import & Export Presensi
-          </h3>
-
-          <p class="px-description">
-            Export laporan presensi, master anggota,
-            arsip historis, dan inventaris kajian.
-            Data diambil dari Supabase sesuai kewenangan
-            akun dan kebijakan RLS.
-          </p>
+        <div class="px-heading">
+          <h3>📊 Import & Export Presensi</h3>
+          <span class="px-version">TARBIYAH v${CONFIG.version}</span>
         </div>
 
-        <span class="px-live">LIVE SUPABASE</span>
-      </div>
+        <p class="px-description">
+          Unduh laporan presensi aktif, arsip historis, dan inventaris
+          pertemuan. Import hanya digunakan untuk data presensi aktif.
+        </p>
 
-      <div class="px-grid">
+        <div class="px-actions">
+          <button type="button"
+                  class="px-btn px-btn-primary"
+                  data-px-action="export">
+            📥 Export Data
+          </button>
 
-        <article class="px-card">
-          <h4>📊 Export & Laporan Lengkap</h4>
+          <button type="button"
+                  class="px-btn"
+                  data-px-action="template">
+            📄 Template Excel
+          </button>
+        </div>
 
-          <p>
-            Mengunduh data terbaru, arsip pertemuan,
-            arsip topik, inventaris kajian, dan master anggota.
+        <div class="px-import-card" data-px-import-card>
+          <h4>📤 Import Presensi Aktif</h4>
+
+          <p class="px-description">
+            Pilih file Excel dengan sheet bernama
+            <strong>Data Presensi</strong>, kemudian lakukan validasi
+            sebelum mengirim data.
           </p>
 
-          <div class="px-actions">
-            <button
-              type="button"
-              class="px-button primary"
-              data-px-action="export"
-            >
-              Export Data Lengkap
-            </button>
-
-            <button
-              type="button"
-              class="px-button"
-              data-px-action="template"
-            >
-              Unduh Template
-            </button>
-          </div>
-        </article>
-
-        <article class="px-card" data-px-import-card>
-          <h4>📥 Import Presensi Excel</h4>
-
-          <p>
-            Import presensi terbaru melalui validasi,
-            pratinjau, dan Edge Function.
-            Hanya Admin dan Super Admin.
-          </p>
-
-          <label for="px-agenda">
-            Agenda tujuan Import
-          </label>
-
-          <select id="px-agenda" class="px-select">
-            <option value="">Memuat daftar agenda...</option>
-          </select>
-
-          <div id="px-agenda-info" class="px-note">
-            Pilih agenda yang akan digunakan untuk Import.
+          <div class="px-field">
+            <label for="px-file">File Excel (.xlsx)</label>
+            <input type="file"
+                   id="px-file"
+                   accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
           </div>
 
           <div class="px-actions">
-            <button
-              type="button"
-              class="px-button"
-              data-px-action="choose"
-            >
-              Pilih File Excel
+            <button type="button"
+                    class="px-btn"
+                    data-px-action="choose">
+              📁 Pilih File
             </button>
 
-            <button
-              type="button"
-              class="px-button"
-              data-px-action="validate"
-            >
-              Validasi File
+            <button type="button"
+                    class="px-btn"
+                    data-px-action="validate">
+              🔍 Validasi
             </button>
 
-            <button
-              type="button"
-              class="px-button primary"
-              data-px-action="import"
-              disabled
-            >
-              Import Data
+            <button type="button"
+                    class="px-btn px-btn-primary"
+                    data-px-action="import"
+                    disabled>
+              ⬆️ Import
             </button>
-
-            <input
-              id="px-file"
-              class="px-hidden"
-              type="file"
-              accept=".xlsx"
-            >
           </div>
-        </article>
 
-      </div>
+          <div id="px-preview-area" hidden></div>
+        </div>
 
-      <div class="px-note">
-        <strong>Ketentuan keamanan dan data:</strong><br>
-        • Data historis hanya dibaca dan diekspor, tidak diubah.<br>
-        • Arsip pertemuan dan arsip topik dipisahkan.<br>
-        • Inventaris tidak dianggap sebagai catatan kehadiran.<br>
-        • Tanggal yang kosong tidak dibuat otomatis.<br>
-        • Import hanya menuju presensi aktif melalui Edge Function.<br>
-        • Data lama tidak ditimpa oleh proses Import.<br>
-        • Hasil akhir tetap mengikuti validasi backend dan RLS.
-      </div>
-
-      <div
-        id="px-message"
-        class="px-message"
-        role="status"
-        aria-live="polite"
-        hidden
-      ></div>
-
-      <div id="px-preview-area" class="px-hidden"></div>
+        <div id="px-message"
+             class="px-message"
+             role="status"
+             aria-live="polite"
+             hidden></div>
+      </section>
     `;
-
-    historySection.parentNode.insertBefore(
-      panel,
-      historySection
-    );
   }
 
-  /* ==========================================================
-     7. QUERY PAGINATION
-  ========================================================== */
+  function mountPanel() {
+    let root = $("#tarbiyah-presensi-excel");
 
-  async function fetchAll(
-    client,
-    table,
-    columns,
-    configure = null
-  ) {
-    const result = [];
-    let offset = 0;
+    if (!root) {
+      const wrapper = document.createElement("div");
+      wrapper.innerHTML = createPanelMarkup().trim();
+      root = wrapper.firstElementChild;
 
-    while (true) {
-      let query = client
-        .from(table)
-        .select(columns)
-        .range(
-          offset,
-          offset + CONFIG.pageSize - 1
-        );
+      const anchor = $(".attendance-panel");
 
-      if (typeof configure === "function") {
-        query = configure(query);
-      }
-
-      const { data, error } = await query;
-
-      if (error) {
-        throw new Error(
-          `Gagal membaca ${table}: ${getErrorMessage(error)}`
-        );
-      }
-
-      const rows = data || [];
-
-      result.push(...rows);
-
-      if (rows.length < CONFIG.pageSize) {
-        break;
-      }
-
-      offset += CONFIG.pageSize;
-    }
-
-    return result;
-  }
-
-  async function fetchByIds(
-    client,
-    table,
-    columns,
-    idColumn,
-    ids
-  ) {
-    if (!ids.length) return [];
-
-    const result = [];
-
-    for (const group of chunks(ids)) {
-      const { data, error } = await client
-        .from(table)
-        .select(columns)
-        .in(idColumn, group);
-
-      if (error) {
-        throw new Error(
-          `Gagal membaca ${table}: ${getErrorMessage(error)}`
-        );
-      }
-
-      result.push(...(data || []));
-    }
-
-    return result;
-  }
-
-  /* ==========================================================
-     8. RUANG LINGKUP ANGGOTA
-  ========================================================== */
-
-  async function fetchScope(client) {
-    if (isAdmin()) {
-      return {
-        type: "all",
-        memberIds: null,
-        members: await fetchAll(
-          client,
-          "members",
-          "id,user_id,member_number,membership_status"
-        )
-      };
-    }
-
-    if (isMentor()) {
-      const assignments = await fetchAll(
-        client,
-        "mentor_assignments",
-        "id,mentor_user_id,member_id,is_active,assigned_at,updated_at,notes",
-        query => query
-          .eq("mentor_user_id", state.user.id)
-          .eq("is_active", true)
-      );
-
-      const memberIds = unique(
-        assignments.map(item => item.member_id)
-      );
-
-      const members = await fetchByIds(
-        client,
-        "members",
-        "id,user_id,member_number,membership_status",
-        "id",
-        memberIds
-      );
-
-      return {
-        type: "mentor",
-        memberIds,
-        assignments,
-        members
-      };
-    }
-
-    const members = await fetchAll(
-      client,
-      "members",
-      "id,user_id,member_number,membership_status",
-      query => query.eq("user_id", state.user.id)
-    );
-
-    const memberIds = unique(
-      members.map(item => item.id)
-    );
-
-    return {
-      type: "member",
-      memberIds,
-      members
-    };
-  }
-
-  function applyMemberScope(query, scope, column = "member_id") {
-    if (scope.type === "all") return query;
-
-    if (!scope.memberIds?.length) {
-      return null;
-    }
-
-    return query.in(column, scope.memberIds);
-  }
-
-  async function fetchScopedRows(
-    client,
-    table,
-    columns,
-    scope,
-    orderColumn = "created_at"
-  ) {
-    if (
-      scope.type !== "all" &&
-      !scope.memberIds?.length
-    ) {
-      return [];
-    }
-
-    const result = [];
-    let offset = 0;
-
-    while (true) {
-      let query = client
-        .from(table)
-        .select(columns)
-        .order(orderColumn, { ascending: true })
-        .range(
-          offset,
-          offset + CONFIG.pageSize - 1
-        );
-
-      query = applyMemberScope(query, scope);
-
-      if (!query) return [];
-
-      const { data, error } = await query;
-
-      if (error) {
-        throw new Error(
-          `Gagal membaca ${table}: ${getErrorMessage(error)}`
-        );
-      }
-
-      const rows = data || [];
-
-      result.push(...rows);
-
-      if (rows.length < CONFIG.pageSize) break;
-
-      offset += CONFIG.pageSize;
-    }
-
-    return result;
-  }
-
-  /* ==========================================================
-     9. AMBIL SELURUH SUMBER DATA EXPORT
-  ========================================================== */
-
-  async function fetchExportData() {
-    const client = getClient();
-
-    await loadIdentity();
-
-    const scope = await fetchScope(client);
-
-    const memberIds = unique(
-      scope.members.map(item => item.id)
-    );
-
-    const userIds = unique(
-      scope.members.map(item => item.user_id)
-    );
-
-    const profiles = await fetchByIds(
-      client,
-      "profiles",
-      "id,full_name",
-      "id",
-      userIds
-    );
-
-    const [
-      latestAttendance,
-      meetingAttendance,
-      topicAttendance,
-      historicalMeetings,
-      historicalTopics,
-      publishedAgendas
-    ] = await Promise.all([
-      fetchScopedRows(
-        client,
-        "kajian_attendance",
-        "id,agenda_id,member_id,scanned_by,attended_at,created_at,attendance_method,manual_reason",
-        scope,
-        "created_at"
-      ),
-
-      fetchScopedRows(
-        client,
-        "historical_meeting_attendance",
-        "id,meeting_id,member_id,attendance_status,attendance_note,recorded_by,created_at,updated_at,archive_state,archive_reason,archive_changed_at,archive_changed_by,attended_at",
-        scope,
-        "created_at"
-      ),
-
-      fetchScopedRows(
-        client,
-        "historical_topic_attendance",
-        "id,topic_id,member_id,attendance_status,attendance_note,recorded_by,created_at,updated_at,archive_state,archive_reason,archive_changed_at,archive_changed_by,attended_at",
-        scope,
-        "created_at"
-      ),
-
-      fetchAll(
-        client,
-        "historical_meetings",
-        "id,meeting_number,meeting_date,title,location_name,description,source_note,created_by,created_at,updated_at,archive_state,archive_reason,archive_changed_at,archive_changed_by"
-      ),
-
-      fetchAll(
-        client,
-        "historical_topics",
-        "id,meeting_id,topic_number,title,description,sort_order,created_at,archive_state,archive_reason,archive_changed_at,archive_changed_by"
-      ),
-
-      fetchAll(
-        client,
-        "kajian_agenda",
-        "id,title,starts_at,ends_at,location_name,status",
-        query => query.eq("status", "published")
-      )
-    ]);
-
-    /*
-      RLS tetap berlaku pada semua query.
-      Inventaris historis tidak difilter berdasarkan tanggal,
-      jumlah presensi, atau status arsip.
-    */
-
-    const latestAgendaIds = unique(
-      latestAttendance.map(item => item.agenda_id)
-    );
-
-    const referencedLatestAgendas = await fetchByIds(
-      client,
-      "kajian_agenda",
-      "id,title,starts_at,ends_at,location_name,status",
-      "id",
-      latestAgendaIds
-    );
-
-    const agendaMap = new Map();
-
-    [
-      ...publishedAgendas,
-      ...referencedLatestAgendas
-    ].forEach(item => {
-      agendaMap.set(item.id, item);
-    });
-
-    const agendas = [...agendaMap.values()];
-
-    /*
-      Master anggota berasal dari seluruh anggota dalam scope,
-      bukan hanya anggota yang sudah mempunyai presensi.
-    */
-
-    return {
-      scope,
-      members: scope.members,
-      profiles,
-      latestAttendance,
-      meetingAttendance,
-      topicAttendance,
-      historicalMeetings,
-      historicalTopics,
-      agendas
-    };
-  }
-
-  /* ==========================================================
-     10. SUSUN BARIS WORKBOOK
-  ========================================================== */
-
-  function prepareWorkbookRows(data) {
-    const memberMap = new Map(
-      data.members.map(item => [item.id, item])
-    );
-
-    const profileMap = new Map(
-      data.profiles.map(item => [item.id, item])
-    );
-
-    const agendaMap = new Map(
-      data.agendas.map(item => [item.id, item])
-    );
-
-    const meetingMap = new Map(
-      data.historicalMeetings.map(item => [item.id, item])
-    );
-
-    const topicMap = new Map(
-      data.historicalTopics.map(item => [item.id, item])
-    );
-
-    const memberName = memberId => {
-      const member = memberMap.get(memberId) || {};
-      const profile = profileMap.get(member.user_id) || {};
-
-      return {
-        member_number: member.member_number || "",
-        nama_anggota: profile.full_name || "",
-        membership_status: member.membership_status || "",
-        user_id: member.user_id || ""
-      };
-    };
-
-    const memberRows = data.members.map(member => {
-      const profile =
-        profileMap.get(member.user_id) || {};
-
-      return {
-        member_id: member.id || "",
-        member_number: member.member_number || "",
-        nama_anggota: profile.full_name || "",
-        user_id: member.user_id || "",
-        membership_status: member.membership_status || ""
-      };
-    });
-
-    const attendanceRows = data.latestAttendance.map(record => {
-      const agenda = agendaMap.get(record.agenda_id) || {};
-      const member = memberName(record.member_id);
-
-      return {
-        record_id: record.id || "",
-        agenda_id: record.agenda_id || "",
-        member_id: record.member_id || "",
-        member_number: member.member_number,
-        nama_anggota: member.nama_anggota,
-        tanggal_agenda: agenda.starts_at || "",
-        nama_agenda: agenda.title || "",
-        status_presensi: "Hadir",
-        attended_at: record.attended_at || "",
-        metode_presensi: record.attendance_method || "",
-        scanned_by: record.scanned_by || "",
-        catatan_alasan: record.manual_reason || "",
-        created_at: record.created_at || ""
-      };
-    });
-
-    const meetingArchiveRows =
-      data.meetingAttendance.map(record => {
-        const meeting =
-          meetingMap.get(record.meeting_id) || {};
-
-        const member = memberName(record.member_id);
-
-        return {
-          record_id: record.id || "",
-          meeting_id: record.meeting_id || "",
-          nomor_pertemuan: meeting.meeting_number ?? "",
-          judul_pertemuan: meeting.title || "",
-          tanggal_pertemuan: meeting.meeting_date || "",
-          lokasi: meeting.location_name || "",
-          member_id: record.member_id || "",
-          nomor_anggota: member.member_number,
-          nama_anggota: member.nama_anggota,
-          status_presensi: record.attendance_status || "",
-          catatan: record.attendance_note || "",
-          attended_at: record.attended_at || "",
-          recorded_by: record.recorded_by || "",
-          archive_state: record.archive_state || "",
-          archive_reason: record.archive_reason || "",
-          archive_changed_at: record.archive_changed_at || "",
-          archive_changed_by: record.archive_changed_by || "",
-          created_at: record.created_at || "",
-          updated_at: record.updated_at || ""
-        };
-      });
-
-    const topicArchiveRows =
-      data.topicAttendance.map(record => {
-        const topic =
-          topicMap.get(record.topic_id) || {};
-
-        const meeting =
-          meetingMap.get(topic.meeting_id) || {};
-
-        const member = memberName(record.member_id);
-
-        return {
-          record_id: record.id || "",
-          topic_id: record.topic_id || "",
-          meeting_id: topic.meeting_id || "",
-          nomor_pertemuan: meeting.meeting_number ?? "",
-          judul_pertemuan: meeting.title || "",
-          nomor_topik: topic.topic_number ?? "",
-          judul_topik: topic.title || "",
-          member_id: record.member_id || "",
-          nomor_anggota: member.member_number,
-          nama_anggota: member.nama_anggota,
-          status_presensi: record.attendance_status || "",
-          catatan: record.attendance_note || "",
-          attended_at: record.attended_at || "",
-          recorded_by: record.recorded_by || "",
-          archive_state: record.archive_state || "",
-          archive_reason: record.archive_reason || "",
-          archive_changed_at: record.archive_changed_at || "",
-          archive_changed_by: record.archive_changed_by || "",
-          created_at: record.created_at || "",
-          updated_at: record.updated_at || ""
-        };
-      });
-
-    const meetingRows =
-      data.historicalMeetings.map(meeting => ({
-        meeting_id: meeting.id || "",
-        nomor_pertemuan: meeting.meeting_number ?? "",
-        tanggal_pertemuan: meeting.meeting_date || "",
-        judul_pertemuan: meeting.title || "",
-        lokasi: meeting.location_name || "",
-        deskripsi: meeting.description || "",
-        sumber_catatan: meeting.source_note || "",
-        created_by: meeting.created_by || "",
-        created_at: meeting.created_at || "",
-        updated_at: meeting.updated_at || "",
-        archive_state: meeting.archive_state || "",
-        archive_reason: meeting.archive_reason || "",
-        archive_changed_at: meeting.archive_changed_at || "",
-        archive_changed_by: meeting.archive_changed_by || ""
-      }));
-
-    const topicRows =
-      data.historicalTopics.map(topic => {
-        const meeting =
-          meetingMap.get(topic.meeting_id) || {};
-
-        return {
-          topic_id: topic.id || "",
-          meeting_id: topic.meeting_id || "",
-          judul_pertemuan: meeting.title || "",
-          nomor_pertemuan: meeting.meeting_number ?? "",
-          nomor_topik: topic.topic_number ?? "",
-          judul_topik: topic.title || "",
-          deskripsi: topic.description || "",
-          urutan: topic.sort_order ?? "",
-          created_at: topic.created_at || "",
-          archive_state: topic.archive_state || "",
-          archive_reason: topic.archive_reason || "",
-          archive_changed_at: topic.archive_changed_at || "",
-          archive_changed_by: topic.archive_changed_by || ""
-        };
-      });
-
-    const agendaRows =
-      data.agendas.map(agenda => ({
-        agenda_id: agenda.id || "",
-        judul_agenda: agenda.title || "",
-        mulai: agenda.starts_at || "",
-        selesai: agenda.ends_at || "",
-        lokasi: agenda.location_name || "",
-        status: agenda.status || ""
-      }));
-
-    return {
-      memberRows,
-      attendanceRows,
-      meetingArchiveRows,
-      topicArchiveRows,
-      meetingRows,
-      topicRows,
-      agendaRows
-    };
-  }
-
-  /* ==========================================================
-     11. PEMBUATAN SHEET EXCEL
-  ========================================================== */
-
-  function addTable(
-    workbook,
-    sheetName,
-    columns,
-    rows,
-    tableName
-  ) {
-    const worksheet = workbook.addWorksheet(sheetName, {
-      views: [{
-        state: "frozen",
-        ySplit: 1,
-        showGridLines: false
-      }]
-    });
-
-    worksheet.columns = columns.map(column => ({
-      header: column.header,
-      key: column.key,
-      width: column.width || 20
-    }));
-
-    /*
-      ExcelJS addTable memerlukan nama tabel unik.
-      Sheet kosong tetap memiliki header agar template
-      dan struktur workbook konsisten.
-    */
-
-    const safeName = safeTableName(tableName);
-
-    worksheet.addTable({
-      name: safeName,
-      ref: "A1",
-      headerRow: true,
-      totalsRow: false,
-      style: {
-        theme: "TableStyleMedium4",
-        showRowStripes: true,
-        showColumnStripes: false
-      },
-      columns: columns.map(column => ({
-        name: column.header,
-        filterButton: true
-      })),
-      rows: rows.map(row =>
-        columns.map(column => row[column.key] ?? "")
-      )
-    });
-
-    const header = worksheet.getRow(1);
-    header.height = 32;
-
-    header.eachCell(cell => {
-      cell.font = {
-        name: "Aptos",
-        size: 10,
-        bold: true,
-        color: { argb: "FFFFFFFF" }
-      };
-
-      cell.fill = {
-        type: "pattern",
-        pattern: "solid",
-        fgColor: { argb: "FF075B43" }
-      };
-
-      cell.alignment = {
-        vertical: "middle",
-        horizontal: "center",
-        wrapText: true
-      };
-    });
-
-    worksheet.eachRow((row, rowNumber) => {
-      if (rowNumber === 1) return;
-
-      row.height = 23;
-
-      row.eachCell(cell => {
-        cell.font = {
-          name: "Aptos",
-          size: 10,
-          color: { argb: "FF26352E" }
-        };
-
-        cell.alignment = {
-          vertical: "middle",
-          wrapText: true
-        };
-      });
-    });
-
-    return worksheet;
-  }
-
-  function makeWorkbook(data = null, templateOnly = false) {
-    const workbook = new window.ExcelJS.Workbook();
-
-    workbook.creator = "TARBIYAH";
-    workbook.lastModifiedBy = "TARBIYAH";
-    workbook.subject = "Laporan Manajemen Presensi";
-    workbook.title = "Manajemen Presensi TARBIYAH";
-    workbook.company = "TARBIYAH";
-    workbook.created = new Date();
-    workbook.modified = new Date();
-
-    const rows = data
-      ? prepareWorkbookRows(data)
-      : {
-          memberRows: [],
-          attendanceRows: [],
-          meetingArchiveRows: [],
-          topicArchiveRows: [],
-          meetingRows: [],
-          topicRows: [],
-          agendaRows: []
-        };
-
-    const columns = {
-      members: [
-        { header: "Member ID", key: "member_id", width: 38 },
-        { header: "Nomor Anggota", key: "member_number", width: 22 },
-        { header: "Nama Anggota", key: "nama_anggota", width: 32 },
-        { header: "User ID", key: "user_id", width: 38 },
-        { header: "Status Keanggotaan", key: "membership_status", width: 22 }
-      ],
-
-      attendance: [
-        { header: "Record ID", key: "record_id", width: 38 },
-        { header: "Agenda ID", key: "agenda_id", width: 38 },
-        { header: "Member ID", key: "member_id", width: 38 },
-        { header: "Nomor Anggota", key: "member_number", width: 22 },
-        { header: "Nama Anggota", key: "nama_anggota", width: 30 },
-        { header: "Tanggal Agenda", key: "tanggal_agenda", width: 25 },
-        { header: "Judul Kajian", key: "nama_agenda", width: 40 },
-        { header: "Status Presensi", key: "status_presensi", width: 18 },
-        { header: "Waktu Kehadiran", key: "attended_at", width: 26 },
-        { header: "Metode Presensi", key: "metode_presensi", width: 20 },
-        { header: "Scanned By", key: "scanned_by", width: 38 },
-        { header: "Catatan / Alasan", key: "catatan_alasan", width: 40 },
-        { header: "Dibuat Pada", key: "created_at", width: 26 }
-      ],
-
-      meetingArchive: [
-        { header: "Record ID", key: "record_id", width: 38 },
-        { header: "Meeting ID", key: "meeting_id", width: 38 },
-        { header: "Nomor Pertemuan", key: "nomor_pertemuan", width: 18 },
-        { header: "Judul Pertemuan", key: "judul_pertemuan", width: 40 },
-        { header: "Tanggal Pertemuan", key: "tanggal_pertemuan", width: 20 },
-        { header: "Lokasi", key: "lokasi", width: 28 },
-        { header: "Member ID", key: "member_id", width: 38 },
-        { header: "Nomor Anggota", key: "nomor_anggota", width: 22 },
-        { header: "Nama Anggota", key: "nama_anggota", width: 30 },
-        { header: "Status Presensi", key: "status_presensi", width: 18 },
-        { header: "Catatan", key: "catatan", width: 35 },
-        { header: "Attended At", key: "attended_at", width: 26 },
-        { header: "Recorded By", key: "recorded_by", width: 38 },
-        { header: "Archive State", key: "archive_state", width: 18 },
-        { header: "Archive Reason", key: "archive_reason", width: 35 },
-        { header: "Archive Changed At", key: "archive_changed_at", width: 26 },
-        { header: "Archive Changed By", key: "archive_changed_by", width: 38 },
-        { header: "Created At", key: "created_at", width: 26 },
-        { header: "Updated At", key: "updated_at", width: 26 }
-      ],
-
-      topicArchive: [
-        { header: "Record ID", key: "record_id", width: 38 },
-        { header: "Topic ID", key: "topic_id", width: 38 },
-        { header: "Meeting ID", key: "meeting_id", width: 38 },
-        { header: "Judul Pertemuan", key: "judul_pertemuan", width: 40 },
-        { header: "Nomor Pertemuan", key: "nomor_pertemuan", width: 18 },
-        { header: "Nomor Topik", key: "nomor_topik", width: 16 },
-        { header: "Judul Topik", key: "judul_topik", width: 40 },
-        { header: "Member ID", key: "member_id", width: 38 },
-        { header: "Nomor Anggota", key: "nomor_anggota", width: 22 },
-        { header: "Nama Anggota", key: "nama_anggota", width: 30 },
-        { header: "Status Presensi", key: "status_presensi", width: 18 },
-        { header: "Catatan", key: "catatan", width: 35 },
-        { header: "Attended At", key: "attended_at", width: 26 },
-        { header: "Recorded By", key: "recorded_by", width: 38 },
-        { header: "Archive State", key: "archive_state", width: 18 },
-        { header: "Archive Reason", key: "archive_reason", width: 35 },
-        { header: "Archive Changed At", key: "archive_changed_at", width: 26 },
-        { header: "Archive Changed By", key: "archive_changed_by", width: 38 },
-        { header: "Created At", key: "created_at", width: 26 },
-        { header: "Updated At", key: "updated_at", width: 26 }
-      ],
-
-      meetings: [
-        { header: "Meeting ID", key: "meeting_id", width: 38 },
-        { header: "Nomor Pertemuan", key: "nomor_pertemuan", width: 18 },
-        { header: "Tanggal Pertemuan", key: "tanggal_pertemuan", width: 20 },
-        { header: "Judul Pertemuan", key: "judul_pertemuan", width: 45 },
-        { header: "Lokasi", key: "lokasi", width: 28 },
-        { header: "Deskripsi", key: "deskripsi", width: 45 },
-        { header: "Sumber Catatan", key: "sumber_catatan", width: 40 },
-        { header: "Created By", key: "created_by", width: 38 },
-        { header: "Created At", key: "created_at", width: 26 },
-        { header: "Updated At", key: "updated_at", width: 26 },
-        { header: "Archive State", key: "archive_state", width: 18 },
-        { header: "Archive Reason", key: "archive_reason", width: 35 },
-        { header: "Archive Changed At", key: "archive_changed_at", width: 26 },
-        { header: "Archive Changed By", key: "archive_changed_by", width: 38 }
-      ],
-
-      topics: [
-        { header: "Topic ID", key: "topic_id", width: 38 },
-        { header: "Meeting ID", key: "meeting_id", width: 38 },
-        { header: "Judul Pertemuan", key: "judul_pertemuan", width: 40 },
-        { header: "Nomor Pertemuan", key: "nomor_pertemuan", width: 18 },
-        { header: "Nomor Topik", key: "nomor_topik", width: 16 },
-        { header: "Judul Topik", key: "judul_topik", width: 42 },
-        { header: "Deskripsi", key: "deskripsi", width: 45 },
-        { header: "Urutan", key: "urutan", width: 12 },
-        { header: "Created At", key: "created_at", width: 26 },
-        { header: "Archive State", key: "archive_state", width: 18 },
-        { header: "Archive Reason", key: "archive_reason", width: 35 },
-        { header: "Archive Changed At", key: "archive_changed_at", width: 26 },
-        { header: "Archive Changed By", key: "archive_changed_by", width: 38 }
-      ],
-
-      agendas: [
-        { header: "Agenda ID", key: "agenda_id", width: 38 },
-        { header: "Judul Agenda", key: "judul_agenda", width: 42 },
-        { header: "Mulai", key: "mulai", width: 28 },
-        { header: "Selesai", key: "selesai", width: 28 },
-        { header: "Lokasi", key: "lokasi", width: 30 },
-        { header: "Status", key: "status", width: 18 }
-      ]
-    };
-
-    const dashboard = workbook.addWorksheet(
-      CONFIG.sheets.dashboard,
-      { views: [{ showGridLines: false }] }
-    );
-
-    dashboard.columns = [
-      { width: 34 },
-      { width: 72 }
-    ];
-
-    dashboard.mergeCells("A1:B1");
-
-    dashboard.getCell("A1").value =
-      "TARBIYAH — LAPORAN MANAJEMEN PRESENSI";
-
-    dashboard.getCell("A1").font = {
-      name: "Aptos Display",
-      size: 18,
-      bold: true,
-      color: { argb: "FFFFFFFF" }
-    };
-
-    dashboard.getCell("A1").fill = {
-      type: "pattern",
-      pattern: "solid",
-      fgColor: { argb: "FF075B43" }
-    };
-
-    dashboard.getRow(1).height = 40;
-
-    const dashboardRows = [
-      ["Versi Workbook", VERSION],
-      ["Sumber Data", templateOnly ? "Template kosong" : "Supabase"],
-      ["Waktu Ekspor", templateOnly ? "" : new Date().toISOString()],
-      ["Ruang Lingkup", templateOnly ? "" : getScopeName()],
-      ["Total Anggota", templateOnly ? "" : rows.memberRows.length],
-      ["Presensi Terbaru", templateOnly ? "" : rows.attendanceRows.length],
-      ["Arsip Presensi Pertemuan", templateOnly ? "" : rows.meetingArchiveRows.length],
-      ["Arsip Presensi Topik", templateOnly ? "" : rows.topicArchiveRows.length],
-      ["Inventaris Pertemuan", templateOnly ? "" : rows.meetingRows.length],
-      ["Inventaris Topik", templateOnly ? "" : rows.topicRows.length],
-      ["Inventaris Agenda", templateOnly ? "" : rows.agendaRows.length],
-      ["Keterangan", "Data arsip dan data terbaru disimpan pada sheet terpisah."],
-      ["Keterangan Tanggal", "Tanggal yang tidak tersedia dibiarkan kosong."],
-      ["Keterangan Inventaris", "Inventaris bukan catatan kehadiran."],
-      ["Keterangan Hak Akses", "Data yang diekspor mengikuti RLS dan ruang lingkup akun."]
-    ];
-
-    dashboardRows.forEach((item, index) => {
-      const rowNumber = index + 3;
-
-      dashboard.getCell(`A${rowNumber}`).value = item[0];
-      dashboard.getCell(`B${rowNumber}`).value = item[1];
-
-      dashboard.getCell(`A${rowNumber}`).font = {
-        bold: true,
-        color: { argb: "FF075B43" }
-      };
-
-      dashboard.getCell(`A${rowNumber}`).fill = {
-        type: "pattern",
-        pattern: "solid",
-        fgColor: { argb: "FFE7F4EF" }
-      };
-
-      dashboard.getCell(`B${rowNumber}`).alignment = {
-        wrapText: true,
-        vertical: "middle"
-      };
-
-      dashboard.getRow(rowNumber).height = 25;
-    });
-
-    addTable(
-      workbook,
-      CONFIG.sheets.members,
-      columns.members,
-      rows.memberRows,
-      "TarbiyahMasterAnggota"
-    );
-
-    /*
-      Nama sheet ini dipertahankan agar tetap kompatibel
-      dengan proses pembacaan file Import.
-    */
-
-    addTable(
-      workbook,
-      CONFIG.sheets.attendance,
-      columns.attendance,
-      rows.attendanceRows,
-      "TarbiyahDataPresensi"
-    );
-
-    addTable(
-      workbook,
-      CONFIG.sheets.meetingArchive,
-      columns.meetingArchive,
-      rows.meetingArchiveRows,
-      "TarbiyahArsipPertemuan"
-    );
-
-    addTable(
-      workbook,
-      CONFIG.sheets.topicArchive,
-      columns.topicArchive,
-      rows.topicArchiveRows,
-      "TarbiyahArsipTopik"
-    );
-
-    addTable(
-      workbook,
-      CONFIG.sheets.meetings,
-      columns.meetings,
-      rows.meetingRows,
-      "TarbiyahInventarisPertemuan"
-    );
-
-    addTable(
-      workbook,
-      CONFIG.sheets.topics,
-      columns.topics,
-      rows.topicRows,
-      "TarbiyahInventarisTopik"
-    );
-
-    addTable(
-      workbook,
-      CONFIG.sheets.agendas,
-      columns.agendas,
-      rows.agendaRows,
-      "TarbiyahInventarisAgenda"
-    );
-
-    const guideRows = [
-      ["Dashboard", "Ringkasan isi workbook dan informasi ekspor."],
-      ["Master Anggota", "Anggota sesuai ruang lingkup dan hak akses akun."],
-      ["Data Presensi", "Catatan presensi terbaru dari kajian_attendance."],
-      ["Arsip Presensi Pertemuan", "Catatan dari historical_meeting_attendance."],
-      ["Arsip Presensi Topik", "Catatan dari historical_topic_attendance."],
-      ["Inventaris Pertemuan", "Daftar historical_meetings, termasuk tanggal kosong."],
-      ["Inventaris Topik", "Daftar historical_topics."],
-      ["Inventaris Agenda", "Agenda terbaru dengan status published dan agenda yang direferensikan presensi."],
-      ["Data Kosong", "Sel kosong dipertahankan kosong, tidak dibuat otomatis."],
-      ["Arsip", "Data arsip hanya dibaca dan diekspor, bukan diimpor ke presensi aktif."],
-      ["Import", "Import hanya membaca sheet Data Presensi."],
-      ["Hak Akses", "RLS Supabase tetap menjadi pengendali akses data."],
-      ["Duplikasi", "Pemeriksaan duplikasi akhir dilakukan oleh backend."],
-      ["Batas Import", "Maksimal 5.000 baris per file dan 500 baris per batch."]
-    ];
-
-    addTable(
-      workbook,
-      CONFIG.sheets.guide,
-      [
-        { header: "Bagian", key: "bagian", width: 32 },
-        { header: "Keterangan", key: "keterangan", width: 100 }
-      ],
-      guideRows.map(item => ({
-        bagian: item[0],
-        keterangan: item[1]
-      })),
-      "TarbiyahPetunjuk"
-    );
-
-    return workbook;
-  }
-
-  /* ==========================================================
-     12. EXPORT DATA
-  ========================================================== */
-
-  async function exportLatestData() {
-    if (state.busy) return;
-
-    setBusy(true);
-
-    try {
-      setMessage(
-        "Mengambil seluruh data sesuai hak akses akun..."
-      );
-
-      await loadExcelLibrary();
-
-      const data = await fetchExportData();
-
-      setMessage(
-        "Data berhasil dibaca. Sedang menyusun workbook Excel..."
-      );
-
-      const workbook = makeWorkbook(data, false);
-      const buffer = await workbook.xlsx.writeBuffer();
-
-      const date = new Date()
-        .toISOString()
-        .slice(0, 10);
-
-      downloadBuffer(
-        buffer,
-        `Laporan_Presensi_TARBIYAH_${date}.xlsx`
-      );
-
-      const rows = prepareWorkbookRows(data);
-
-      setMessage(
-        [
-          "Export berhasil dibuat.",
-          `Master anggota: ${rows.memberRows.length}.`,
-          `Presensi terbaru: ${rows.attendanceRows.length}.`,
-          `Arsip pertemuan: ${rows.meetingArchiveRows.length}.`,
-          `Arsip topik: ${rows.topicArchiveRows.length}.`,
-          `Inventaris pertemuan: ${rows.meetingRows.length}.`,
-          `Inventaris topik: ${rows.topicRows.length}.`,
-          `Inventaris agenda: ${rows.agendaRows.length}.`
-        ].join(" "),
-        "success"
-      );
-
-      log("Export selesai.", {
-        version: VERSION,
-        scope: getScopeName(),
-        members: rows.memberRows.length,
-        latestAttendance: rows.attendanceRows.length,
-        meetingArchive: rows.meetingArchiveRows.length,
-        topicArchive: rows.topicArchiveRows.length,
-        meetings: rows.meetingRows.length,
-        topics: rows.topicRows.length,
-        agendas: rows.agendaRows.length
-      });
-
-    } catch (error) {
-      console.error(error);
-
-      setMessage(
-        `Export gagal: ${getErrorMessage(error)}`,
-        "error"
-      );
-
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  /* ==========================================================
-     13. TEMPLATE EXCEL
-  ========================================================== */
-
-  async function downloadTemplate() {
-    if (state.busy) return;
-
-    setBusy(true);
-
-    try {
-      await loadExcelLibrary();
-
-      const workbook = makeWorkbook(null, true);
-      const buffer = await workbook.xlsx.writeBuffer();
-
-      const date = new Date()
-        .toISOString()
-        .slice(0, 10);
-
-      downloadBuffer(
-        buffer,
-        `Template_Presensi_TARBIYAH_${date}.xlsx`
-      );
-
-      setMessage(
-        "Template berhasil dibuat. Sheet Data Presensi tersedia untuk pengisian data Import.",
-        "success"
-      );
-
-    } catch (error) {
-      console.error(error);
-
-      setMessage(
-        `Template gagal dibuat: ${getErrorMessage(error)}`,
-        "error"
-      );
-
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  /* ==========================================================
-     14. AGENDA UNTUK IMPORT
-  ========================================================== */
-
-  async function loadAgendaOptions() {
-    if (!isAdmin()) return;
-
-    const client = getClient();
-
-    const agendas = await fetchAll(
-      client,
-      "kajian_agenda",
-      "id,title,starts_at,ends_at,location_name,status",
-      query => query
-        .in("status", ["published", "completed"])
-        .order("starts_at", { ascending: false })
-    );
-
-    state.agendas = agendas.slice(
-      0,
-      CONFIG.maxAgendaOptions
-    );
-
-    const select = $("#px-agenda");
-
-    if (!select) return;
-
-    select.replaceChildren();
-
-    const placeholder = document.createElement("option");
-    placeholder.value = "";
-    placeholder.textContent = "-- Pilih agenda tujuan --";
-
-    select.appendChild(placeholder);
-
-    state.agendas.forEach(agenda => {
-      const option = document.createElement("option");
-
-      option.value = agenda.id;
-
-      option.textContent =
-        `${agenda.title || "Tanpa judul"} — ` +
-        `${formatDateTime(agenda.starts_at) || "Tanggal tidak tersedia"}`;
-
-      select.appendChild(option);
-    });
-
-    setAgendaInfo();
-  }
-
-  function setAgendaInfo() {
-    const select = $("#px-agenda");
-    const info = $("#px-agenda-info");
-
-    if (!select || !info) return;
-
-    state.selectedAgenda = select.value || "";
-
-    const agenda = state.agendas.find(
-      item => item.id === state.selectedAgenda
-    );
-
-    if (!agenda) {
-      info.textContent =
-        "Pilih agenda yang akan digunakan untuk Import.";
-      updateActionButtons();
-      return;
-    }
-
-    info.textContent = [
-      `Agenda: ${agenda.title || "-"}`,
-      `Mulai: ${formatDateTime(agenda.starts_at) || "-"}`,
-      `Selesai: ${formatDateTime(agenda.ends_at) || "-"}`,
-      `Status: ${agenda.status || "-"}`,
-      `Agenda ID: ${agenda.id}`
-    ].join(" | ");
-
-    updateActionButtons();
-  }
-
-  /* ==========================================================
-     15. VALIDASI DATA IMPORT
-  ========================================================== */
-
-  function normalizeStatus(value) {
-    const raw = asText(value).trim().toLowerCase();
-
-    if (!raw) return "";
-
-    const map = {
-      hadir: "Hadir",
-      present: "Hadir",
-      izin: "Izin",
-      permission: "Izin",
-      sakit: "Sakit",
-      sick: "Sakit",
-      alpa: "Alpa",
-      absent: "Alpa"
-    };
-
-    return map[raw] || null;
-  }
-
-  function normalizeImportDate(value) {
-    if (value instanceof Date) {
-      return value.toISOString();
-    }
-
-    return asText(value).trim();
-  }
-
-  function validateImportRows(rows) {
-    const valid = [];
-    const invalid = [];
-    const seen = new Set();
-
-    rows.forEach((row, index) => {
-      const line = index + 2;
-
-      const agendaId = asText(
-        row.agenda_id
-      ).trim();
-
-      const memberId = asText(
-        row.member_id
-      ).trim();
-
-      const statusRaw = asText(
-        row.status_presensi
-      ).trim();
-
-      const status = normalizeStatus(statusRaw);
-
-      const errors = [];
-
-      if (!isUUID(agendaId)) {
-        errors.push(
-          "agenda_id kosong atau bukan UUID."
-        );
-      }
-
-      if (!isUUID(memberId)) {
-        errors.push(
-          "member_id kosong atau bukan UUID."
-        );
-      }
-
-      if (!statusRaw) {
-        errors.push(
-          "Status presensi wajib diisi."
-        );
-      } else if (status === null) {
-        errors.push(
-          "Status harus Hadir, Izin, Sakit, atau Alpa."
-        );
-      }
-
-      const key = `${agendaId}:${memberId}`;
-
-      if (
-        isUUID(agendaId) &&
-        isUUID(memberId) &&
-        seen.has(key)
-      ) {
-        errors.push(
-          "Duplikat agenda dan anggota di dalam file."
-        );
-      }
-
-      if (
-        isUUID(agendaId) &&
-        isUUID(memberId)
-      ) {
-        seen.add(key);
-      }
-
-      const attendedAt = normalizeImportDate(
-        row.attended_at
-      );
-
-      if (
-        status === "Hadir" &&
-        !attendedAt
-      ) {
-        errors.push(
-          "Waktu kehadiran wajib diisi untuk status Hadir."
-        );
-      }
-
-      const output = {
-        agenda_id: agendaId,
-        member_id: memberId,
-        member_number: asText(row.member_number).trim(),
-        nama_anggota: asText(row.nama_anggota).trim(),
-        tanggal_agenda: asText(row.tanggal_agenda).trim(),
-        nama_agenda: asText(row.nama_agenda).trim(),
-        status_presensi: status || statusRaw,
-        attended_at: attendedAt,
-        metode_presensi: asText(row.metode_presensi).trim(),
-        catatan_alasan: asText(row.catatan_alasan).trim()
-      };
-
-      if (errors.length) {
-        invalid.push({
-          line,
-          errors,
-          data: output
-        });
+      if (anchor?.parentNode) {
+        anchor.parentNode.insertBefore(root, anchor);
       } else {
-        valid.push({
-          line,
-          data: output
-        });
-      }
-    });
+        const history = $("[data-attendance-history]");
 
-    return { valid, invalid };
+        if (history?.parentNode) {
+          history.parentNode.insertBefore(root, history);
+        } else {
+          const main = $("main") || $(".main-content") || document.body;
+          main.appendChild(root);
+        }
+      }
+    }
+
+    DOM.root = root;
+    DOM.message = $("#px-message", root);
+    DOM.preview = $("#px-preview-area", root);
+    DOM.file = $("#px-file", root);
+    DOM.agenda = $("#px-agenda", root);
+
+    const importCard = $("[data-px-import-card]", root);
+
+    if (importCard) {
+      importCard.hidden = !isAdmin();
+    }
+
+    injectStyles();
   }
-
-  /* ==========================================================
-     16. STATUS TOMBOL IMPORT
-  ========================================================== */
-
-  function updateActionButtons() {
-    const button = $(
-      '[data-px-action="import"]'
-    );
-
-    if (!button) return;
-
-    button.disabled =
-      state.busy ||
-      !isAdmin() ||
-      !state.selectedAgenda ||
-      !state.previewRows.length ||
-      state.previewInvalid.length > 0;
-  }
-
-  /* ==========================================================
-     17. RENDER PREVIEW
-  ========================================================== */
-
-  function renderPreview(result) {
-    const area = $("#px-preview-area");
-
-    if (!area) return;
-
-    area.classList.remove("px-hidden");
-    area.replaceChildren();
-
-    const counts = document.createElement("div");
-    counts.className = "px-counts";
-
-    [
-      `Lolos pemeriksaan awal: ${result.valid.length}`,
-      `Perlu perbaikan: ${result.invalid.length}`,
-      `Total diperiksa: ${result.valid.length + result.invalid.length}`
-    ].forEach(label => {
-      const badge = document.createElement("span");
-
-      badge.className = "px-count";
-      badge.textContent = label;
-
-      counts.appendChild(badge);
-    });
-
-    area.appendChild(counts);
-
-    const wrap = document.createElement("div");
-    wrap.className = "px-preview-wrap";
-
-    const table = document.createElement("table");
-    table.className = "px-preview";
-
-    const columns = [
-      "Baris",
-      "Validasi",
-      "Agenda ID",
-      "Member ID",
-      "Judul Kajian",
-      "Nama Anggota",
-      "Status",
-      "Waktu Kehadiran",
-      "Catatan"
-    ];
-
-    const thead = document.createElement("thead");
-    const headRow = document.createElement("tr");
-
-    columns.forEach(label => {
-      const th = document.createElement("th");
-      th.textContent = label;
-      headRow.appendChild(th);
-    });
-
-    thead.appendChild(headRow);
-
-    const tbody = document.createElement("tbody");
-
-    const displayRows = [
-      ...result.valid.map(item => ({
-        ...item,
-        validation: "Lolos awal",
-        reason: ""
-      })),
-
-      ...result.invalid.map(item => ({
-        ...item,
-        validation: "Perlu perbaikan",
-        reason: item.errors.join("; ")
-      }))
-    ].slice(0, 100);
-
-    displayRows.forEach(item => {
-      const row = document.createElement("tr");
-
-      const values = [
-        item.line,
-        item.validation,
-        item.data.agenda_id,
-        item.data.member_id,
-        item.data.nama_agenda,
-        item.data.nama_anggota,
-        item.data.status_presensi,
-        item.data.attended_at,
-        item.reason
-      ];
-
-      values.forEach(value => {
-        const td = document.createElement("td");
-        td.textContent = asText(value);
-        row.appendChild(td);
-      });
-
-      tbody.appendChild(row);
-    });
-
-    table.append(thead, tbody);
-    wrap.appendChild(table);
-    area.appendChild(wrap);
-
-    const note = document.createElement("div");
-
-    note.className = "px-note";
-
-    note.textContent =
-      "Pratinjau memeriksa struktur file, UUID, status, " +
-      "waktu kehadiran, dan duplikasi dalam file. " +
-      "Pemeriksaan akhir agenda, anggota, kewenangan, " +
-      "dan duplikasi database tetap dilakukan backend. " +
-      "Belum ada data yang disimpan.";
-
-    area.appendChild(note);
-
-    updateActionButtons();
-  }
-
-  /* ==========================================================
-     18. MEMBACA FILE EXCEL
-  ========================================================== */
-
-  async function previewImport() {
-    if (!isAdmin()) {
-      setMessage(
-        "Import hanya dapat digunakan Admin dan Super Admin.",
-        "error"
-      );
-      return;
-    }
-
-    if (!state.selectedAgenda) {
-      setMessage(
-        "Pilih agenda tujuan Import terlebih dahulu.",
-        "error"
-      );
-      return;
-    }
-
-    const input = $("#px-file");
-    const file = input?.files?.[0];
-
-    if (!file) {
-      setMessage(
-        "Pilih file Excel terlebih dahulu.",
-        "error"
-      );
-      return;
-    }
-
-    if (file.size > CONFIG.maxFileSize) {
-      setMessage(
-        "Ukuran file melebihi batas 10 MB.",
-        "error"
-      );
-      return;
-    }
-
-    setBusy(true);
-
-    try {
-      const ExcelJS = await loadExcelLibrary();
-
-      const workbook = new ExcelJS.Workbook();
-
-      await workbook.xlsx.load(
-        await file.arrayBuffer()
-      );
-
-      const worksheet = workbook.getWorksheet(
-        CONFIG.sheets.attendance
-      );
-
-      if (!worksheet) {
-        throw new Error(
-          `Sheet "${CONFIG.sheets.attendance}" tidak ditemukan.`
-        );
-      }
-
-      const headerRow = worksheet.getRow(1);
-      const headers = [];
-
-      headerRow.eachCell((cell, columnNumber) => {
-        headers[columnNumber] =
-          normalizeHeader(cell.value);
-      });
-
-      const requiredHeaders = [
-        "agenda_id",
-        "member_id",
-        "status_presensi"
-      ];
-
-      const normalizedHeaders = headers.filter(Boolean);
-
-      const missingHeaders = requiredHeaders.filter(
-        header => !normalizedHeaders.includes(header)
-      );
-
-      if (missingHeaders.length) {
-        throw new Error(
-          `Kolom wajib tidak ditemukan: ${missingHeaders.join(", ")}`
-        );
-      }
-
-      const rows = [];
-
-      for (
-        let rowNumber = 2;
-        rowNumber <= worksheet.rowCount;
-        rowNumber++
-      ) {
-        const row = worksheet.getRow(rowNumber);
-        const item = {};
-
-        headers.forEach((header, columnNumber) => {
-          if (!header) return;
-
-          const cell = row.getCell(columnNumber);
-
-          item[header] =
-            cell.value === null ||
-            cell.value === undefined
-              ? ""
-              : cell.value instanceof Date
-                ? cell.value.toISOString()
-                : asText(cell.text || cell.value).trim();
-        });
-
-        const hasContent = Object.values(item).some(
-          value => asText(value).trim() !== ""
-        );
-
-        if (hasContent) {
-          rows.push(item);
-        }
-
-        if (rows.length > CONFIG.maxImportRows) {
-          throw new Error(
-            `Jumlah data melebihi batas ${CONFIG.maxImportRows} baris.`
-          );
-        }
-      }
-
-      if (!rows.length) {
-        throw new Error(
-          "Sheet Data Presensi belum memiliki baris data."
-        );
-      }
-
-      const result = validateImportRows(rows);
-
-      /*
-        Agenda ID pada file tidak diganti diam-diam.
-        Baris yang agenda_id-nya berbeda dari pilihan
-        pengguna harus diperbaiki terlebih dahulu.
-      */
-
-      result.valid.forEach(item => {
-        if (
-          item.data.agenda_id !== state.selectedAgenda
-        ) {
-          result.invalid.push({
-            line: item.line,
-            errors: [
-              "Agenda ID pada baris tidak sama dengan agenda tujuan yang dipilih."
-            ],
-            data: item.data
-          });
-        }
-      });
-
-      const invalidLines = new Set(
-        result.invalid.map(item => item.line)
-      );
-
-      result.valid = result.valid.filter(
-        item => !invalidLines.has(item.line)
-      );
-
-      state.previewRows = result.valid.map(
-        item => item.data
-      );
-
-      state.previewInvalid = result.invalid;
-
-      renderPreview(result);
-
-      setMessage(
-        `Validasi selesai. ${result.valid.length} baris lolos dan ${result.invalid.length} baris perlu diperbaiki. Belum ada data yang diimpor.`,
-        result.invalid.length ? "error" : "success"
-      );
-
-    } catch (error) {
-      console.error(error);
-
-      state.previewRows = [];
-      state.previewInvalid = [];
-
-      updateActionButtons();
-
-      setMessage(
-        `Validasi gagal: ${getErrorMessage(error)}`,
-        "error"
-      );
-
-    } finally {
-      setBusy(false);
-      updateActionButtons();
-    }
-  }
-
-  /* ==========================================================
-     19. IMPORT MELALUI EDGE FUNCTION
-  ========================================================== */
-
-  async function importRows() {
-    if (state.busy) return;
-
-    if (!isAdmin()) {
-      setMessage(
-        "Akses Import ditolak. Hanya Admin dan Super Admin.",
-        "error"
-      );
-      return;
-    }
-
-    if (!state.selectedAgenda) {
-      setMessage("Agenda tujuan belum dipilih.", "error");
-      return;
-    }
-
-    if (
-      !state.previewRows.length ||
-      state.previewInvalid.length
-    ) {
-      setMessage(
-        "Import dibatalkan. Pastikan seluruh baris lolos validasi.",
-        "error"
-      );
-      return;
-    }
-
-    const confirmed = window.confirm(
-      `Anda akan mengirim ${state.previewRows.length} baris presensi ke agenda terpilih.\n\n` +
-      "Data akan diproses oleh Edge Function TARBIYAH. " +
-      "Catatan yang sudah ada tidak ditimpa.\n\n" +
-      "Lanjutkan Import?"
-    );
-
-    if (!confirmed) return;
-
-    setBusy(true);
-
-    try {
-      const client = getClient();
-
-      const groups = chunks(
-        state.previewRows,
-        CONFIG.importBatchSize
-      );
-
-      let totalSuccess = 0;
-      let totalDuplicate = 0;
-      let totalFailed = 0;
-
-      for (let index = 0; index < groups.length; index++) {
-        const batch = groups[index];
-
-        setMessage(
-          `Mengirim batch ${index + 1} dari ${groups.length} (${batch.length} baris)...`
-        );
-
-        /*
-          Payload dikirim ke Edge Function.
-          Pemeriksaan autentikasi, role, agenda, anggota,
-          dan duplikasi tetap menjadi tanggung jawab backend.
-        */
-
-        const { data, error } = await client.functions.invoke(
-          CONFIG.importFunction,
-          {
-            body: {
-              agenda_id: state.selectedAgenda,
-              rows: batch
-            }
-          }
-        );
-
-        if (error) {
-          throw new Error(
-            `Batch ${index + 1} gagal: ${getErrorMessage(error)}`
-          );
-        }
-
-        if (!data || data.success === false) {
-          throw new Error(
-            data?.message ||
-            `Backend menolak batch ${index + 1}.`
-          );
-        }
-
-        totalSuccess += Number(
-          data.success_count ?? data.imported_count ?? 0
-        );
-
-        totalDuplicate += Number(
-          data.duplicate_count ?? 0
-        );
-
-        totalFailed += Number(
-          data.failed_count ?? 0
-        );
-
-        /*
-          Jika backend menyatakan batch gagal secara keseluruhan,
-          hentikan proses agar tidak mengirim batch berikutnya.
-        */
-
-        if (data.success === false) {
-          throw new Error(
-            data.message || "Import ditolak oleh backend."
-          );
-        }
-      }
-
-      setMessage(
-        [
-          "Proses Import selesai.",
-          `Berhasil: ${totalSuccess}.`,
-          `Duplikat: ${totalDuplicate}.`,
-          `Gagal: ${totalFailed}.`,
-          "Periksa kembali hasil pada halaman presensi."
-        ].join(" "),
-        totalFailed ? "error" : "success"
-      );
-
-      state.previewRows = [];
-      state.previewInvalid = [];
-
-      updateActionButtons();
-
-      const area = $("#px-preview-area");
-
-      if (area) {
-        area.replaceChildren();
-        area.classList.add("px-hidden");
-      }
-
-      const fileInput = $("#px-file");
-
-      if (fileInput) {
-        fileInput.value = "";
-      }
-
-    } catch (error) {
-      console.error(error);
-
-      setMessage(
-        `Import mengalami kendala: ${getErrorMessage(error)}`,
-        "error"
-      );
-
-    } finally {
-      setBusy(false);
-      updateActionButtons();
-    }
-  }
-
-  /* ==========================================================
-     20. EVENT HANDLER
-  ========================================================== */
 
   function bindEvents() {
-    const panel = $("#tarbiyah-presensi-excel");
+    const root = DOM.root;
+    if (!root || root.dataset.eventsBound === "true") return;
 
-    if (!panel || panel.dataset.bound === "true") {
-      return;
-    }
+    root.dataset.eventsBound = "true";
 
-    panel.dataset.bound = "true";
-
-    panel.addEventListener("click", event => {
-      const button = event.target.closest(
-        "[data-px-action]"
-      );
-
-      if (!button || state.busy) return;
+    root.addEventListener("click", event => {
+      const button = event.target.closest("[data-px-action]");
+      if (!button || !root.contains(button)) return;
 
       const action = button.dataset.pxAction;
 
       if (action === "export") {
-        exportLatestData();
-      }
-
-      if (action === "template") {
+        exportWorkbook();
+      } else if (action === "template") {
         downloadTemplate();
-      }
-
-      if (action === "choose") {
-        $("#px-file")?.click();
-      }
-
-      if (action === "validate") {
-        previewImport();
-      }
-
-      if (action === "import") {
-        importRows();
+      } else if (action === "choose") {
+        DOM.file?.click();
+      } else if (action === "validate") {
+        validateSelectedFile();
+      } else if (action === "import") {
+        importValidatedRows();
       }
     });
 
-    $("#px-file")?.addEventListener("change", event => {
-      const file = event.target.files?.[0];
+    DOM.file?.addEventListener("change", () => {
+      STATE.selectedFile = DOM.file.files?.[0] || null;
+      STATE.previewRows = [];
+      STATE.validationErrors = [];
 
-      state.previewRows = [];
-      state.previewInvalid = [];
+      if (DOM.preview) {
+        DOM.preview.innerHTML = "";
+        DOM.preview.hidden = true;
+      }
+
+      clearMessage();
+      updateActionButtons();
+    });
+
+    DOM.agenda?.addEventListener("change", () => {
+      STATE.previewRows = [];
+      STATE.validationErrors = [];
+
+      if (DOM.preview) {
+        DOM.preview.innerHTML = "";
+        DOM.preview.hidden = true;
+      }
 
       updateActionButtons();
-
-      const area = $("#px-preview-area");
-
-      if (area) {
-        area.replaceChildren();
-        area.classList.add("px-hidden");
-      }
-
-      if (file) {
-        setMessage(
-          `File dipilih: ${file.name}. Tekan Validasi File untuk memeriksa isi workbook.`
-        );
-      }
     });
 
-    $("#px-agenda")?.addEventListener("change", () => {
-      state.previewRows = [];
-      state.previewInvalid = [];
-
-      const area = $("#px-preview-area");
-
-      if (area) {
-        area.replaceChildren();
-        area.classList.add("px-hidden");
-      }
-
-      setAgendaInfo();
-
-      setMessage(
-        "Agenda tujuan berubah. Silakan validasi kembali file Import."
-      );
-    });
+    updateActionButtons();
   }
 
-  /* ==========================================================
-     21. INISIALISASI
-  ========================================================== */
+  /* =========================================================
+   * 11. INITIALIZATION
+   * ========================================================= */
 
-  async function initialize() {
-    if (state.initialized) {
-      bindEvents();
-      return;
-    }
-
-    injectStyles();
-    buildPanel();
-    bindEvents();
+  async function init() {
+    if (STATE.initialized) return;
 
     try {
+      const supabase = getSupabase();
+
+      if (!supabase) {
+        warn("Supabase belum tersedia. Modul menunggu inisialisasi.");
+        return;
+      }
+
       await loadIdentity();
 
-      const importCard = $("[data-px-import-card]");
-
-      if (!isAdmin() && importCard) {
-        importCard.remove();
-      }
+      mountPanel();
+      bindEvents();
 
       if (isAdmin()) {
         await loadAgendaOptions();
       }
 
-      state.initialized = true;
+      STATE.initialized = true;
 
-      setMessage(
-        isAdmin()
-          ? "Panel siap. Export dan Import tersedia sesuai kewenangan akun."
-          : `Panel Export siap. Ruang lingkup akses: ${getScopeName()}.`,
-        "success"
-      );
-
-      log("Modul siap.", {
-        version: VERSION,
-        roles: state.roles.map(normalizeRole),
-        scope: getScopeName()
+      log("Modul berhasil diinisialisasi.", {
+        version: CONFIG.version,
+        role: STATE.role,
+        memberId: STATE.memberId
       });
 
     } catch (error) {
-      console.error(error);
-
-      setMessage(
-        `Inisialisasi gagal: ${getErrorMessage(error)}`,
-        "error"
+      console.error(
+        "[TARBIYAH PRESENSI EXCEL] Inisialisasi gagal:",
+        error
       );
+
+      const existingRoot = $("#tarbiyah-presensi-excel");
+
+      if (existingRoot) {
+        const message = $("#px-message", existingRoot);
+
+        if (message) {
+          message.textContent =
+            error.message || "Modul Presensi Excel gagal diinisialisasi.";
+
+          message.dataset.type = "error";
+          message.className = "px-message px-message--error";
+          message.hidden = false;
+        }
+      }
     }
   }
 
-  /* ==========================================================
-     22. API PUBLIK
-  ========================================================== */
+  function retryInit() {
+    if (STATE.initialized) return;
 
-  window.TARBIYAH_PRESENSI_IMPORT_EXPORT =
-    Object.freeze({
-      version: VERSION,
-      refresh: initialize,
-      exportLatestData,
-      downloadTemplate,
-      previewImport,
-      importRows
-    });
-
-  if (document.readyState === "loading") {
-    document.addEventListener(
-      "DOMContentLoaded",
-      initialize,
-      { once: true }
+    const attempts = Number(
+      window.__TARBIYAH_PRESENSI_EXCEL_INIT_ATTEMPTS || 0
     );
-  } else {
-    initialize();
+
+    if (attempts >= 20) {
+      warn("Inisialisasi dihentikan setelah batas percobaan.");
+      return;
+    }
+
+    window.__TARBIYAH_PRESENSI_EXCEL_INIT_ATTEMPTS = attempts + 1;
+
+    window.setTimeout(() => {
+      if (!STATE.initialized) init();
+    }, 500);
   }
 
-})(window, document);
+  /* =========================================================
+   * 12. PUBLIC API
+   * ========================================================= */
+
+  window.TARBIYAH_PRESENSI_EXCEL = Object.freeze({
+    version: CONFIG.version,
+
+    init,
+    exportWorkbook,
+    downloadTemplate,
+    validateSelectedFile,
+    importValidatedRows,
+
+    getState() {
+      return {
+        initialized: STATE.initialized,
+        role: STATE.role,
+        memberId: STATE.memberId,
+        previewCount: STATE.previewRows.length,
+        validationErrorCount: STATE.validationErrors.length,
+        busy: STATE.busy
+      };
+    }
+  });
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", retryInit, {
+      once: true
+    });
+  } else {
+    retryInit();
+  }
+
+})();
