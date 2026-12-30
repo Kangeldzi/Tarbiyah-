@@ -1030,5 +1030,24 @@
       }
     })();
   </script>
+
+  
+<!-- =====================================================
+     TARBIYAH — ERUDA DEBUG CONSOLE
+     Hanya untuk pengujian dan debugging sementara.
+===================================================== -->
+<script src="https://cdn.jsdelivr.net/npm/eruda"></script>
+<script>
+  (function () {
+    if (window.eruda) {
+      window.eruda.init();
+
+      console.info(
+        "[TARBIYAH DEBUG] Eruda Console berhasil diaktifkan."
+      );
+    }
+  })();
+</script>
+
 </body>
 </html>
