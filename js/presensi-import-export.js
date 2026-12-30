@@ -1902,7 +1902,6 @@
         "Import hanya dapat dilakukan oleh Admin dan Super Admin.",
         "error"
       );
-
       return;
     }
 
@@ -1914,7 +1913,6 @@
         "Data belum valid. Silakan lakukan validasi terlebih dahulu.",
         "warning"
       );
-
       return;
     }
 
@@ -1931,6 +1929,14 @@
       true,
       "Memeriksa agenda dan nomor anggota..."
     );
+
+    let totalSent = 0;
+    let totalSuccess = 0;
+    let totalDuplicate = 0;
+    let totalFailed = 0;
+    let responseUnverified = false;
+
+    const reports = [];
 
     try {
       await verifyImportRowsAgainstDatabase(
@@ -1952,14 +1958,6 @@
           attended_at: item.attended_at
         });
       });
-
-      let totalSent = 0;
-      let totalSuccess = 0;
-      let totalDuplicate = 0;
-      let totalFailed = 0;
-      let responseUnverified = false;
-
-      const reports = [];
 
       for (const [agendaId, agendaRows] of grouped.entries()) {
         for (
@@ -1991,21 +1989,57 @@
             responseUnverified = true;
           }
 
-          reports.push({
+          const report = {
             agenda_id: agendaId,
             sent: batch.length,
             summary,
             response: result
-          });
+          };
 
-          // Respons gagal atau tidak lengkap tidak boleh
-          // dilaporkan sebagai seluruh baris berhasil.
+          reports.push(report);
+
+          // Tampilkan respons asli server sebelum pemeriksaan
+          // kegagalan agar detail tidak hilang akibat throw.
+          console.group(
+            "[TARBIYAH PRESENSI EXCEL] HASIL IMPORT SERVER"
+          );
+
+          console.info("Agenda ID:", agendaId);
+          console.info("Jumlah baris dikirim:", batch.length);
+          console.info("Ringkasan hasil:", summary);
+          console.info("Respons lengkap server:", result);
+
+          if (Array.isArray(result.results)) {
+            console.table(result.results);
+          }
+
+          console.groupEnd();
+
+          log("Laporan batch Import:", report);
+
           if (
             result.success === false ||
             summary.failed > 0
           ) {
+            const detail = Array.isArray(result.results)
+              ? result.results
+                  .map((item, index) => {
+                    const status = item.status ||
+                      item.result ||
+                      item.error ||
+                      "Tidak ada keterangan";
+
+                    return `Hasil ${index + 1}: ${String(status)}`;
+                  })
+                  .join(" | ")
+              : "Server tidak memberikan rincian results.";
+
             throw new Error(
-              `Import agenda ${agendaId} tidak sepenuhnya berhasil. Berhasil: ${summary.success}, duplikat: ${summary.duplicate}, gagal: ${summary.failed}. Periksa hasil server sebelum mengirim ulang.`
+              `Import agenda ${agendaId} tidak sepenuhnya berhasil. ` +
+              `Berhasil: ${summary.success}, ` +
+              `duplikat: ${summary.duplicate}, ` +
+              `gagal: ${summary.failed}. ` +
+              `Detail: ${detail}`
             );
           }
         }
@@ -2014,6 +2048,15 @@
       const allConfirmed =
         !responseUnverified &&
         totalSuccess + totalDuplicate + totalFailed === totalSent;
+
+      log("RINGKASAN AKHIR IMPORT:", {
+        totalSent,
+        totalSuccess,
+        totalDuplicate,
+        totalFailed,
+        responseUnverified,
+        reports
+      });
 
       if (allConfirmed) {
         STATE.previewRows = [];
@@ -2028,27 +2071,42 @@
         }
 
         showMessage(
-          `Import selesai. Berhasil ditambahkan: ${totalSuccess}; duplikat/tidak ditimpa: ${totalDuplicate}; gagal: ${totalFailed}. Total dikirim: ${totalSent}.`,
+          `Import selesai. Berhasil ditambahkan: ${totalSuccess}; ` +
+          `duplikat/tidak ditimpa: ${totalDuplicate}; ` +
+          `gagal: ${totalFailed}. Total dikirim: ${totalSent}.`,
           totalFailed > 0 ? "warning" : "success"
         );
       } else {
         showMessage(
-          `Permintaan Import telah dikirim sebanyak ${totalSent} baris, tetapi ringkasan hasil server belum dapat diverifikasi sepenuhnya. Jangan kirim ulang sebelum memeriksa data presensi.`,
+          `Permintaan Import dikirim sebanyak ${totalSent} baris, ` +
+          "tetapi hasil server belum dapat diverifikasi sepenuhnya. " +
+          "Jangan kirim ulang sebelum memeriksa data presensi.",
           "warning"
         );
       }
 
-      log("Ringkasan Import:", {
-        totalSent,
-        totalSuccess,
-        totalDuplicate,
-        totalFailed,
-        responseUnverified,
-        reports
-      });
-
     } catch (error) {
-      console.error(error);
+      console.error(
+        "[TARBIYAH PRESENSI EXCEL] IMPORT GAGAL:",
+        error
+      );
+
+      // Tetap tampilkan seluruh laporan batch yang sudah diterima.
+      console.error(
+        "[TARBIYAH PRESENSI EXCEL] LAPORAN BATCH:",
+        reports
+      );
+
+      console.error(
+        "[TARBIYAH PRESENSI EXCEL] TOTAL SEMENTARA:",
+        {
+          totalSent,
+          totalSuccess,
+          totalDuplicate,
+          totalFailed,
+          responseUnverified
+        }
+      );
 
       showMessage(
         error.message ||
@@ -2061,6 +2119,7 @@
       updateActionButtons();
     }
   }
+
 
   
   /* =========================================================
