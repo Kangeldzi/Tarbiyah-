@@ -1,3 +1,4 @@
+
 /* =========================================================
  * TARBIYAH — PRESENSI IMPORT / EXPORT
  * Version : 3.0.0
@@ -12,10 +13,10 @@
  * 6. Template dan Import Excel presensi aktif.
  *
  * KEAMANAN:
- * - Tidak menggunakan service_role.
+ * - Tidak menggunakan service_role di browser.
  * - Tetap tunduk pada Supabase RLS.
  * - Import hanya Admin / Super Admin.
- * - Import melalui Edge Function yang sudah tersedia.
+ * - Import melalui Edge Function.
  * - Tidak mengubah atau menghapus data historis.
  * ========================================================= */
 
@@ -23,6 +24,10 @@
   "use strict";
 
   if (window.TARBIYAH_PRESENSI_EXCEL) return;
+
+  /* =========================================================
+   * 1. CONFIGURATION
+   * ========================================================= */
 
   const CONFIG = Object.freeze({
     version: "3.0.0",
@@ -39,8 +44,19 @@
     maxImportRows: 5000,
 
     workbookName: "TARBIYAH_PRESENSI",
-    dateFormat: "dd mmmm yyyy hh:mm"
+    dateFormat: "dd mmmm yyyy hh:mm",
+
+    allowedAttendanceStatus: [
+      "hadir",
+      "izin",
+      "sakit",
+      "alpa"
+    ]
   });
+
+  /* =========================================================
+   * 2. STATE
+   * ========================================================= */
 
   const STATE = {
     initialized: false,
@@ -55,14 +71,16 @@
     members: [],
     agendas: [],
 
-    workbookRows: [],
     previewRows: [],
     validationErrors: [],
-
     selectedFile: null
   };
 
   const DOM = {};
+
+  /* =========================================================
+   * 3. DATABASE TABLE
+   * ========================================================= */
 
   const TABLE = Object.freeze({
     members: "members",
@@ -75,6 +93,10 @@
     agendas: "kajian_agenda",
     mentorAssignments: "mentor_assignments"
   });
+
+  /* =========================================================
+   * 4. GENERAL HELPER
+   * ========================================================= */
 
   const $ = (selector, root = document) =>
     root.querySelector(selector);
@@ -123,7 +145,7 @@
   }
 
   function getEffectiveRole(roles) {
-    const normalized = roles.map(normalizeRole);
+    const normalized = (roles || []).map(normalizeRole);
 
     if (
       normalized.includes("super_admin") ||
@@ -157,6 +179,7 @@
 
   function clearMessage() {
     if (!DOM.message) return;
+
     DOM.message.textContent = "";
     DOM.message.hidden = true;
   }
@@ -164,14 +187,14 @@
   function setBusy(value, message = "") {
     STATE.busy = Boolean(value);
 
-    const root = DOM.root;
-    if (root) root.dataset.busy = String(STATE.busy);
+    if (DOM.root) {
+      DOM.root.dataset.busy = String(STATE.busy);
+    }
 
-    $$("button", root || document).forEach(button => {
-      if (button.dataset.pxAction) {
+    $$("button[data-px-action]", DOM.root || document)
+      .forEach(button => {
         button.disabled = STATE.busy;
-      }
-    });
+      });
 
     if (message) showMessage(message, "info");
   }
@@ -191,12 +214,62 @@
     }
 
     const validateButton = $('[data-px-action="validate"]');
+
     if (validateButton) {
       validateButton.disabled =
         STATE.busy ||
         !STATE.selectedFile;
     }
   }
+
+  function firstValue(...values) {
+    for (const value of values) {
+      if (
+        value !== undefined &&
+        value !== null &&
+        value !== ""
+      ) {
+        return value;
+      }
+    }
+
+    return "";
+  }
+
+  function formatDate(value) {
+    if (!value) return "";
+
+    const date = new Date(value);
+
+    if (Number.isNaN(date.getTime())) return value;
+
+    return date;
+  }
+
+  function mapById(rows) {
+    return new Map(
+      (rows || [])
+        .filter(row => row && row.id)
+        .map(row => [row.id, row])
+    );
+  }
+
+  function memberName(member, profile) {
+    return firstValue(
+      member?.full_name,
+      member?.name,
+      member?.nama,
+      profile?.full_name,
+      profile?.name,
+      profile?.display_name,
+      member?.username,
+      ""
+    );
+  }
+
+  /* =========================================================
+   * 5. EXCELJS LOADER
+   * ========================================================= */
 
   async function loadExcelJS() {
     if (window.ExcelJS) {
@@ -206,7 +279,9 @@
 
     if (window.__TARBIYAH_EXCELJS_PROMISE) {
       await window.__TARBIYAH_EXCELJS_PROMISE;
+
       STATE.excelReady = Boolean(window.ExcelJS);
+
       return window.ExcelJS;
     }
 
@@ -218,12 +293,18 @@
         script.async = true;
 
         script.onload = () => {
-          if (window.ExcelJS) resolve(window.ExcelJS);
-          else reject(new Error("ExcelJS gagal dimuat."));
+          if (window.ExcelJS) {
+            resolve(window.ExcelJS);
+          } else {
+            reject(new Error("ExcelJS gagal dimuat."));
+          }
         };
 
-        script.onerror = () =>
-          reject(new Error("Tidak dapat memuat pustaka ExcelJS."));
+        script.onerror = () => {
+          reject(
+            new Error("Tidak dapat memuat pustaka ExcelJS.")
+          );
+        };
 
         document.head.appendChild(script);
       }
@@ -232,25 +313,37 @@
     await window.__TARBIYAH_EXCELJS_PROMISE;
 
     STATE.excelReady = Boolean(window.ExcelJS);
+
     return window.ExcelJS;
   }
+
+  /* =========================================================
+   * 6. SESSION & ROLE
+   * ========================================================= */
 
   async function getCurrentSession() {
     const api = window.TARBIYAH_PRESENSI_API;
 
     if (api && typeof api.getCurrentUser === "function") {
       const user = await api.getCurrentUser();
+
       if (user) return user;
     }
 
     const supabase = getSupabase();
-    if (!supabase) throw new Error("Supabase belum tersedia.");
+
+    if (!supabase) {
+      throw new Error("Supabase belum tersedia.");
+    }
 
     const { data, error } = await supabase.auth.getUser();
 
     if (error) throw error;
-    if (!data || !data.user) {
-      throw new Error("Sesi pengguna tidak ditemukan. Silakan login kembali.");
+
+    if (!data?.user) {
+      throw new Error(
+        "Sesi pengguna tidak ditemukan. Silakan login kembali."
+      );
     }
 
     return data.user;
@@ -266,8 +359,9 @@
       if (result) return [result];
     }
 
-    const user = STATE.user;
-    if (user && Array.isArray(user.roles)) return user.roles;
+    if (STATE.user && Array.isArray(STATE.user.roles)) {
+      return STATE.user.roles;
+    }
 
     return [];
   }
@@ -296,11 +390,23 @@
     log("Identitas siap:", STATE.role);
   }
 
+  /* =========================================================
+   * 7. DATABASE FETCH & ACCESS SCOPE
+   * ========================================================= */
+
   async function fetchAllRows(tableName, configureQuery) {
     const supabase = getSupabase();
     const output = [];
 
-    for (let offset = 0; ; offset += CONFIG.pageSize) {
+    if (!supabase) {
+      throw new Error("Koneksi Supabase tidak tersedia.");
+    }
+
+    for (
+      let offset = 0;
+      ;
+      offset += CONFIG.pageSize
+    ) {
       let query = supabase
         .from(tableName)
         .select("*")
@@ -319,6 +425,7 @@
       }
 
       const rows = data || [];
+
       output.push(...rows);
 
       if (rows.length < CONFIG.pageSize) break;
@@ -328,7 +435,10 @@
   }
 
   async function fetchRowsByMemberIds(tableName, memberIds) {
-    const ids = [...new Set((memberIds || []).filter(Boolean))];
+    const ids = [
+      ...new Set((memberIds || []).filter(Boolean))
+    ];
+
     if (!ids.length) return [];
 
     const output = [];
@@ -343,8 +453,9 @@
         start + CONFIG.memberChunkSize
       );
 
-      const rows = await fetchAllRows(tableName, query =>
-        query.in("member_id", chunk)
+      const rows = await fetchAllRows(
+        tableName,
+        query => query.in("member_id", chunk)
       );
 
       output.push(...rows);
@@ -367,7 +478,11 @@
       );
 
       const memberIds = [
-        ...new Set(assignments.map(row => row.member_id).filter(Boolean))
+        ...new Set(
+          assignments
+            .map(row => row.member_id)
+            .filter(Boolean)
+        )
       ];
 
       if (!memberIds.length) return [];
@@ -384,8 +499,9 @@
           start + CONFIG.memberChunkSize
         );
 
-        const rows = await fetchAllRows(TABLE.members, query =>
-          query.in("id", chunk)
+        const rows = await fetchAllRows(
+          TABLE.members,
+          query => query.in("id", chunk)
         );
 
         members.push(...rows);
@@ -396,8 +512,9 @@
 
     if (!STATE.memberId) return [];
 
-    return fetchAllRows(TABLE.members, query =>
-      query.eq("id", STATE.memberId)
+    return fetchAllRows(
+      TABLE.members,
+      query => query.eq("id", STATE.memberId)
     );
   }
 
@@ -412,7 +529,10 @@
       return fetchAllRows(tableName);
     }
 
-    return fetchRowsByMemberIds(tableName, getMemberIds());
+    return fetchRowsByMemberIds(
+      tableName,
+      getMemberIds()
+    );
   }
 
   async function fetchScopedLatestAttendance() {
@@ -434,11 +554,18 @@
     let agendas = [];
 
     try {
-      agendas = await fetchAllRows(TABLE.agendas, query =>
-        query.in("status", ["published", "completed"])
+      agendas = await fetchAllRows(
+        TABLE.agendas,
+        query => query.in(
+          "status",
+          ["published", "completed"]
+        )
       );
     } catch (error) {
-      warn("Inventaris agenda terbaru tidak dapat dimuat:", error.message);
+      warn(
+        "Inventaris agenda terbaru tidak dapat dimuat:",
+        error.message
+      );
     }
 
     STATE.agendas = agendas;
@@ -449,7 +576,9 @@
   async function fetchProfiles() {
     const userIds = [
       ...new Set(
-        STATE.members.map(member => member.user_id).filter(Boolean)
+        STATE.members
+          .map(member => member.user_id)
+          .filter(Boolean)
       )
     ];
 
@@ -467,8 +596,9 @@
         start + CONFIG.memberChunkSize
       );
 
-      const rows = await fetchAllRows(TABLE.profiles, query =>
-        query.in("id", chunk)
+      const rows = await fetchAllRows(
+        TABLE.profiles,
+        query => query.in("id", chunk)
       );
 
       output.push(...rows);
@@ -477,94 +607,9 @@
     return output;
   }
 
-  function mapById(rows) {
-    return new Map(
-      (rows || [])
-        .filter(row => row && row.id)
-        .map(row => [row.id, row])
-    );
-  }
-
-  function firstValue(...values) {
-    for (const value of values) {
-      if (value !== undefined && value !== null && value !== "") {
-        return value;
-      }
-    }
-    return "";
-  }
-
-  function memberName(member, profile) {
-    return firstValue(
-      member?.full_name,
-      member?.name,
-      member?.nama,
-      profile?.full_name,
-      profile?.name,
-      profile?.display_name,
-      member?.username,
-      ""
-    );
-  }
-
-  function formatDate(value) {
-    if (!value) return "";
-
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return value;
-
-    return date;
-  }
-
-  function addWorksheet(workbook, name, columns, rows) {
-    const sheet = workbook.addWorksheet(name);
-
-    sheet.columns = columns.map(column => ({
-      header: column.header,
-      key: column.key,
-      width: column.width || 20
-    }));
-
-    if (rows?.length) {
-      sheet.addRows(rows);
-    }
-
-    sheet.views = [{ state: "frozen", ySplit: 1 }];
-    sheet.autoFilter = {
-      from: "A1",
-      to: {
-        row: 1,
-        column: Math.max(columns.length, 1)
-      }
-    };
-
-    sheet.getRow(1).font = {
-      bold: true,
-      color: { argb: "FFFFFFFF" }
-    };
-
-    sheet.getRow(1).fill = {
-      type: "pattern",
-      pattern: "solid",
-      fgColor: { argb: "FF047857" }
-    };
-
-    sheet.getRow(1).alignment = {
-      vertical: "middle",
-      wrapText: true
-    };
-
-    sheet.eachRow((row, rowNumber) => {
-      if (rowNumber > 1) {
-        row.alignment = {
-          vertical: "top",
-          wrapText: true
-        };
-      }
-    });
-
-    return sheet;
-  }
+  /* =========================================================
+   * 8. EXPORT DATA MAPPING
+   * ========================================================= */
 
   function createMemberRows(profiles) {
     const profileMap = mapById(profiles);
@@ -587,7 +632,10 @@
           member.phone_number,
           member.no_hp
         ),
-        status: firstValue(member.status, member.member_status),
+        status: firstValue(
+          member.status,
+          member.member_status
+        ),
         created_at: formatDate(member.created_at)
       };
     });
@@ -630,7 +678,10 @@
         archive_reason: row.archive_reason || "",
         archive_changed_at: formatDate(row.archive_changed_at),
         archive_changed_by: row.archive_changed_by || "",
-        recorded_by: firstValue(row.recorded_by, row.scanned_by),
+        recorded_by: firstValue(
+          row.recorded_by,
+          row.scanned_by
+        ),
         created_at: formatDate(row.created_at),
         updated_at: formatDate(row.updated_at)
       };
@@ -655,10 +706,25 @@
       source_type: "Agenda kajian terbaru",
       id: row.id || "",
       meeting_number: row.meeting_number ?? "",
-      meeting_date: firstValue(row.meeting_date, row.agenda_date, row.date),
-      title: firstValue(row.title, row.agenda_title, row.name),
-      location: firstValue(row.location_name, row.location, row.place),
-      description: firstValue(row.description, row.notes),
+      meeting_date: firstValue(
+        row.meeting_date,
+        row.agenda_date,
+        row.date
+      ),
+      title: firstValue(
+        row.title,
+        row.agenda_title,
+        row.name
+      ),
+      location: firstValue(
+        row.location_name,
+        row.location,
+        row.place
+      ),
+      description: firstValue(
+        row.description,
+        row.notes
+      ),
       status: row.status || "",
       archive_reason: "",
       created_at: formatDate(row.created_at)
@@ -694,19 +760,36 @@
       { item: "Versi modul", value: CONFIG.version },
       { item: "Waktu ekspor", value: new Date() },
       { item: "Peran pengguna", value: STATE.role },
-      { item: "Cakupan data", value: isAdmin()
-        ? "Seluruh data yang diizinkan RLS"
-        : STATE.role === "mentor"
-          ? "Anggota binaan aktif"
-          : "Data anggota sendiri"
+      {
+        item: "Cakupan data",
+        value: isAdmin()
+          ? "Seluruh data yang diizinkan RLS"
+          : STATE.role === "mentor"
+            ? "Anggota binaan aktif"
+            : "Data anggota sendiri"
       },
       { item: "Jumlah anggota", value: data.members.length },
       { item: "Presensi aktif", value: data.latest.length },
-      { item: "Arsip presensi pertemuan", value: data.meetingAttendance.length },
-      { item: "Arsip presensi topik", value: data.topicAttendance.length },
-      { item: "Inventaris pertemuan historis", value: data.meetings.length },
-      { item: "Agenda kajian terbaru", value: data.agendas.length },
-      { item: "Inventaris topik", value: data.topics.length },
+      {
+        item: "Arsip presensi pertemuan",
+        value: data.meetingAttendance.length
+      },
+      {
+        item: "Arsip presensi topik",
+        value: data.topicAttendance.length
+      },
+      {
+        item: "Inventaris pertemuan historis",
+        value: data.meetings.length
+      },
+      {
+        item: "Agenda kajian terbaru",
+        value: data.agendas.length
+      },
+      {
+        item: "Inventaris topik",
+        value: data.topics.length
+      },
       {
         item: "Catatan",
         value: "Inventaris bukan catatan presensi dan tidak dihitung sebagai kehadiran."
@@ -714,10 +797,68 @@
     ];
   }
 
+  /* =========================================================
+   * 9. EXPORT WORKBOOK
+   * ========================================================= */
+
+  function addWorksheet(workbook, name, columns, rows) {
+    const sheet = workbook.addWorksheet(name);
+
+    sheet.columns = columns.map(column => ({
+      header: column.header,
+      key: column.key,
+      width: column.width || 20
+    }));
+
+    if (rows?.length) {
+      sheet.addRows(rows);
+    }
+
+    sheet.views = [{ state: "frozen", ySplit: 1 }];
+
+    sheet.autoFilter = {
+      from: "A1",
+      to: {
+        row: 1,
+        column: Math.max(columns.length, 1)
+      }
+    };
+
+    sheet.getRow(1).font = {
+      bold: true,
+      color: { argb: "FFFFFFFF" }
+    };
+
+    sheet.getRow(1).fill = {
+      type: "pattern",
+      pattern: "solid",
+      fgColor: { argb: "FF047857" }
+    };
+
+    sheet.getRow(1).alignment = {
+      vertical: "middle",
+      wrapText: true
+    };
+
+    sheet.eachRow((row, rowNumber) => {
+      if (rowNumber > 1) {
+        row.alignment = {
+          vertical: "top",
+          wrapText: true
+        };
+      }
+    });
+
+    return sheet;
+  }
+
   async function exportWorkbook() {
     if (STATE.busy) return;
 
-    setBusy(true, "Mengambil data presensi sesuai hak akses...");
+    setBusy(
+      true,
+      "Mengambil data presensi sesuai hak akses..."
+    );
 
     try {
       const ExcelJS = await loadExcelJS();
@@ -807,7 +948,11 @@
         workbook,
         "Data Presensi",
         attendanceColumns,
-        createAttendanceRows(latest, STATE.members, profiles)
+        createAttendanceRows(
+          latest,
+          STATE.members,
+          profiles
+        )
       );
 
       addWorksheet(
@@ -869,7 +1014,10 @@
           { header: "Alasan Arsip", key: "archive_reason", width: 35 },
           { header: "Dibuat Pada", key: "created_at", width: 25 }
         ],
-        createTopicInventoryRows(inventory.topics, inventory.meetings)
+        createTopicInventoryRows(
+          inventory.topics,
+          inventory.meetings
+        )
       );
 
       addWorksheet(
@@ -882,7 +1030,7 @@
         [
           {
             section: "Data Presensi",
-            description: "Data presensi aktif. Sheet ini menjadi sumber format untuk Import."
+            description: "Data presensi aktif. Sheet ini merupakan hasil ekspor dan bukan otomatis menjadi format Import."
           },
           {
             section: "Arsip Presensi Pertemuan",
@@ -894,7 +1042,7 @@
           },
           {
             section: "Inventaris Pertemuan",
-            description: "Daftar pertemuan historis dan agenda kajian terbaru. Baris inventaris bukan bukti kehadiran."
+            description: "Daftar pertemuan historis dan agenda kajian terbaru. Inventaris bukan bukti kehadiran."
           },
           {
             section: "Inventaris Topik",
@@ -902,7 +1050,7 @@
           },
           {
             section: "Import",
-            description: "Import hanya membaca sheet Data Presensi dan hanya untuk Admin/Super Admin."
+            description: "Import hanya untuk presensi aktif melalui Edge Function dan hanya untuk Admin/Super Admin."
           },
           {
             section: "Keamanan",
@@ -910,12 +1058,13 @@
           },
           {
             section: "Waktu Kehadiran",
-            description: "Kolom attended_at dipertahankan dari sumber. Tidak diganti dengan created_at."
+            description: "Kolom attended_at dipertahankan dari sumber dan tidak diganti dengan created_at."
           }
         ]
       );
 
       const buffer = await workbook.xlsx.writeBuffer();
+
       const blob = new Blob(
         [buffer],
         {
@@ -925,11 +1074,11 @@
 
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
-
       const date = new Date().toISOString().slice(0, 10);
 
       link.href = url;
-      link.download = `${CONFIG.workbookName}_${date}.xlsx`;
+      link.download =
+        `${CONFIG.workbookName}_${date}.xlsx`;
 
       document.body.appendChild(link);
       link.click();
@@ -954,37 +1103,58 @@
 
     } catch (error) {
       console.error(error);
+
       showMessage(
-        error.message || "Ekspor gagal. Periksa koneksi dan hak akses.",
+        error.message ||
+        "Ekspor gagal. Periksa koneksi dan hak akses.",
         "error"
       );
+
     } finally {
       setBusy(false);
       updateActionButtons();
     }
   }
 
+  
+  /* =========================================================
+   * 10. IMPORT TEMPLATE
+   * ========================================================= */
+
   function addImportTemplateSheet(workbook) {
     const sheet = workbook.addWorksheet("Data Presensi");
 
     sheet.columns = [
       { header: "agenda_id", key: "agenda_id", width: 38 },
-      { header: "member_id", key: "member_id", width: 38 },
-      { header: "attendance_status", key: "attendance_status", width: 22 },
-      { header: "attendance_note", key: "attendance_note", width: 35 },
+      { header: "member_number", key: "member_number", width: 22 },
+      { header: "full_name", key: "full_name", width: 32 },
+      { header: "status", key: "status", width: 18 },
+      { header: "reason", key: "reason", width: 35 },
       { header: "attended_at", key: "attended_at", width: 28 }
     ];
 
     sheet.addRow({
       agenda_id: "",
-      member_id: "",
-      attendance_status: "hadir",
-      attendance_note: "",
+      member_number: "",
+      full_name: "",
+      status: "hadir",
+      reason: "",
       attended_at: ""
     });
 
     sheet.views = [{ state: "frozen", ySplit: 1 }];
+
     sheet.getRow(1).font = { bold: true };
+    sheet.getRow(1).alignment = {
+      vertical: "middle",
+      wrapText: true
+    };
+
+    sheet.getRow(1).fill = {
+      type: "pattern",
+      pattern: "solid",
+      fgColor: { argb: "FF047857" }
+    };
 
     return sheet;
   }
@@ -1005,23 +1175,41 @@
       addImportTemplateSheet(workbook);
 
       const guide = workbook.addWorksheet("Petunjuk");
+
       guide.addRows([
         ["PETUNJUK IMPORT PRESENSI TARBIYAH"],
-        ["Gunakan sheet Data Presensi untuk mengisi data."],
+        ["Isi data hanya pada sheet Data Presensi."],
         ["agenda_id wajib diisi dengan ID agenda yang valid."],
-        ["member_id wajib diisi dengan ID anggota yang valid."],
-        ["attendance_status wajib diisi sesuai status yang diterima sistem."],
-        ["attendance_note boleh dikosongkan."],
-        ["attended_at boleh dikosongkan jika tidak tersedia."],
+        ["member_number wajib diisi sesuai nomor anggota di TARBIYAH."],
+        ["full_name wajib diisi sesuai nama anggota."],
+        ["status hanya menerima: hadir, izin, sakit, atau alpa."],
+        ["reason wajib diisi untuk status izin dan sakit."],
+        ["reason boleh dikosongkan untuk status hadir dan alpa."],
+        ["attended_at wajib diisi untuk status hadir."],
+        ["Untuk status izin, sakit, dan alpa, waktu kehadiran ditentukan server berdasarkan agenda."],
+        ["Gunakan format tanggal Excel atau tanggal-waktu yang dapat dibaca sistem."],
         ["Jangan mengubah nama kolom."],
+        ["Satu file dapat berisi beberapa agenda, tetapi setiap baris harus memiliki agenda_id."],
         ["Import hanya untuk Admin dan Super Admin."],
-        ["Data historis tidak boleh dimasukkan melalui fitur ini."]
+        ["Data historis tidak boleh dimasukkan melalui fitur ini."],
+        ["Data yang sudah tercatat tidak akan ditimpa oleh proses import."]
       ]);
 
+      guide.getColumn(1).width = 115;
+      guide.getColumn(1).alignment = {
+        vertical: "top",
+        wrapText: true
+      };
+      guide.getRow(1).font = { bold: true, size: 14 };
+
       const buffer = await workbook.xlsx.writeBuffer();
-      const blob = new Blob([buffer], {
-        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-      });
+
+      const blob = new Blob(
+        [buffer],
+        {
+          type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        }
+      );
 
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
@@ -1039,82 +1227,113 @@
 
     } catch (error) {
       console.error(error);
-      showMessage(error.message || "Gagal membuat template.", "error");
+
+      showMessage(
+        error.message || "Gagal membuat template.",
+        "error"
+      );
+
     } finally {
       setBusy(false);
+      updateActionButtons();
     }
   }
 
-  async function loadAgendaOptions() {
-    const select = DOM.agenda || $("#px-agenda");
-    if (!select) return;
+  /* =========================================================
+   * 11. IMPORT NORMALIZATION & VALIDATION
+   * ========================================================= */
 
-    try {
-      const agendas = await fetchAllRows(TABLE.agendas, query =>
-        query.in("status", ["published", "completed"])
-      );
-
-      STATE.agendas = agendas;
-
-      const currentValue = select.value;
-
-      select.innerHTML =
-        '<option value="">Pilih agenda kajian</option>';
-
-      agendas.forEach(agenda => {
-        const option = document.createElement("option");
-
-        option.value = agenda.id;
-
-        const title = firstValue(
-          agenda.title,
-          agenda.agenda_title,
-          agenda.name,
-          "Agenda tanpa judul"
-        );
-
-        const date = firstValue(
-          agenda.meeting_date,
-          agenda.agenda_date,
-          agenda.date
-        );
-
-        option.textContent = date
-          ? `${title} — ${date}`
-          : title;
-
-        select.appendChild(option);
-      });
-
-      if (
-        currentValue &&
-        agendas.some(item => item.id === currentValue)
-      ) {
-        select.value = currentValue;
-      }
-
-    } catch (error) {
-      warn("Gagal memuat daftar agenda:", error);
-      showMessage(
-        "Daftar agenda tidak dapat dimuat. Periksa hak akses dan koneksi.",
-        "error"
-      );
+  function normalizeExcelDate(value) {
+    if (
+      value === null ||
+      value === undefined ||
+      value === ""
+    ) {
+      return null;
     }
+
+    let date = null;
+
+    if (value instanceof Date) {
+      date = value;
+    } else if (
+      typeof value === "object" &&
+      value.result !== undefined
+    ) {
+      return normalizeExcelDate(value.result);
+    } else if (
+      typeof value === "object" &&
+      value.text !== undefined
+    ) {
+      return normalizeExcelDate(value.text);
+    } else if (typeof value === "number") {
+      // Excel serial date: jumlah hari sejak 1 Januari 1900.
+      const excelEpoch = Date.UTC(1899, 11, 30);
+      date = new Date(
+        excelEpoch + Math.round(value * 86400000)
+      );
+    } else {
+      const textValue = String(value).trim();
+
+      if (!textValue) return null;
+
+      date = new Date(textValue);
+    }
+
+    if (!date || Number.isNaN(date.getTime())) {
+      return null;
+    }
+
+    return date.toISOString();
   }
 
   function normalizeImportRow(row, index) {
-    const get = key => row[key] ?? row[key.toUpperCase()] ?? "";
+    const get = key => {
+      if (Object.prototype.hasOwnProperty.call(row, key)) {
+        return row[key];
+      }
+
+      const upper = key.toUpperCase();
+
+      if (Object.prototype.hasOwnProperty.call(row, upper)) {
+        return row[upper];
+      }
+
+      return "";
+    };
 
     return {
       rowNumber: index + 2,
-      agenda_id: String(get("agenda_id")).trim(),
-      member_id: String(get("member_id")).trim(),
-      attendance_status: String(
-        get("attendance_status")
+
+      agenda_id: String(
+        get("agenda_id") ?? ""
+      ).trim(),
+
+      member_number: String(
+        get("member_number") ?? ""
+      ).trim(),
+
+      full_name: String(
+        get("full_name") ?? ""
+      ).trim(),
+
+      status: String(
+        get("status") ?? ""
       ).trim().toLowerCase(),
-      attendance_note: String(get("attendance_note") || "").trim(),
-      attended_at: get("attended_at") || null
+
+      reason: String(
+        get("reason") ?? ""
+      ).trim(),
+
+      attended_at: normalizeExcelDate(
+        get("attended_at")
+      )
     };
+  }
+
+  function isValidUUID(value) {
+    return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+      .test(String(value || ""));
   }
 
   function validateImportRows(rows) {
@@ -1122,7 +1341,10 @@
     const valid = [];
 
     if (!Array.isArray(rows) || !rows.length) {
-      errors.push("Tidak ditemukan baris data pada sheet Data Presensi.");
+      errors.push(
+        "Tidak ditemukan baris data pada sheet Data Presensi."
+      );
+
       return { valid, errors };
     }
 
@@ -1130,6 +1352,7 @@
       errors.push(
         `Jumlah baris melebihi batas ${CONFIG.maxImportRows}.`
       );
+
       return { valid, errors };
     }
 
@@ -1141,30 +1364,69 @@
 
       if (!item.agenda_id) {
         rowErrors.push("agenda_id kosong");
+      } else if (!isValidUUID(item.agenda_id)) {
+        rowErrors.push("agenda_id bukan UUID yang valid");
       }
 
-      if (!item.member_id) {
-        rowErrors.push("member_id kosong");
+      if (!item.member_number) {
+        rowErrors.push("member_number kosong");
       }
 
-      if (!item.attendance_status) {
-        rowErrors.push("attendance_status kosong");
+      if (!item.full_name) {
+        rowErrors.push("full_name kosong");
+      }
+
+      if (!item.status) {
+        rowErrors.push("status kosong");
+      } else if (
+        !CONFIG.allowedAttendanceStatus.includes(item.status)
+      ) {
+        rowErrors.push(
+          "status harus hadir, izin, sakit, atau alpa"
+        );
+      }
+
+      if (
+        ["izin", "sakit"].includes(item.status) &&
+        !item.reason
+      ) {
+        rowErrors.push(
+          `reason wajib diisi untuk status ${item.status}`
+        );
+      }
+
+      if (
+        item.status === "hadir" &&
+        !item.attended_at
+      ) {
+        rowErrors.push(
+          "attended_at wajib diisi untuk status hadir"
+        );
+      }
+
+      if (
+        item.status !== "hadir" &&
+        item.attended_at
+      ) {
+        rowErrors.push(
+          "attended_at hanya diisi untuk status hadir"
+        );
       }
 
       const duplicateKey =
-        `${item.agenda_id}:${item.member_id}`;
+        `${item.agenda_id}:${item.member_number.toLowerCase()}`;
 
       if (seen.has(duplicateKey)) {
-        rowErrors.push("kombinasi agenda dan anggota duplikat");
+        rowErrors.push(
+          "kombinasi agenda dan nomor anggota duplikat dalam file"
+        );
       }
 
       seen.add(duplicateKey);
 
-      if (item.agenda_id && item.member_id && item.attendance_status) {
-        if (!rowErrors.length) valid.push(item);
-      }
-
-      if (rowErrors.length) {
+      if (!rowErrors.length) {
+        valid.push(item);
+      } else {
         errors.push(
           `Baris ${item.rowNumber}: ${rowErrors.join(", ")}.`
         );
@@ -1174,10 +1436,16 @@
     return { valid, errors };
   }
 
-  async function readImportFile(file) {
-    if (!file) throw new Error("Pilih file Excel terlebih dahulu.");
+  /* =========================================================
+   * 12. READ EXCEL FILE
+   * ========================================================= */
 
-    if (!/\.(xlsx)$/i.test(file.name)) {
+  async function readImportFile(file) {
+    if (!file) {
+      throw new Error("Pilih file Excel terlebih dahulu.");
+    }
+
+    if (!/\.xlsx$/i.test(file.name)) {
       throw new Error("Format file harus .xlsx.");
     }
 
@@ -1188,26 +1456,35 @@
     const ExcelJS = await loadExcelJS();
     const workbook = new ExcelJS.Workbook();
 
-    await workbook.xlsx.load(await file.arrayBuffer());
+    await workbook.xlsx.load(
+      await file.arrayBuffer()
+    );
 
     const sheet = workbook.getWorksheet("Data Presensi");
 
     if (!sheet) {
-      throw new Error('Sheet "Data Presensi" tidak ditemukan.');
+      throw new Error(
+        'Sheet "Data Presensi" tidak ditemukan.'
+      );
     }
 
     const headers = [];
 
-    sheet.getRow(1).eachCell((cell, columnNumber) => {
-      headers[columnNumber] = String(
-        cell.value ?? ""
-      ).trim().toLowerCase();
-    });
+    sheet.getRow(1).eachCell(
+      (cell, columnNumber) => {
+        headers[columnNumber] = String(
+          cell.value ?? ""
+        ).trim().toLowerCase();
+      }
+    );
 
     const required = [
       "agenda_id",
-      "member_id",
-      "attendance_status"
+      "member_number",
+      "full_name",
+      "status",
+      "reason",
+      "attended_at"
     ];
 
     const missing = required.filter(
@@ -1216,13 +1493,17 @@
 
     if (missing.length) {
       throw new Error(
-        `Kolom wajib tidak ditemukan: ${missing.join(", ")}`
+        `Kolom wajib tidak ditemukan: ${missing.join(", ")}. Unduh template terbaru untuk memastikan format kolom.`
       );
     }
 
     const rows = [];
 
-    for (let rowNumber = 2; rowNumber <= sheet.rowCount; rowNumber++) {
+    for (
+      let rowNumber = 2;
+      rowNumber <= sheet.rowCount;
+      rowNumber++
+    ) {
       const row = sheet.getRow(rowNumber);
       const item = {};
 
@@ -1232,18 +1513,26 @@
         const cell = row.getCell(columnNumber);
         let value = cell.value;
 
-        if (value && typeof value === "object" && value.text) {
-          value = value.text;
+        if (
+          value &&
+          typeof value === "object" &&
+          !(value instanceof Date)
+        ) {
+          if (value.text !== undefined) {
+            value = value.text;
+          } else if (value.result !== undefined) {
+            value = value.result;
+          }
         }
 
         item[header] = value ?? "";
       });
 
-      if (
-        Object.values(item).some(value =>
-          String(value ?? "").trim() !== ""
-        )
-      ) {
+      const hasValue = Object.values(item).some(value =>
+        String(value ?? "").trim() !== ""
+      );
+
+      if (hasValue) {
         rows.push(item);
       }
     }
@@ -1251,8 +1540,14 @@
     return rows;
   }
 
+  /* =========================================================
+   * 13. IMPORT PREVIEW
+   * ========================================================= */
+
   function renderPreview() {
-    const target = DOM.preview || $("#px-preview-area");
+    const target =
+      DOM.preview || $("#px-preview-area");
+
     if (!target) return;
 
     const rows = STATE.previewRows;
@@ -1260,7 +1555,7 @@
 
     let html = `
       <div class="px-preview-summary">
-        <strong>${rows.length}</strong> baris valid
+        <strong>${rows.length}</strong> baris lolos validasi awal
         <span>•</span>
         <strong>${errors.length}</strong> kesalahan
       </div>
@@ -1287,8 +1582,10 @@
               <tr>
                 <th>Baris</th>
                 <th>Agenda ID</th>
-                <th>Member ID</th>
+                <th>Nomor Anggota</th>
+                <th>Nama Anggota</th>
                 <th>Status</th>
+                <th>Alasan</th>
               </tr>
             </thead>
             <tbody>
@@ -1296,12 +1593,15 @@
                 <tr>
                   <td>${row.rowNumber}</td>
                   <td>${escapeHTML(row.agenda_id)}</td>
-                  <td>${escapeHTML(row.member_id)}</td>
-                  <td>${escapeHTML(row.attendance_status)}</td>
+                  <td>${escapeHTML(row.member_number)}</td>
+                  <td>${escapeHTML(row.full_name)}</td>
+                  <td>${escapeHTML(row.status)}</td>
+                  <td>${escapeHTML(row.reason)}</td>
                 </tr>
               `).join("")}
             </tbody>
           </table>
+
           ${rows.length > 100
             ? `<p>Pratinjau menampilkan 100 dari ${rows.length} baris.</p>`
             : ""}
@@ -1322,7 +1622,11 @@
     const file = fileInput?.files?.[0];
 
     if (!file) {
-      showMessage("Silakan pilih file Excel terlebih dahulu.", "warning");
+      showMessage(
+        "Silakan pilih file Excel terlebih dahulu.",
+        "warning"
+      );
+
       return;
     }
 
@@ -1348,17 +1652,19 @@
         );
       } else {
         showMessage(
-          `${result.valid.length} baris lolos validasi awal.`,
+          `${result.valid.length} baris lolos validasi awal. Pemeriksaan server tetap dilakukan saat Import.`,
           "success"
         );
       }
 
     } catch (error) {
       console.error(error);
+
       STATE.previewRows = [];
       STATE.validationErrors = [error.message];
 
       renderPreview();
+
       showMessage(error.message, "error");
 
     } finally {
@@ -1367,15 +1673,19 @@
     }
   }
 
+  /* =========================================================
+   * 14. DATABASE PRE-CHECK
+   * ========================================================= */
+
   async function verifyImportRowsAgainstDatabase(rows) {
     const supabase = getSupabase();
 
+    if (!supabase) {
+      throw new Error("Koneksi Supabase tidak tersedia.");
+    }
+
     const agendaIds = [
       ...new Set(rows.map(row => row.agenda_id))
-    ];
-
-    const memberIds = [
-      ...new Set(rows.map(row => row.member_id))
     ];
 
     const agendas = [];
@@ -1396,18 +1706,26 @@
         .in("id", chunk);
 
       if (error) throw error;
+
       agendas.push(...(data || []));
     }
 
     const agendaMap = mapById(agendas);
-    const allowedAgendaStatuses = ["published", "completed"];
+
+    const allowedAgendaStatuses = [
+      "published",
+      "completed"
+    ];
 
     const missingAgendas = agendaIds.filter(id => {
       const agenda = agendaMap.get(id);
-      return !agenda ||
+
+      return (
+        !agenda ||
         !allowedAgendaStatuses.includes(
           String(agenda.status || "").toLowerCase()
-        );
+        )
+      );
     });
 
     if (missingAgendas.length) {
@@ -1416,32 +1734,60 @@
       );
     }
 
-    const accessibleMembers = await resolveAccessibleMembers();
-    const accessibleIds = new Set(
-      accessibleMembers.map(member => member.id)
-    );
+    const accessibleMembers =
+      await resolveAccessibleMembers();
 
-    const missingMembers = memberIds.filter(
-      id => !accessibleIds.has(id)
-    );
+    const memberMap = new Map();
+
+    accessibleMembers.forEach(member => {
+      const number = firstValue(
+        member.member_number,
+        member.member_no,
+        member.nomor_anggota
+      );
+
+      if (number !== "") {
+        memberMap.set(
+          String(number).trim().toLowerCase(),
+          member
+        );
+      }
+    });
+
+    const missingMembers = [];
+
+    rows.forEach(row => {
+      const key = row.member_number.toLowerCase();
+
+      if (!memberMap.has(key)) {
+        missingMembers.push(row.member_number);
+      }
+    });
 
     if (missingMembers.length) {
+      const uniqueMissing = [
+        ...new Set(missingMembers)
+      ];
+
       throw new Error(
-        "Terdapat Member ID yang tidak termasuk dalam cakupan akses akun ini."
+        `Nomor anggota berikut tidak ditemukan dalam cakupan akses akun: ${uniqueMissing.slice(0, 20).join(", ")}${uniqueMissing.length > 20 ? " dan lainnya" : ""}.`
       );
     }
 
     return true;
   }
 
+  /* =========================================================
+   * 15. EDGE FUNCTION INVOCATION
+   * ========================================================= */
+
   async function invokeImportFunction(agendaId, rows) {
     const supabase = getSupabase();
 
-    /*
-     * Kontrak pemanggilan dipertahankan:
-     * satu agenda per permintaan, dengan payload { agenda_id, rows }.
-     * Otorisasi dan validasi akhir tetap dilakukan Edge Function.
-     */
+    if (!supabase) {
+      throw new Error("Koneksi Supabase tidak tersedia.");
+    }
+
     const { data, error } = await supabase.functions.invoke(
       CONFIG.importFunction,
       {
@@ -1454,16 +1800,99 @@
 
     if (error) {
       throw new Error(
-        error.message || "Edge Function Import gagal dijalankan."
+        error.message ||
+        "Edge Function Import gagal dijalankan."
       );
     }
 
-    if (data?.error) {
-      throw new Error(data.error);
+    if (!data || typeof data !== "object" || Array.isArray(data)) {
+      throw new Error(
+        "Server mengembalikan respons Import yang tidak valid."
+      );
     }
 
-    return data || {};
+    if (data.success === false || data.error) {
+      throw new Error(
+        data.message ||
+        data.error ||
+        "Server menolak proses Import."
+      );
+    }
+
+    return data;
   }
+
+  /* =========================================================
+   * 16. IMPORT RESPONSE SUMMARY
+   * ========================================================= */
+
+  function readServerCount(result, keys) {
+    for (const key of keys) {
+      const value = result?.[key];
+
+      if (
+        value !== undefined &&
+        value !== null &&
+        Number.isFinite(Number(value))
+      ) {
+        return Number(value);
+      }
+    }
+
+    return null;
+  }
+
+  function summarizeImportResponse(result, sentCount) {
+    const successCount = readServerCount(
+      result,
+      ["success_count", "inserted_count", "inserted"]
+    );
+
+    const duplicateCount = readServerCount(
+      result,
+      ["duplicate_count", "duplicates"]
+    );
+
+    const failedCount = readServerCount(
+      result,
+      ["failed_count", "failure_count", "failed"]
+    );
+
+    const hasServerCounts =
+      successCount !== null ||
+      duplicateCount !== null ||
+      failedCount !== null;
+
+    if (!hasServerCounts) {
+      return {
+        confirmed: false,
+        sent: sentCount,
+        success: 0,
+        duplicate: 0,
+        failed: 0,
+        message:
+          "Server menerima permintaan, tetapi tidak memberikan jumlah hasil yang dapat diverifikasi."
+      };
+    }
+
+    const success = successCount ?? 0;
+    const duplicate = duplicateCount ?? 0;
+    const failed = failedCount ?? 0;
+
+    return {
+      confirmed:
+        success + duplicate + failed === sentCount,
+      sent: sentCount,
+      success,
+      duplicate,
+      failed,
+      message: ""
+    };
+  }
+
+  /* =========================================================
+   * 17. IMPORT EXECUTION
+   * ========================================================= */
 
   async function importValidatedRows() {
     if (STATE.busy) return;
@@ -1473,29 +1902,40 @@
         "Import hanya dapat dilakukan oleh Admin dan Super Admin.",
         "error"
       );
+
       return;
     }
 
-    if (!STATE.previewRows.length || STATE.validationErrors.length) {
+    if (
+      !STATE.previewRows.length ||
+      STATE.validationErrors.length
+    ) {
       showMessage(
         "Data belum valid. Silakan lakukan validasi terlebih dahulu.",
         "warning"
       );
+
       return;
     }
 
     const confirmed = window.confirm(
       `Anda akan mengimpor ${STATE.previewRows.length} baris presensi aktif.\n\n` +
-      "Data arsip historis tidak akan diubah.\n\n" +
+      "Data arsip historis tidak akan diubah.\n" +
+      "Data yang sudah tercatat tidak akan ditimpa.\n\n" +
       "Lanjutkan Import?"
     );
 
     if (!confirmed) return;
 
-    setBusy(true, "Memeriksa agenda dan anggota...");
+    setBusy(
+      true,
+      "Memeriksa agenda dan nomor anggota..."
+    );
 
     try {
-      await verifyImportRowsAgainstDatabase(STATE.previewRows);
+      await verifyImportRowsAgainstDatabase(
+        STATE.previewRows
+      );
 
       const grouped = new Map();
 
@@ -1505,23 +1945,29 @@
         }
 
         grouped.get(item.agenda_id).push({
-          member_id: item.member_id,
-          attendance_status: item.attendance_status,
-          attendance_note: item.attendance_note,
+          member_number: item.member_number,
+          full_name: item.full_name,
+          status: item.status,
+          reason: item.reason,
           attended_at: item.attended_at
         });
       });
 
-      let successRows = 0;
+      let totalSent = 0;
+      let totalSuccess = 0;
+      let totalDuplicate = 0;
+      let totalFailed = 0;
+      let responseUnverified = false;
+
       const reports = [];
 
-      for (const [agendaId, rows] of grouped.entries()) {
+      for (const [agendaId, agendaRows] of grouped.entries()) {
         for (
           let start = 0;
-          start < rows.length;
+          start < agendaRows.length;
           start += CONFIG.importBatchSize
         ) {
-          const batch = rows.slice(
+          const batch = agendaRows.slice(
             start,
             start + CONFIG.importBatchSize
           );
@@ -1531,39 +1977,82 @@
             batch
           );
 
-          successRows += batch.length;
+          const summary = summarizeImportResponse(
+            result,
+            batch.length
+          );
+
+          totalSent += batch.length;
+          totalSuccess += summary.success;
+          totalDuplicate += summary.duplicate;
+          totalFailed += summary.failed;
+
+          if (!summary.confirmed) {
+            responseUnverified = true;
+          }
 
           reports.push({
             agenda_id: agendaId,
             sent: batch.length,
+            summary,
             response: result
           });
+
+          // Respons gagal atau tidak lengkap tidak boleh
+          // dilaporkan sebagai seluruh baris berhasil.
+          if (
+            result.success === false ||
+            summary.failed > 0
+          ) {
+            throw new Error(
+              `Import agenda ${agendaId} tidak sepenuhnya berhasil. Berhasil: ${summary.success}, duplikat: ${summary.duplicate}, gagal: ${summary.failed}. Periksa hasil server sebelum mengirim ulang.`
+            );
+          }
         }
       }
 
-      STATE.previewRows = [];
-      STATE.validationErrors = [];
-      STATE.selectedFile = null;
+      const allConfirmed =
+        !responseUnverified &&
+        totalSuccess + totalDuplicate + totalFailed === totalSent;
 
-      if (DOM.file) DOM.file.value = "";
+      if (allConfirmed) {
+        STATE.previewRows = [];
+        STATE.validationErrors = [];
+        STATE.selectedFile = null;
 
-      if (DOM.preview) {
-        DOM.preview.innerHTML = "";
-        DOM.preview.hidden = true;
+        if (DOM.file) DOM.file.value = "";
+
+        if (DOM.preview) {
+          DOM.preview.innerHTML = "";
+          DOM.preview.hidden = true;
+        }
+
+        showMessage(
+          `Import selesai. Berhasil ditambahkan: ${totalSuccess}; duplikat/tidak ditimpa: ${totalDuplicate}; gagal: ${totalFailed}. Total dikirim: ${totalSent}.`,
+          totalFailed > 0 ? "warning" : "success"
+        );
+      } else {
+        showMessage(
+          `Permintaan Import telah dikirim sebanyak ${totalSent} baris, tetapi ringkasan hasil server belum dapat diverifikasi sepenuhnya. Jangan kirim ulang sebelum memeriksa data presensi.`,
+          "warning"
+        );
       }
 
-      showMessage(
-        `Permintaan Import berhasil dikirim. Total baris diproses: ${successRows}. Periksa ringkasan respons server.`,
-        "success"
-      );
-
-      log("Import selesai:", reports);
+      log("Ringkasan Import:", {
+        totalSent,
+        totalSuccess,
+        totalDuplicate,
+        totalFailed,
+        responseUnverified,
+        reports
+      });
 
     } catch (error) {
       console.error(error);
 
       showMessage(
-        error.message || "Import gagal. Tidak ada konfirmasi keberhasilan.",
+        error.message ||
+        "Import gagal. Periksa hasil server sebelum mencoba kembali.",
         "error"
       );
 
@@ -1573,8 +2062,9 @@
     }
   }
 
-   /* =========================================================
-   * 10. UI / PANEL
+  
+  /* =========================================================
+   * 18. UI / PANEL
    * ========================================================= */
 
   function injectStyles() {
@@ -1787,6 +2277,10 @@
     document.head.appendChild(style);
   }
 
+  /* =========================================================
+   * 19. PANEL MARKUP
+   * ========================================================= */
+
   function createPanelMarkup() {
     return `
       <section id="tarbiyah-presensi-excel"
@@ -1794,7 +2288,9 @@
 
         <div class="px-heading">
           <h3>📊 Import & Export Presensi</h3>
-          <span class="px-version">TARBIYAH v${CONFIG.version}</span>
+          <span class="px-version">
+            TARBIYAH v${CONFIG.version}
+          </span>
         </div>
 
         <p class="px-description">
@@ -1827,6 +2323,7 @@
 
           <div class="px-field">
             <label for="px-file">File Excel (.xlsx)</label>
+
             <input type="file"
                    id="px-file"
                    accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
@@ -1865,12 +2362,18 @@
     `;
   }
 
+  /* =========================================================
+   * 20. MOUNT PANEL
+   * ========================================================= */
+
   function mountPanel() {
     let root = $("#tarbiyah-presensi-excel");
 
     if (!root) {
       const wrapper = document.createElement("div");
+
       wrapper.innerHTML = createPanelMarkup().trim();
+
       root = wrapper.firstElementChild;
 
       const anchor = $(".attendance-panel");
@@ -1883,7 +2386,11 @@
         if (history?.parentNode) {
           history.parentNode.insertBefore(root, history);
         } else {
-          const main = $("main") || $(".main-content") || document.body;
+          const main =
+            $("main") ||
+            $(".main-content") ||
+            document.body;
+
           main.appendChild(root);
         }
       }
@@ -1902,35 +2409,50 @@
     }
 
     injectStyles();
+    updateActionButtons();
   }
+
+  /* =========================================================
+   * 21. EVENT HANDLER
+   * ========================================================= */
 
   function bindEvents() {
     const root = DOM.root;
-    if (!root || root.dataset.eventsBound === "true") return;
+
+    if (!root || root.dataset.eventsBound === "true") {
+      return;
+    }
 
     root.dataset.eventsBound = "true";
 
     root.addEventListener("click", event => {
       const button = event.target.closest("[data-px-action]");
+
       if (!button || !root.contains(button)) return;
 
       const action = button.dataset.pxAction;
 
       if (action === "export") {
         exportWorkbook();
+
       } else if (action === "template") {
         downloadTemplate();
+
       } else if (action === "choose") {
         DOM.file?.click();
+
       } else if (action === "validate") {
         validateSelectedFile();
+
       } else if (action === "import") {
         importValidatedRows();
       }
     });
 
     DOM.file?.addEventListener("change", () => {
-      STATE.selectedFile = DOM.file.files?.[0] || null;
+      STATE.selectedFile =
+        DOM.file.files?.[0] || null;
+
       STATE.previewRows = [];
       STATE.validationErrors = [];
 
@@ -1943,23 +2465,11 @@
       updateActionButtons();
     });
 
-    DOM.agenda?.addEventListener("change", () => {
-      STATE.previewRows = [];
-      STATE.validationErrors = [];
-
-      if (DOM.preview) {
-        DOM.preview.innerHTML = "";
-        DOM.preview.hidden = true;
-      }
-
-      updateActionButtons();
-    });
-
     updateActionButtons();
   }
 
   /* =========================================================
-   * 11. INITIALIZATION
+   * 22. INITIALIZATION
    * ========================================================= */
 
   async function init() {
@@ -1969,7 +2479,10 @@
       const supabase = getSupabase();
 
       if (!supabase) {
-        warn("Supabase belum tersedia. Modul menunggu inisialisasi.");
+        warn(
+          "Supabase belum tersedia. Modul menunggu inisialisasi."
+        );
+
         return;
       }
 
@@ -1977,10 +2490,6 @@
 
       mountPanel();
       bindEvents();
-
-      if (isAdmin()) {
-        await loadAgendaOptions();
-      }
 
       STATE.initialized = true;
 
@@ -1996,17 +2505,21 @@
         error
       );
 
-      const existingRoot = $("#tarbiyah-presensi-excel");
+      const existingRoot =
+        $("#tarbiyah-presensi-excel");
 
       if (existingRoot) {
         const message = $("#px-message", existingRoot);
 
         if (message) {
           message.textContent =
-            error.message || "Modul Presensi Excel gagal diinisialisasi.";
+            error.message ||
+            "Modul Presensi Excel gagal diinisialisasi.";
 
           message.dataset.type = "error";
-          message.className = "px-message px-message--error";
+          message.className =
+            "px-message px-message--error";
+
           message.hidden = false;
         }
       }
@@ -2021,19 +2534,25 @@
     );
 
     if (attempts >= 20) {
-      warn("Inisialisasi dihentikan setelah batas percobaan.");
+      warn(
+        "Inisialisasi dihentikan setelah batas percobaan."
+      );
+
       return;
     }
 
-    window.__TARBIYAH_PRESENSI_EXCEL_INIT_ATTEMPTS = attempts + 1;
+    window.__TARBIYAH_PRESENSI_EXCEL_INIT_ATTEMPTS =
+      attempts + 1;
 
     window.setTimeout(() => {
-      if (!STATE.initialized) init();
+      if (!STATE.initialized) {
+        init();
+      }
     }, 500);
   }
 
   /* =========================================================
-   * 12. PUBLIC API
+   * 23. PUBLIC API
    * ========================================================= */
 
   window.TARBIYAH_PRESENSI_EXCEL = Object.freeze({
@@ -2051,18 +2570,26 @@
         role: STATE.role,
         memberId: STATE.memberId,
         previewCount: STATE.previewRows.length,
-        validationErrorCount: STATE.validationErrors.length,
+        validationErrorCount:
+          STATE.validationErrors.length,
         busy: STATE.busy
       };
     }
   });
 
+  /* =========================================================
+   * 24. AUTO INITIALIZATION
+   * ========================================================= */
+
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", retryInit, {
-      once: true
-    });
+    document.addEventListener(
+      "DOMContentLoaded",
+      retryInit,
+      { once: true }
+    );
   } else {
     retryInit();
   }
 
 })();
+
