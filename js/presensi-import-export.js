@@ -2,7 +2,14 @@
 /* ============================================================
    TARBIYAH — PUSAT IMPORT / EXPORT PRESENSI
    File    : js/presensi-import-export.js
-   Version : 2.0.0
+   Version : 2.1.0
+
+   PEMBARUAN 2.1.0:
+   - Dropdown pemilihan agenda langsung dari Supabase.
+   - Agenda ID otomatis untuk baris Excel yang kosong.
+   - Agenda ID yang sudah terisi tidak ditimpa.
+   - Validasi tetap mendukung beberapa agenda berbeda.
+   - Admin tidak perlu mencari UUID secara manual.
 
    FITUR:
    - Export data terbaru dari Supabase.
@@ -12,17 +19,17 @@
    - Arsip Historis.
    - Dashboard Ringkasan.
    - Petunjuk Penggunaan.
-   - Import Excel ke Supabase melalui Edge Function.
+   - Import melalui Edge Function.
    - Validasi dan pratinjau sebelum penyimpanan.
    - Pengelompokan import berdasarkan agenda.
 
    KEAMANAN:
    - Tidak menggunakan service_role di browser.
-   - Identitas petugas ditentukan oleh Edge Function.
+   - Identitas petugas ditentukan Edge Function.
    - Import hanya untuk Admin dan Super Admin.
-   - Maksimal 500 baris per pemanggilan RPC.
+   - Maksimal 500 baris per pemanggilan.
    - Tidak menimpa catatan presensi yang sudah ada.
-   - Data duplikat ditangani oleh RPC.
+   - Duplikasi ditangani server.
    - Hak akses database tetap mengikuti RLS.
 ============================================================ */
 
@@ -34,7 +41,7 @@
     return;
   }
 
-  const VERSION = "2.0.0";
+  const VERSION = "2.1.0";
 
   const CONFIG = {
     excelLibrary:
@@ -43,6 +50,8 @@
     pageSize: 500,
     importBatchSize: 500,
     maxFileSize: 10 * 1024 * 1024,
+    maxImportRows: 5000,
+    maxAgendaOptions: 500,
 
     sheets: {
       dashboard: "Dashboard",
@@ -67,6 +76,10 @@
     roles: [],
     busy: false,
     excelPromise: null,
+
+    agendas: [],
+    selectedAgendaId: "",
+
     previewRows: [],
     previewInvalid: 0,
     lastImportResult: null
@@ -267,6 +280,21 @@
     }).format(date);
   }
 
+  function formatAgendaDate(value) {
+    if (!value) return "Tanggal tidak tersedia";
+
+    const date = new Date(value);
+
+    if (Number.isNaN(date.getTime())) {
+      return "Tanggal tidak tersedia";
+    }
+
+    return new Intl.DateTimeFormat("id-ID", {
+      dateStyle: "medium",
+      timeZone: "Asia/Jakarta"
+    }).format(date);
+  }
+
   function setMessage(message, type = "info") {
     const element = $("#px-message");
 
@@ -296,6 +324,12 @@
 
       button.disabled = false;
     });
+
+    const agendaSelect = $("#px-agenda");
+
+    if (agendaSelect) {
+      agendaSelect.disabled = state.busy;
+    }
   }
 
   function setBusy(value) {
@@ -370,15 +404,16 @@
       return value.toISOString();
     }
 
-    if (
-      typeof value === "object" &&
-      value !== null
-    ) {
+    if (typeof value === "object" && value !== null) {
       if (value.text !== undefined) {
         return String(value.text).trim();
       }
 
       if (value.result !== undefined) {
+        if (value.result instanceof Date) {
+          return value.result.toISOString();
+        }
+
         return String(value.result).trim();
       }
 
@@ -395,10 +430,45 @@
     return String(value).trim();
   }
 
+  function normalizeAttendanceTime(value) {
+    if (!value) return "";
+
+    if (value instanceof Date) {
+      return value.toISOString();
+    }
+
+    const text = String(value).trim();
+
+    if (!text) return "";
+
+    const timestamp = Date.parse(text);
+
+    if (Number.isNaN(timestamp)) {
+      return text;
+    }
+
+    return new Date(timestamp).toISOString();
+  }
+
   function addTextCell(row, value) {
     const td = document.createElement("td");
     td.textContent = String(value ?? "");
     row.appendChild(td);
+  }
+
+  function clearPreview() {
+    state.previewRows = [];
+    state.previewInvalid = 0;
+    state.lastImportResult = null;
+
+    const area = $("#px-preview-area");
+
+    if (area) {
+      area.replaceChildren();
+      area.classList.add("px-hidden");
+    }
+
+    updateActionButtons();
   }
 
   /* =========================================================
@@ -558,6 +628,42 @@
         display: none !important;
       }
 
+      .px-agenda-field {
+        margin-top: 14px;
+      }
+
+      .px-agenda-label {
+        display: block;
+        margin-bottom: 8px;
+        font-size: 11px;
+        font-weight: 800;
+        color: var(--text-primary);
+      }
+
+      .px-agenda-select {
+        width: 100%;
+        min-height: 46px;
+        padding: 10px 12px;
+        border: 1px solid var(--border-color);
+        border-radius: 10px;
+        background: var(--bg-secondary);
+        color: var(--text-primary);
+        font: inherit;
+        font-size: 12px;
+      }
+
+      .px-agenda-info {
+        margin-top: 9px;
+        padding: 11px;
+        border: 1px solid var(--border-color);
+        border-radius: 10px;
+        background: var(--bg-secondary);
+        color: var(--text-secondary);
+        font-size: 11px;
+        line-height: 1.7;
+        overflow-wrap: anywhere;
+      }
+
       .px-preview-wrap {
         max-height: 360px;
         margin-top: 14px;
@@ -696,12 +802,39 @@
           <h4>📥 Import Excel</h4>
 
           <p>
-            Pilih workbook, validasi struktur dan data,
-            periksa pratinjau, lalu konfirmasi sebelum
-            mengirim ke Supabase.
+            Pilih agenda kajian, pilih workbook,
+            validasi data, periksa pratinjau,
+            lalu konfirmasi sebelum mengirim ke Supabase.
           </p>
 
-          <div class="px-actions">
+          <div class="px-agenda-field">
+            <label
+              class="px-agenda-label"
+              for="px-agenda"
+            >
+              Pilih Agenda Kajian
+            </label>
+
+            <select
+              id="px-agenda"
+              class="px-agenda-select"
+            >
+              <option value="">
+                Memuat daftar agenda...
+              </option>
+            </select>
+
+            <div
+              id="px-agenda-info"
+              class="px-agenda-info"
+              aria-live="polite"
+            >
+              Pilih agenda untuk mengisi Agenda ID
+              pada baris Excel yang masih kosong.
+            </div>
+          </div>
+
+          <div class="px-actions" style="margin-top:14px">
             <button
               type="button"
               class="px-button"
@@ -740,7 +873,8 @@
 
       <div class="px-note">
         <strong>Ketentuan data:</strong><br>
-        • Nomor anggota dan Agenda ID wajib sesuai database.<br>
+        • Pilih agenda kajian sebelum validasi jika Agenda ID di Excel kosong.<br>
+        • Agenda ID yang sudah terisi tidak akan ditimpa.<br>
         • Status yang diterima: HADIR, IZIN, SAKIT, atau ALPA.<br>
         • Alasan wajib untuk status IZIN dan SAKIT.<br>
         • Waktu kehadiran wajib untuk status HADIR.<br>
@@ -769,7 +903,168 @@
   }
 
   /* =========================================================
-     7. DATA SUPABASE — PAGINATION
+     7. DATA AGENDA DARI SUPABASE
+  ========================================================= */
+
+  async function fetchAgendas() {
+    const client = getClient();
+
+    const { data, error } = await client
+      .from("kajian_agenda")
+      .select("id,title,starts_at,ends_at,location_name")
+      .order("starts_at", {
+        ascending: false
+      })
+      .limit(CONFIG.maxAgendaOptions);
+
+    if (error) {
+      throw new Error(
+        "Gagal mengambil daftar agenda kajian: " +
+        error.message
+      );
+    }
+
+    state.agendas = (data || []).filter(item =>
+      isUUID(item.id)
+    );
+
+    return state.agendas;
+  }
+
+  function getAgendaLabel(agenda) {
+    const title = String(
+      agenda.title || "Agenda tanpa judul"
+    ).trim();
+
+    const date = formatAgendaDate(agenda.starts_at);
+
+    return `${title} — ${date}`;
+  }
+
+  function renderAgendaOptions() {
+    const select = $("#px-agenda");
+    const info = $("#px-agenda-info");
+
+    if (!select) return;
+
+    const previousValue = state.selectedAgendaId;
+
+    select.replaceChildren();
+
+    const placeholder = document.createElement("option");
+
+    placeholder.value = "";
+    placeholder.textContent = state.agendas.length
+      ? "Pilih agenda kajian..."
+      : "Tidak ada agenda yang tersedia";
+
+    select.appendChild(placeholder);
+
+    state.agendas.forEach(agenda => {
+      const option = document.createElement("option");
+
+      option.value = agenda.id;
+      option.textContent = getAgendaLabel(agenda);
+
+      select.appendChild(option);
+    });
+
+    const stillExists = state.agendas.some(
+      agenda => agenda.id === previousValue
+    );
+
+    if (stillExists) {
+      select.value = previousValue;
+    } else {
+      state.selectedAgendaId = "";
+      select.value = "";
+    }
+
+    updateSelectedAgendaInfo();
+
+    if (info && !state.agendas.length) {
+      info.textContent =
+        "Daftar agenda kosong. Pastikan agenda sudah terdaftar " +
+        "dan akun memiliki izin membaca data agenda.";
+    }
+  }
+
+  function updateSelectedAgendaInfo() {
+    const info = $("#px-agenda-info");
+    const select = $("#px-agenda");
+
+    if (!info) return;
+
+    const agenda = state.agendas.find(
+      item => item.id === state.selectedAgendaId
+    );
+
+    if (!agenda) {
+      info.textContent =
+        "Belum ada agenda dipilih. Jika Agenda ID di Excel kosong, " +
+        "baris tersebut akan ditandai perlu perbaikan.";
+      return;
+    }
+
+    info.textContent =
+      `Agenda: ${agenda.title || "Tanpa judul"}\n` +
+      `Tanggal: ${formatDate(agenda.starts_at)}\n` +
+      `Lokasi: ${agenda.location_name || "Tidak tersedia"}\n` +
+      `Agenda ID: ${agenda.id}\n` +
+      "ID ini akan digunakan untuk baris Excel yang Agenda ID-nya kosong.";
+
+    if (select) {
+      select.value = state.selectedAgendaId;
+    }
+  }
+
+  async function refreshAgendas() {
+    const select = $("#px-agenda");
+
+    if (select) {
+      select.disabled = true;
+      select.innerHTML =
+        '<option value="">Memuat daftar agenda...</option>';
+    }
+
+    try {
+      await fetchAgendas();
+      renderAgendaOptions();
+
+      log("Daftar agenda berhasil dimuat.", {
+        count: state.agendas.length
+      });
+
+      return state.agendas;
+
+    } catch (error) {
+      console.error(
+        "[TARBIYAH EXCEL AGENDA]",
+        error
+      );
+
+      if (select) {
+        select.innerHTML =
+          '<option value="">Gagal memuat agenda</option>';
+      }
+
+      setMessage(
+        error.message ||
+        "Daftar agenda tidak dapat dimuat.",
+        "error"
+      );
+
+      throw error;
+
+    } finally {
+      if (select) {
+        select.disabled = state.busy;
+      }
+    }
+  }
+
+  /* =========================================================
+     8. DATA SUPABASE — PAGINATION
   ========================================================= */
 
   async function fetchAllAttendance(client, memberIds) {
@@ -925,7 +1220,7 @@
   }
 
   /* =========================================================
-     8. SUSUN DATA WORKBOOK
+     9. SUSUN DATA WORKBOOK
   ========================================================= */
 
   function prepareWorkbookRows(data) {
@@ -972,14 +1267,10 @@
         nama_anggota: profile.full_name || "",
         tanggal_agenda: agenda.starts_at || "",
         nama_agenda: agenda.title || "",
-
-        // Gunakan status yang benar-benar tersimpan.
         status_presensi: record.attendance_status || "",
-
         attended_at: record.attended_at || "",
         metode_presensi:
           record.attendance_method || "",
-
         scanned_by: record.scanned_by || "",
         catatan_alasan: record.manual_reason || ""
       };
@@ -992,7 +1283,7 @@
   }
 
   /* =========================================================
-     9. WORKBOOK PROFESIONAL
+     10. WORKBOOK PROFESIONAL
   ========================================================= */
 
   function addProfessionalTable(
@@ -1255,7 +1546,7 @@
       ["Tanggal", "Jangan mengarang tanggal atau waktu."],
       ["Status", "Status harus HADIR, IZIN, SAKIT, atau ALPA."],
       ["Nomor Anggota", "Nomor anggota digunakan server untuk menemukan anggota."],
-      ["Agenda ID", "Agenda ID harus berasal dari database."],
+      ["Agenda ID", "Jika kosong, pilih Agenda Kajian di panel Import sebelum validasi."],
       ["Waktu Kehadiran", "Wajib diisi untuk status HADIR dan harus berada dalam rentang agenda."],
       ["Alasan", "Wajib diisi untuk status IZIN dan SAKIT."],
       ["Import", "Import dilakukan setelah validasi dan konfirmasi Admin."],
@@ -1281,7 +1572,7 @@
   }
 
   /* =========================================================
-     10. EXPORT DATA LIVE
+     11. EXPORT DATA LIVE
   ========================================================= */
 
   async function exportLatestData() {
@@ -1335,7 +1626,7 @@
   }
 
   /* =========================================================
-     11. TEMPLATE KOSONG
+     12. TEMPLATE KOSONG
   ========================================================= */
 
   async function downloadTemplate() {
@@ -1360,7 +1651,7 @@
       );
 
       setMessage(
-        "Template kosong berhasil dibuat. Isi Agenda ID, Nomor Anggota, Status Presensi, serta kolom lain sesuai kebutuhan. Tidak ada data contoh yang direkayasa.",
+        "Template kosong berhasil dibuat. Isi Nomor Anggota, Status Presensi, Waktu Kehadiran jika HADIR, dan Alasan jika IZIN atau SAKIT. Agenda ID boleh dikosongkan jika Anda memilih agenda pada panel Import.",
         "success"
       );
 
@@ -1378,7 +1669,7 @@
   }
 
   /* =========================================================
-     12. PEMETAAN HEADER EXCEL
+     13. PEMETAAN HEADER EXCEL
   ========================================================= */
 
   function mapImportHeader(header) {
@@ -1419,7 +1710,7 @@
   }
 
   /* =========================================================
-     13. VALIDASI FILE IMPORT
+     14. VALIDASI FILE IMPORT
   ========================================================= */
 
   function validateImportRows(rows) {
@@ -1428,9 +1719,9 @@
     const seen = new Set();
 
     rows.forEach((row, index) => {
-      const line = index + 2;
+      const line = Number(row.__source_line || index + 2);
 
-      const agendaId = String(
+      let agendaId = String(
         row.agenda_id ?? ""
       ).trim();
 
@@ -1452,15 +1743,27 @@
         row.catatan_alasan ?? ""
       ).trim();
 
-      const attendedAt = String(
-        row.attended_at ?? ""
-      ).trim();
+      const attendedAt = normalizeAttendanceTime(
+        row.attended_at
+      );
 
       const errors = [];
 
+      /*
+       * Agenda ID kosong:
+       * gunakan agenda yang dipilih Admin.
+       *
+       * Agenda ID terisi:
+       * pertahankan nilai Excel.
+       */
+
+      if (!agendaId && state.selectedAgendaId) {
+        agendaId = state.selectedAgendaId;
+      }
+
       if (!isUUID(agendaId)) {
         errors.push(
-          "Agenda ID kosong atau bukan UUID."
+          "Agenda ID kosong atau bukan UUID. Pilih Agenda Kajian terlebih dahulu."
         );
       }
 
@@ -1531,12 +1834,13 @@
         );
       }
 
-      if (
-        isUUID(agendaId) &&
-        memberNumber
-      ) {
+      if (isUUID(agendaId) && memberNumber) {
         seen.add(duplicateKey);
       }
+
+      const agenda = state.agendas.find(
+        item => item.id === agendaId
+      );
 
       const output = {
         agenda_id: agendaId,
@@ -1546,11 +1850,11 @@
         reason,
         attended_at: attendedAt,
 
-        // Data tambahan untuk tampilan pratinjau.
         nama_anggota: fullName,
-        nama_agenda: String(
-          row.nama_agenda ?? ""
-        ).trim()
+        nama_agenda:
+          String(row.nama_agenda ?? "").trim() ||
+          agenda?.title ||
+          ""
       };
 
       if (errors.length) {
@@ -1571,7 +1875,7 @@
   }
 
   /* =========================================================
-     14. RENDER PREVIEW
+     15. RENDER PREVIEW
   ========================================================= */
 
   function renderPreview(result) {
@@ -1585,14 +1889,15 @@
     const counts = document.createElement("div");
     counts.className = "px-counts";
 
+    const agendaIds = new Set([
+      ...result.valid.map(item => item.data.agenda_id),
+      ...result.invalid.map(item => item.data.agenda_id)
+    ].filter(isUUID));
+
     [
       `Lolos pemeriksaan: ${result.valid.length}`,
       `Perlu perbaikan: ${result.invalid.length}`,
-      `Agenda berbeda: ${
-        new Set(
-          result.valid.map(item => item.data.agenda_id)
-        ).size
-      }`
+      `Agenda berbeda: ${agendaIds.size}`
     ].forEach(label => {
       const badge = document.createElement("span");
       badge.className = "px-count";
@@ -1671,6 +1976,7 @@
 
     note.textContent =
       "Validasi ini merupakan pemeriksaan awal di browser. " +
+      "Agenda ID kosong telah diisi menggunakan pilihan Admin. " +
       "Server tetap memeriksa hak akses, agenda, status anggota, " +
       "kecocokan nama, rentang waktu, dan duplikasi database. " +
       "Baris yang lolos belum berarti sudah tersimpan.";
@@ -1679,7 +1985,7 @@
   }
 
   /* =========================================================
-     15. BACA FILE EXCEL
+     16. BACA FILE EXCEL
   ========================================================= */
 
   async function previewImport() {
@@ -1755,7 +2061,6 @@
       });
 
       const requiredHeaders = [
-        "agenda_id",
         "member_number",
         "status_presensi"
       ];
@@ -1796,6 +2101,7 @@
         );
 
         if (hasContent) {
+          item.__source_line = rowNumber;
           rows.push(item);
         }
       }
@@ -1806,9 +2112,9 @@
         );
       }
 
-      if (rows.length > 5000) {
+      if (rows.length > CONFIG.maxImportRows) {
         throw new Error(
-          "File berisi lebih dari 5.000 baris. Pisahkan file terlebih dahulu."
+          `File berisi lebih dari ${CONFIG.maxImportRows} baris. Pisahkan file terlebih dahulu.`
         );
       }
 
@@ -1825,10 +2131,19 @@
 
       updateActionButtons();
 
+      const selectedAgenda = state.agendas.find(
+        item => item.id === state.selectedAgendaId
+      );
+
+      const agendaNote = selectedAgenda
+        ? `Agenda pilihan: ${getAgendaLabel(selectedAgenda)}.`
+        : "Tidak ada agenda pilihan; baris dengan Agenda ID kosong akan ditolak.";
+
       setMessage(
         `Validasi awal selesai.\n` +
         `${result.valid.length} baris lolos.\n` +
-        `${result.invalid.length} baris perlu diperbaiki.\n\n` +
+        `${result.invalid.length} baris perlu diperbaiki.\n` +
+        `${agendaNote}\n\n` +
         "Belum ada data yang dikirim ke Supabase.",
         result.invalid.length ? "error" : "success"
       );
@@ -1855,7 +2170,7 @@
   }
 
   /* =========================================================
-     16. KIRIM IMPORT KE EDGE FUNCTION
+     17. KIRIM IMPORT KE EDGE FUNCTION
   ========================================================= */
 
   async function importExcelAttendance() {
@@ -1894,7 +2209,8 @@
       `Jumlah baris: ${totalRows}\n` +
       "Data akan dikirim ke Supabase.\n" +
       "Catatan presensi yang sudah ada tidak akan ditimpa.\n\n" +
-      "Pastikan Agenda ID dan Nomor Anggota sudah benar.\n\n" +
+      "Agenda ID kosong sudah diisi berdasarkan pilihan agenda.\n" +
+      "Agenda ID yang telah terisi tetap dipertahankan.\n\n" +
       "Lanjutkan import?"
     );
 
@@ -1913,7 +2229,6 @@
     try {
       const client = getClient();
 
-      // Kelompokkan data berdasarkan agenda.
       const agendaGroups = new Map();
 
       state.previewRows.forEach(row => {
@@ -2020,7 +2335,6 @@
           : "success"
       );
 
-      // Tampilkan ringkasan di bawah pratinjau.
       const area = $("#px-preview-area");
 
       if (area) {
@@ -2043,8 +2357,6 @@
         area.appendChild(resultBox);
       }
 
-      // Kosongkan data setelah seluruh kelompok berhasil
-      // diproses oleh server.
       state.previewRows = [];
       state.previewInvalid = 0;
 
@@ -2077,16 +2389,13 @@
         "error"
       );
 
-      // Pertahankan pratinjau untuk pemeriksaan.
-      // Jangan otomatis mengirim ulang kelompok yang sudah selesai.
-
     } finally {
       setBusy(false);
     }
   }
 
   /* =========================================================
-     17. EVENT HANDLER
+     18. EVENT HANDLER
   ========================================================= */
 
   function bindEvents() {
@@ -2132,28 +2441,36 @@
       }
     });
 
+    $("#px-agenda")?.addEventListener("change", event => {
+      state.selectedAgendaId = event.target.value || "";
+
+      clearPreview();
+      updateSelectedAgendaInfo();
+
+      setMessage(
+        state.selectedAgendaId
+          ? "Agenda berhasil dipilih. Silakan validasi file Excel."
+          : "Pilihan agenda dikosongkan. Baris Excel yang Agenda ID-nya kosong akan memerlukan perbaikan."
+      );
+    });
+
     $("#px-file")?.addEventListener("change", event => {
       const file = event.target.files?.[0];
 
-      // File baru membatalkan pratinjau file sebelumnya.
-      state.previewRows = [];
-      state.previewInvalid = 0;
-      state.lastImportResult = null;
-
-      updateActionButtons();
-
-      $("#px-preview-area")?.classList.add("px-hidden");
+      clearPreview();
 
       if (file) {
         setMessage(
-          `File dipilih: ${file.name}.\nTekan Validasi File untuk memeriksa isi workbook.`
+          `File dipilih: ${file.name}.\n` +
+          "Pastikan agenda sudah dipilih jika kolom Agenda ID di Excel kosong. " +
+          "Tekan Validasi File untuk memeriksa isi workbook."
         );
       }
     });
   }
 
   /* =========================================================
-     18. INITIALIZATION
+     19. INITIALIZATION
   ========================================================= */
 
   async function initialize() {
@@ -2173,17 +2490,22 @@
         importCard.remove();
       }
 
+      if (isAdmin()) {
+        await refreshAgendas();
+      }
+
       updateActionButtons();
 
       setMessage(
         isAdmin()
-          ? "Panel siap. Admin dan Super Admin dapat menggunakan Export, Template, serta Import."
+          ? "Panel siap. Pilih agenda kajian sebelum memvalidasi file yang Agenda ID-nya kosong."
           : "Panel ekspor siap. Data yang diunduh mengikuti kewenangan dan RLS Supabase."
       );
 
       log("Modul siap.", {
         version: VERSION,
-        roles: normalizedRoles()
+        roles: normalizedRoles(),
+        agendaCount: state.agendas.length
       });
 
     } catch (error) {
@@ -2201,17 +2523,19 @@
   }
 
   /* =========================================================
-     19. API PUBLIK
+     20. API PUBLIK
   ========================================================= */
 
   window.TARBIYAH_PRESENSI_IMPORT_EXPORT =
     Object.freeze({
       version: VERSION,
       refresh: initialize,
+      refreshAgendas,
       exportLatestData,
       downloadTemplate,
       previewImport,
-      importExcelAttendance
+      importExcelAttendance,
+      clearPreview
     });
 
   if (document.readyState === "loading") {
