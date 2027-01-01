@@ -1242,6 +1242,7 @@
   /* =========================================================
    * 11. IMPORT NORMALIZATION & VALIDATION
    * ========================================================= */  
+   
 function normalizeExcelDate(value) {
   if (
     value === null ||
@@ -1280,25 +1281,24 @@ function normalizeExcelDate(value) {
     return new Date(timestamp - WIB_OFFSET);
   }
 
-  // ExcelJS Date: komponen UTC dianggap sebagai
-  // komponen tanggal/waktu kalender Excel.
+  // -----------------------------------------------------
+  // 1. EXCELJS DATE OBJECT
+  // Pertahankan instant UTC asli.
+  // Jangan kurangi offset WIB kembali.
+  // -----------------------------------------------------
+
   if (value instanceof Date) {
     if (Number.isNaN(value.getTime())) {
       return null;
     }
 
-    return createWIBDate(
-      value.getUTCFullYear(),
-      value.getUTCMonth() + 1,
-      value.getUTCDate(),
-      value.getUTCHours(),
-      value.getUTCMinutes(),
-      value.getUTCSeconds(),
-      value.getUTCMilliseconds()
-    )?.toISOString() ?? null;
+    return value.toISOString();
   }
 
-  // ExcelJS formula result.
+  // -----------------------------------------------------
+  // 2. EXCELJS FORMULA RESULT
+  // -----------------------------------------------------
+
   if (
     typeof value === "object" &&
     value.result !== undefined
@@ -1306,7 +1306,10 @@ function normalizeExcelDate(value) {
     return normalizeExcelDate(value.result);
   }
 
-  // ExcelJS rich text.
+  // -----------------------------------------------------
+  // 3. EXCELJS RICH TEXT
+  // -----------------------------------------------------
+
   if (
     typeof value === "object" &&
     value.text !== undefined
@@ -1314,7 +1317,11 @@ function normalizeExcelDate(value) {
     return normalizeExcelDate(value.text);
   }
 
-  // Excel serial date (sistem tanggal 1900).
+  // -----------------------------------------------------
+  // 4. EXCEL SERIAL DATE (SISTEM 1900)
+  // Angka serial diperlakukan sebagai waktu kalender WIB.
+  // -----------------------------------------------------
+
   if (typeof value === "number") {
     if (!Number.isFinite(value) || value < 0) {
       return null;
@@ -1337,8 +1344,11 @@ function normalizeExcelDate(value) {
 
   if (!textValue) return null;
 
-  // ISO dengan zona waktu eksplisit:
-  // Z, +07:00, -05:00, dan sebagainya.
+  // -----------------------------------------------------
+  // 5. ISO DENGAN TIMEZONE EKSPLISIT
+  // Contoh: Z, +07:00, -05:00
+  // -----------------------------------------------------
+
   const hasTimezone =
     /^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:\d{2})$/i
       .test(textValue);
@@ -1351,7 +1361,11 @@ function normalizeExcelDate(value) {
       : new Date(timestamp).toISOString();
   }
 
-  // ISO tanpa zona waktu dianggap WIB.
+  // -----------------------------------------------------
+  // 6. ISO TANPA TIMEZONE
+  // Ditafsirkan sebagai waktu WIB.
+  // -----------------------------------------------------
+
   const isoMatch = textValue.match(
     /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{1,2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?)?$/
   );
@@ -1368,9 +1382,11 @@ function normalizeExcelDate(value) {
     )?.toISOString() ?? null;
   }
 
-  // Format Indonesia: DD/MM/YYYY atau DD-MM-YYYY.
-  // Contoh: 11/7/2026 = 11 Juli 2026.
-  // Contoh: 7/11/2026 = 7 November 2026.
+  // -----------------------------------------------------
+  // 7. FORMAT INDONESIA
+  // DD/MM/YYYY atau DD-MM-YYYY
+  // -----------------------------------------------------
+
   const localMatch = textValue.match(
     /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?)?$/
   );
@@ -1390,154 +1406,6 @@ function normalizeExcelDate(value) {
   return null;
 }
 
-  function normalizeImportRow(row, index) {
-    const get = key => {
-      if (Object.prototype.hasOwnProperty.call(row, key)) {
-        return row[key];
-      }
-
-      const upper = key.toUpperCase();
-
-      if (Object.prototype.hasOwnProperty.call(row, upper)) {
-        return row[upper];
-      }
-
-      return "";
-    };
-
-    return {
-      rowNumber: index + 2,
-
-      agenda_id: String(
-        get("agenda_id") ?? ""
-      ).trim(),
-
-      member_number: String(
-        get("member_number") ?? ""
-      ).trim(),
-
-      full_name: String(
-        get("full_name") ?? ""
-      ).trim(),
-
-      status: String(
-        get("status") ?? ""
-      ).trim().toLowerCase(),
-
-      reason: String(
-        get("reason") ?? ""
-      ).trim(),
-
-      attended_at: normalizeExcelDate(
-        get("attended_at")
-      )
-    };
-  }
-
-  function isValidUUID(value) {
-    return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
-      .test(String(value || ""));
-  }
-
-  function validateImportRows(rows) {
-    const errors = [];
-    const valid = [];
-
-    if (!Array.isArray(rows) || !rows.length) {
-      errors.push(
-        "Tidak ditemukan baris data pada sheet Data Presensi."
-      );
-
-      return { valid, errors };
-    }
-
-    if (rows.length > CONFIG.maxImportRows) {
-      errors.push(
-        `Jumlah baris melebihi batas ${CONFIG.maxImportRows}.`
-      );
-
-      return { valid, errors };
-    }
-
-    const seen = new Set();
-
-    rows.forEach((row, index) => {
-      const item = normalizeImportRow(row, index);
-      const rowErrors = [];
-
-      if (!item.agenda_id) {
-        rowErrors.push("agenda_id kosong");
-      } else if (!isValidUUID(item.agenda_id)) {
-        rowErrors.push("agenda_id bukan UUID yang valid");
-      }
-
-      if (!item.member_number) {
-        rowErrors.push("member_number kosong");
-      }
-
-      if (!item.full_name) {
-        rowErrors.push("full_name kosong");
-      }
-
-      if (!item.status) {
-        rowErrors.push("status kosong");
-      } else if (
-        !CONFIG.allowedAttendanceStatus.includes(item.status)
-      ) {
-        rowErrors.push(
-          "status harus hadir, izin, sakit, atau alpa"
-        );
-      }
-
-      if (
-        ["izin", "sakit"].includes(item.status) &&
-        !item.reason
-      ) {
-        rowErrors.push(
-          `reason wajib diisi untuk status ${item.status}`
-        );
-      }
-
-      if (
-        item.status === "hadir" &&
-        !item.attended_at
-      ) {
-        rowErrors.push(
-          "attended_at wajib diisi untuk status hadir"
-        );
-      }
-
-      if (
-        item.status !== "hadir" &&
-        item.attended_at
-      ) {
-        rowErrors.push(
-          "attended_at hanya diisi untuk status hadir"
-        );
-      }
-
-      const duplicateKey =
-        `${item.agenda_id}:${item.member_number.toLowerCase()}`;
-
-      if (seen.has(duplicateKey)) {
-        rowErrors.push(
-          "kombinasi agenda dan nomor anggota duplikat dalam file"
-        );
-      }
-
-      seen.add(duplicateKey);
-
-      if (!rowErrors.length) {
-        valid.push(item);
-      } else {
-        errors.push(
-          `Baris ${item.rowNumber}: ${rowErrors.join(", ")}.`
-        );
-      }
-    });
-
-    return { valid, errors };
-  }
 
   /* =========================================================
    * 12. READ EXCEL FILE
