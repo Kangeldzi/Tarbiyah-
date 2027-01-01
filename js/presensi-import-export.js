@@ -1742,15 +1742,25 @@ function normalizeExcelDate(value) {
     try {
       const rawRows = await readImportFile(file);
       const result = validateImportRows(rawRows);
-      // AUDIT WAKTU IMPORT — READ ONLY
-log(
-  "AUDIT attended_at (belum dikirim ke Edge Function):",
-  result.valid.map(row => ({
-    rowNumber: row.rowNumber,
-    agenda_id: row.agenda_id,
-    member_number: row.member_number,
-    attended_at: row.attended_at
-  }))
+      // AUDIT WAKTU IMPORT — OUTPUT LENGKAP
+const auditAttendanceTime = result.valid.map(row => ({
+  rowNumber: row.rowNumber,
+  agenda_id: row.agenda_id,
+  member_number: row.member_number,
+  attended_at: row.attended_at,
+  waktuWIB: row.attended_at
+    ? new Intl.DateTimeFormat("id-ID", {
+        timeZone: "Asia/Jakarta",
+        dateStyle: "long",
+        timeStyle: "medium",
+        hour12: false
+      }).format(new Date(row.attended_at))
+    : null
+}));
+
+console.log(
+  "[AUDIT ATTENDED_AT FULL]",
+  JSON.stringify(auditAttendanceTime, null, 2)
 );
 
       STATE.previewRows = result.valid;
