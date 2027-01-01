@@ -2081,8 +2081,146 @@ console.log(
   }
 
   /* =========================================================
-   * 17. IMPORT EXECUTION
+   * 16A. CUSTOM IMPORT CONFIRMATION MODAL
    * ========================================================= */
+
+  function showImportConfirmModal() {
+    return new Promise(resolve => {
+      const previousFocus = document.activeElement;
+
+      const overlay = document.createElement("div");
+      overlay.className = "px-confirm-overlay";
+
+      overlay.innerHTML = `
+        <section
+          class="px-confirm-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="px-confirm-title"
+          aria-describedby="px-confirm-description"
+        >
+          <div class="px-confirm-icon" aria-hidden="true">
+            <span>📥</span>
+          </div>
+
+          <div class="px-confirm-content">
+            <h3 id="px-confirm-title">
+              Konfirmasi Import Presensi
+            </h3>
+
+            <p id="px-confirm-description">
+              Anda akan mengimpor
+              <strong>${STATE.previewRows.length}</strong>
+              baris presensi aktif.
+            </p>
+
+            <div class="px-confirm-notice">
+              <div>
+                <span>✓</span>
+                Data arsip historis tidak akan diubah.
+              </div>
+
+              <div>
+                <span>✓</span>
+                Data presensi yang sudah tercatat tidak akan ditimpa.
+              </div>
+            </div>
+          </div>
+
+          <div class="px-confirm-actions">
+            <button
+              type="button"
+              class="px-confirm-btn px-confirm-cancel"
+              data-confirm-cancel
+            >
+              Batal
+            </button>
+
+            <button
+              type="button"
+              class="px-confirm-btn px-confirm-submit"
+              data-confirm-submit
+            >
+              Ya, Lanjutkan
+            </button>
+          </div>
+        </section>
+      `;
+
+      document.body.appendChild(overlay);
+
+      const cancelButton = overlay.querySelector(
+        "[data-confirm-cancel]"
+      );
+
+      const submitButton = overlay.querySelector(
+        "[data-confirm-submit]"
+      );
+
+      let settled = false;
+
+      function closeModal(confirmed) {
+        if (settled) return;
+
+        settled = true;
+
+        document.removeEventListener(
+          "keydown",
+          handleKeydown
+        );
+
+        overlay.remove();
+
+        if (previousFocus?.focus) {
+          previousFocus.focus();
+        }
+
+        resolve(confirmed);
+      }
+
+      function handleKeydown(event) {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          closeModal(false);
+        }
+
+        if (event.key === "Tab") {
+          event.preventDefault();
+
+          if (document.activeElement === submitButton) {
+            cancelButton.focus();
+          } else {
+            submitButton.focus();
+          }
+        }
+      }
+
+      cancelButton.addEventListener("click", () => {
+        closeModal(false);
+      });
+
+      submitButton.addEventListener("click", () => {
+        closeModal(true);
+      });
+
+      overlay.addEventListener("click", event => {
+        if (event.target === overlay) {
+          closeModal(false);
+        }
+      });
+
+      document.addEventListener(
+        "keydown",
+        handleKeydown
+      );
+
+      submitButton.focus();
+    });
+  }
+
+/* =========================================================
+ * 17. IMPORT EXECUTION
+ * ========================================================= */
 
   async function importValidatedRows() {
     if (STATE.busy) return;
@@ -2106,14 +2244,11 @@ console.log(
       return;
     }
 
-    const confirmed = window.confirm(
-      `Anda akan mengimpor ${STATE.previewRows.length} baris presensi aktif.\n\n` +
-      "Data arsip historis tidak akan diubah.\n" +
-      "Data yang sudah tercatat tidak akan ditimpa.\n\n" +
-      "Lanjutkan Import?"
-    );
+    const confirmed = await showImportConfirmModal();
 
-    if (!confirmed) return;
+    if (!confirmed) {
+      return;
+    }
 
     setBusy(
       true,
@@ -2310,8 +2445,6 @@ console.log(
     }
   }
 
-
-  
   /* =========================================================
    * 18. UI / PANEL
    * ========================================================= */
@@ -2483,15 +2616,56 @@ console.log(
         margin-top:12px;
       }
 
-      #tarbiyah-presensi-excel .px-preview-table {
+      /* =====================================================
+       * PREVIEW TABLE — MOBILE WIDTH CONTROL
+       * Scroll horizontal hanya pada tabel.
+       * ===================================================== */
+
+      #tarbiyah-presensi-excel,
+      #tarbiyah-presensi-excel * {
+        box-sizing:border-box;
+      }
+
+      #tarbiyah-presensi-excel {
         width:100%;
+        max-width:100%;
+        min-width:0;
+        overflow:hidden;
+      }
+
+      #tarbiyah-presensi-excel .px-import-card,
+      #tarbiyah-presensi-excel #px-preview-area,
+      #tarbiyah-presensi-excel .px-preview-summary,
+      #tarbiyah-presensi-excel .px-preview-errors {
+        width:100%;
+        max-width:100%;
+        min-width:0;
+      }
+
+      #tarbiyah-presensi-excel .px-preview-table-wrap {
+        display:block;
+        width:100%;
+        max-width:100%;
+        min-width:0;
+        margin-top:12px;
+        overflow-x:auto;
+        overflow-y:hidden;
+        overscroll-behavior-x:contain;
+        -webkit-overflow-scrolling:touch;
+        border:1px solid var(--border-color, rgba(148,163,184,.25));
+        border-radius:10px;
+      }
+
+      #tarbiyah-presensi-excel .px-preview-table {
+        width:max-content;
+        min-width:100%;
         border-collapse:collapse;
         font-size:.78rem;
       }
 
       #tarbiyah-presensi-excel .px-preview-table th,
       #tarbiyah-presensi-excel .px-preview-table td {
-        padding:8px;
+        padding:9px 10px;
         border:1px solid var(--border-color, rgba(148,163,184,.25));
         text-align:left;
         white-space:nowrap;
@@ -2501,24 +2675,183 @@ console.log(
         background:rgba(4,120,87,.12);
       }
 
-      #tarbiyah-presensi-excel [data-px-import-card][hidden] {
-        display:none;
+      /* Grid tombol tidak boleh memaksa halaman melebar. */
+      #tarbiyah-presensi-excel .px-actions {
+        min-width:0;
+        max-width:100%;
       }
 
+      #tarbiyah-presensi-excel .px-actions > * {
+        min-width:0;
+        max-width:100%;
+      }
+
+      #tarbiyah-presensi-excel [data-px-import-card][hidden] {
+        display:none !important;
+      }
+      
       @media(max-width:600px) {
         #tarbiyah-presensi-excel {
+          width:100%;
+          max-width:100%;
+          min-width:0;
+          margin-left:0;
+          margin-right:0;
           padding:13px;
         }
 
         #tarbiyah-presensi-excel .px-actions {
           display:grid;
-          grid-template-columns:1fr 1fr;
+          grid-template-columns:repeat(2, minmax(0, 1fr));
+          gap:9px;
         }
 
         #tarbiyah-presensi-excel .px-btn {
           width:100%;
+          min-width:0;
           font-size:.8rem;
           padding:9px 7px;
+          white-space:normal;
+        }
+      }
+
+          /* =====================================================
+       * CUSTOM CONFIRMATION MODAL
+       * ===================================================== */
+
+      .px-confirm-overlay {
+        position:fixed;
+        inset:0;
+        z-index:99999;
+        display:flex;
+        align-items:center;
+        justify-content:center;
+        padding:20px;
+        background:rgba(2,6,23,.76);
+        backdrop-filter:blur(7px);
+        -webkit-backdrop-filter:blur(7px);
+      }
+
+      .px-confirm-modal {
+        width:100%;
+        max-width:390px;
+        min-width:0;
+        padding:22px;
+        border:1px solid var(--border-color, rgba(148,163,184,.25));
+        border-radius:20px;
+        background:var(--card-bg, #10251e);
+        color:var(--text-color, #f8fafc);
+        box-shadow:0 24px 70px rgba(0,0,0,.38);
+        animation:pxModalEnter .2s ease-out;
+      }
+
+      .px-confirm-icon {
+        width:52px;
+        height:52px;
+        display:flex;
+        align-items:center;
+        justify-content:center;
+        margin-bottom:16px;
+        border-radius:15px;
+        background:rgba(16,185,129,.13);
+        border:1px solid rgba(16,185,129,.25);
+        font-size:24px;
+      }
+
+      .px-confirm-content h3 {
+        margin:0 0 9px;
+        font-size:1.08rem;
+        line-height:1.4;
+      }
+
+      .px-confirm-content p {
+        margin:0;
+        font-size:.9rem;
+        line-height:1.6;
+        opacity:.85;
+      }
+
+      .px-confirm-notice {
+        display:grid;
+        gap:10px;
+        margin-top:17px;
+        padding:13px;
+        border:1px solid rgba(16,185,129,.22);
+        border-radius:12px;
+        background:rgba(16,185,129,.07);
+        font-size:.81rem;
+        line-height:1.5;
+      }
+
+      .px-confirm-notice div {
+        display:flex;
+        align-items:flex-start;
+        gap:9px;
+      }
+
+      .px-confirm-notice span {
+        flex:0 0 auto;
+        color:#34d399;
+        font-weight:800;
+      }
+
+      .px-confirm-actions {
+        display:grid;
+        grid-template-columns:1fr 1fr;
+        gap:10px;
+        margin-top:21px;
+      }
+
+      .px-confirm-btn {
+        min-height:44px;
+        padding:10px 12px;
+        border-radius:11px;
+        font:inherit;
+        font-size:.86rem;
+        font-weight:700;
+        cursor:pointer;
+      }
+
+      .px-confirm-cancel {
+        border:1px solid var(--border-color, rgba(148,163,184,.3));
+        background:transparent;
+        color:var(--text-color, inherit);
+      }
+
+      .px-confirm-submit {
+        border:1px solid #047857;
+        background:#047857;
+        color:#fff;
+      }
+
+      .px-confirm-btn:focus-visible {
+        outline:3px solid rgba(52,211,153,.65);
+        outline-offset:3px;
+      }
+
+      @keyframes pxModalEnter {
+        from {
+          opacity:0;
+          transform:translateY(10px) scale(.98);
+        }
+        to {
+          opacity:1;
+          transform:translateY(0) scale(1);
+        }
+      }
+
+      @media(max-width:420px) {
+        .px-confirm-overlay {
+          padding:16px;
+        }
+
+        .px-confirm-modal {
+          padding:19px;
+          border-radius:17px;
+        }
+
+        .px-confirm-actions {
+          grid-template-columns:1fr;
         }
       }
     `;
