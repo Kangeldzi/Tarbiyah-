@@ -1742,6 +1742,16 @@ function normalizeExcelDate(value) {
     try {
       const rawRows = await readImportFile(file);
       const result = validateImportRows(rawRows);
+      // AUDIT WAKTU IMPORT — READ ONLY
+log(
+  "AUDIT attended_at (belum dikirim ke Edge Function):",
+  result.valid.map(row => ({
+    rowNumber: row.rowNumber,
+    agenda_id: row.agenda_id,
+    member_number: row.member_number,
+    attended_at: row.attended_at
+  }))
+);
 
       STATE.previewRows = result.valid;
       STATE.validationErrors = result.errors;
