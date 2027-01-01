@@ -1241,51 +1241,154 @@
 
   /* =========================================================
    * 11. IMPORT NORMALIZATION & VALIDATION
-   * ========================================================= */
-
-  function normalizeExcelDate(value) {
-    if (
-      value === null ||
-      value === undefined ||
-      value === ""
-    ) {
-      return null;
-    }
-
-    let date = null;
-
-    if (value instanceof Date) {
-      date = value;
-    } else if (
-      typeof value === "object" &&
-      value.result !== undefined
-    ) {
-      return normalizeExcelDate(value.result);
-    } else if (
-      typeof value === "object" &&
-      value.text !== undefined
-    ) {
-      return normalizeExcelDate(value.text);
-    } else if (typeof value === "number") {
-      // Excel serial date: jumlah hari sejak 1 Januari 1900.
-      const excelEpoch = Date.UTC(1899, 11, 30);
-      date = new Date(
-        excelEpoch + Math.round(value * 86400000)
-      );
-    } else {
-      const textValue = String(value).trim();
-
-      if (!textValue) return null;
-
-      date = new Date(textValue);
-    }
-
-    if (!date || Number.isNaN(date.getTime())) {
-      return null;
-    }
-
-    return date.toISOString();
+   * ========================================================= */  
+function normalizeExcelDate(value) {
+  if (
+    value === null ||
+    value === undefined ||
+    value === ""
+  ) {
+    return null;
   }
+
+  const WIB_OFFSET = 7 * 60 * 60 * 1000;
+
+  function createWIBDate(
+    year, month, day,
+    hour = 0, minute = 0,
+    second = 0, millisecond = 0
+  ) {
+    const timestamp = Date.UTC(
+      year, month - 1, day,
+      hour, minute, second, millisecond
+    );
+
+    const check = new Date(timestamp);
+
+    if (
+      check.getUTCFullYear() !== year ||
+      check.getUTCMonth() !== month - 1 ||
+      check.getUTCDate() !== day ||
+      check.getUTCHours() !== hour ||
+      check.getUTCMinutes() !== minute ||
+      check.getUTCSeconds() !== second ||
+      check.getUTCMilliseconds() !== millisecond
+    ) {
+      return null;
+    }
+
+    return new Date(timestamp - WIB_OFFSET);
+  }
+
+  // ExcelJS Date: komponen UTC dianggap sebagai
+  // komponen tanggal/waktu kalender Excel.
+  if (value instanceof Date) {
+    if (Number.isNaN(value.getTime())) {
+      return null;
+    }
+
+    return createWIBDate(
+      value.getUTCFullYear(),
+      value.getUTCMonth() + 1,
+      value.getUTCDate(),
+      value.getUTCHours(),
+      value.getUTCMinutes(),
+      value.getUTCSeconds(),
+      value.getUTCMilliseconds()
+    )?.toISOString() ?? null;
+  }
+
+  // ExcelJS formula result.
+  if (
+    typeof value === "object" &&
+    value.result !== undefined
+  ) {
+    return normalizeExcelDate(value.result);
+  }
+
+  // ExcelJS rich text.
+  if (
+    typeof value === "object" &&
+    value.text !== undefined
+  ) {
+    return normalizeExcelDate(value.text);
+  }
+
+  // Excel serial date (sistem tanggal 1900).
+  if (typeof value === "number") {
+    if (!Number.isFinite(value) || value < 0) {
+      return null;
+    }
+
+    const timestamp =
+      Date.UTC(1899, 11, 30) +
+      Math.round(value * 86400000);
+
+    if (!Number.isFinite(timestamp)) {
+      return null;
+    }
+
+    return new Date(
+      timestamp - WIB_OFFSET
+    ).toISOString();
+  }
+
+  const textValue = String(value).trim();
+
+  if (!textValue) return null;
+
+  // ISO dengan zona waktu eksplisit:
+  // Z, +07:00, -05:00, dan sebagainya.
+  const hasTimezone =
+    /^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:\d{2})$/i
+      .test(textValue);
+
+  if (hasTimezone) {
+    const timestamp = Date.parse(textValue);
+
+    return Number.isNaN(timestamp)
+      ? null
+      : new Date(timestamp).toISOString();
+  }
+
+  // ISO tanpa zona waktu dianggap WIB.
+  const isoMatch = textValue.match(
+    /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{1,2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?)?$/
+  );
+
+  if (isoMatch) {
+    return createWIBDate(
+      Number(isoMatch[1]),
+      Number(isoMatch[2]),
+      Number(isoMatch[3]),
+      Number(isoMatch[4] || 0),
+      Number(isoMatch[5] || 0),
+      Number(isoMatch[6] || 0),
+      Number((isoMatch[7] || "").padEnd(3, "0") || 0)
+    )?.toISOString() ?? null;
+  }
+
+  // Format Indonesia: DD/MM/YYYY atau DD-MM-YYYY.
+  // Contoh: 11/7/2026 = 11 Juli 2026.
+  // Contoh: 7/11/2026 = 7 November 2026.
+  const localMatch = textValue.match(
+    /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?)?$/
+  );
+
+  if (localMatch) {
+    return createWIBDate(
+      Number(localMatch[3]),
+      Number(localMatch[2]),
+      Number(localMatch[1]),
+      Number(localMatch[4] || 0),
+      Number(localMatch[5] || 0),
+      Number(localMatch[6] || 0),
+      Number((localMatch[7] || "").padEnd(3, "0") || 0)
+    )?.toISOString() ?? null;
+  }
+
+  return null;
+}
 
   function normalizeImportRow(row, index) {
     const get = key => {
