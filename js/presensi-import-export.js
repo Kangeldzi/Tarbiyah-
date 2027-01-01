@@ -1742,6 +1742,55 @@ function normalizeExcelDate(value) {
     try {
       const rawRows = await readImportFile(file);
       const result = validateImportRows(rawRows);
+// -----------------------------------------------------
+// AUDIT RAW EXCEL DATE — SEBELUM NORMALISASI
+// -----------------------------------------------------
+
+const auditRawExcelDate = rawRows.map((row, index) => {
+  const value = row.attended_at;
+
+  return {
+    rowNumber: index + 2,
+
+    member_number: row.member_number,
+
+    rawValue:
+      value instanceof Date
+        ? value.toISOString()
+        : value,
+
+    valueType:
+      value instanceof Date
+        ? "Date"
+        : typeof value,
+
+    isDate:
+      value instanceof Date,
+
+    timestamp:
+      value instanceof Date
+        ? value.getTime()
+        : null,
+
+    utcComponents:
+      value instanceof Date
+        ? {
+            year: value.getUTCFullYear(),
+            month: value.getUTCMonth() + 1,
+            day: value.getUTCDate(),
+            hour: value.getUTCHours(),
+            minute: value.getUTCMinutes(),
+            second: value.getUTCSeconds()
+          }
+        : null
+  };
+});
+
+console.log(
+  "[AUDIT RAW EXCEL DATE]",
+  JSON.stringify(auditRawExcelDate, null, 2)
+);
+      
       // AUDIT WAKTU IMPORT — OUTPUT LENGKAP
 const auditAttendanceTime = result.valid.map(row => ({
   rowNumber: row.rowNumber,
