@@ -1406,6 +1406,56 @@ function normalizeExcelDate(value) {
   return null;
 }
 
+  
+  function normalizeImportRow(row, index) {
+    const get = key => {
+      if (Object.prototype.hasOwnProperty.call(row, key)) {
+        return row[key];
+      }
+
+      const upper = key.toUpperCase();
+
+      if (Object.prototype.hasOwnProperty.call(row, upper)) {
+        return row[upper];
+      }
+
+      return "";
+    };
+
+    return {
+      rowNumber: index + 2,
+
+      agenda_id: String(
+        get("agenda_id") ?? ""
+      ).trim(),
+
+      member_number: String(
+        get("member_number") ?? ""
+      ).trim(),
+
+      full_name: String(
+        get("full_name") ?? ""
+      ).trim(),
+
+      status: String(
+        get("status") ?? ""
+      ).trim().toLowerCase(),
+
+      reason: String(
+        get("reason") ?? ""
+      ).trim(),
+
+      attended_at: normalizeExcelDate(
+        get("attended_at")
+      )
+    };
+  }
+
+  function isValidUUID(value) {
+    return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+      .test(String(value || ""));
+  }
+
 
   function validateImportRows(rows) {
     const errors = [];
