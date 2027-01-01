@@ -1242,7 +1242,7 @@
   /* =========================================================
    * 11. IMPORT NORMALIZATION & VALIDATION
    * ========================================================= */  
-   
+
 function normalizeExcelDate(value) {
   if (
     value === null ||
@@ -1406,6 +1406,106 @@ function normalizeExcelDate(value) {
   return null;
 }
 
+
+  function validateImportRows(rows) {
+    const errors = [];
+    const valid = [];
+
+    if (!Array.isArray(rows) || !rows.length) {
+      errors.push(
+        "Tidak ditemukan baris data pada sheet Data Presensi."
+      );
+
+      return { valid, errors };
+    }
+
+    if (rows.length > CONFIG.maxImportRows) {
+      errors.push(
+        `Jumlah baris melebihi batas ${CONFIG.maxImportRows}.`
+      );
+
+      return { valid, errors };
+    }
+
+    const seen = new Set();
+
+    rows.forEach((row, index) => {
+      const item = normalizeImportRow(row, index);
+      const rowErrors = [];
+
+      if (!item.agenda_id) {
+        rowErrors.push("agenda_id kosong");
+      } else if (!isValidUUID(item.agenda_id)) {
+        rowErrors.push("agenda_id bukan UUID yang valid");
+      }
+
+      if (!item.member_number) {
+        rowErrors.push("member_number kosong");
+      }
+
+      if (!item.full_name) {
+        rowErrors.push("full_name kosong");
+      }
+
+      if (!item.status) {
+        rowErrors.push("status kosong");
+      } else if (
+        !CONFIG.allowedAttendanceStatus.includes(item.status)
+      ) {
+        rowErrors.push(
+          "status harus hadir, izin, sakit, atau alpa"
+        );
+      }
+
+      if (
+        ["izin", "sakit"].includes(item.status) &&
+        !item.reason
+      ) {
+        rowErrors.push(
+          `reason wajib diisi untuk status ${item.status}`
+        );
+      }
+
+      if (
+        item.status === "hadir" &&
+        !item.attended_at
+      ) {
+        rowErrors.push(
+          "attended_at wajib diisi untuk status hadir"
+        );
+      }
+
+      if (
+        item.status !== "hadir" &&
+        item.attended_at
+      ) {
+        rowErrors.push(
+          "attended_at hanya diisi untuk status hadir"
+        );
+      }
+
+      const duplicateKey =
+        `${item.agenda_id}:${item.member_number.toLowerCase()}`;
+
+      if (seen.has(duplicateKey)) {
+        rowErrors.push(
+          "kombinasi agenda dan nomor anggota duplikat dalam file"
+        );
+      }
+
+      seen.add(duplicateKey);
+
+      if (!rowErrors.length) {
+        valid.push(item);
+      } else {
+        errors.push(
+          `Baris ${item.rowNumber}: ${rowErrors.join(", ")}.`
+        );
+      }
+    });
+
+    return { valid, errors };
+  }
 
   /* =========================================================
    * 12. READ EXCEL FILE
@@ -2691,4 +2791,3 @@ console.log(
   }
 
 })();
-
