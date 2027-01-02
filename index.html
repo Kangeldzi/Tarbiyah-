@@ -259,6 +259,49 @@
       cursor: wait;
     }
 
+    /* TOMBOL INSTALL APLIKASI TARBIYAH */
+.splash-install-button {
+  width: min(100%, 280px);
+  min-height: 46px;
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 9px;
+  margin-top: 12px;
+  padding: 12px 20px;
+  border: 1px solid rgba(110, 231, 183, 0.35);
+  border-radius: 13px;
+  background: rgba(16, 185, 129, 0.10);
+  color: #a7f3d0;
+  font-family: 'Inter', sans-serif;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.25s ease, border-color 0.25s ease,
+    transform 0.25s ease, box-shadow 0.25s ease;
+}
+
+.splash-install-button:hover {
+  background: rgba(16, 185, 129, 0.20);
+  border-color: rgba(110, 231, 183, 0.65);
+  box-shadow: 0 5px 20px rgba(16, 185, 129, 0.15);
+  transform: translateY(-2px);
+}
+
+.splash-install-button:active {
+  transform: scale(0.98);
+}
+
+.splash-install-button:focus-visible {
+  outline: 3px solid #a7f3d0;
+  outline-offset: 4px;
+}
+
+.splash-install-button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
     .splash-footer {
       position: absolute;
       bottom: max(18px, env(safe-area-inset-bottom));
@@ -444,6 +487,16 @@
           </svg>
         </span>
       </button>
+      <!-- TOMBOL INSTALL APLIKASI -->
+<button
+  type="button"
+  class="splash-install-button"
+  data-pwa-install
+  aria-label="Instal aplikasi TARBIYAH"
+>
+  <span aria-hidden="true">↓</span>
+  <span>Pasang Aplikasi TARBIYAH</span>
+</button>
     </section>
 
     <footer class="splash-footer">
